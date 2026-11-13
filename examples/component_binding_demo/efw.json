@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "name": "component_binding_demo",
+  "components": [
+    {
+      "id": "task1",
+      "type": "task.tick",
+      "x": 10,
+      "y": 160,
+      "props": {}
+    },
+    {
+      "id": "sensor1",
+      "type": "sensor.custom",
+      "x": 260,
+      "y": 160,
+      "props": {
+        "read_fn": "read_temperature",
+        "scale": 1
+      }
+    },
+    {
+      "id": "processor1",
+      "type": "processor.custom",
+      "x": 520,
+      "y": 160,
+      "props": {
+        "run_fn": "scale_temperature"
+      }
+    },
+    {
+      "id": "actuator1",
+      "type": "actuator.custom",
+      "x": 800,
+      "y": 160,
+      "props": {
+        "write_fn": "write_temperature"
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": "task1.tick",
+      "to": "sensor1.run"
+    },
+    {
+      "from": "sensor1.value",
+      "to": "processor1.raw"
+    },
+    {
+      "from": "processor1.out",
+      "to": "actuator1.value"
+    }
+  ]
+}

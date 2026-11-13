@@ -1,0 +1,5 @@
+config load "C:\Users\shi\Documents\ChatGPT\社团小车 3\mishiduobao_f103\mishiduobao_f103.ioc"
+project name mishiduobao_f103
+project path "C:\Users\shi\Documents\ChatGPT\社团小车 3\mishiduobao_f103"
+project generate
+exit

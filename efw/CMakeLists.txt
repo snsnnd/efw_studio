@@ -1,0 +1,406 @@
+cmake_minimum_required(VERSION 3.16)
+
+project(efw LANGUAGES C)
+
+option(EFW_BUILD_TESTS "Build EFW host smoke tests" ON)
+option(EFW_ENABLE_DEBUG_BUILD "Compile EFW debug sources" OFF)
+
+set(EFW_CORE_SOURCES
+    src/core/diagnostic.c
+    src/core/dependency.c
+    src/core/event.c
+    src/core/init.c
+    src/core/channel.c
+    src/core/execution_guard.c
+    src/core/lifecycle.c
+    src/core/command.c
+    src/core/mailbox.c
+    src/core/scheduler.c
+    src/platform/platform.c
+    src/platform/host.c
+    src/app/runtime.c
+    src/hal/async.c
+    src/comm/comm_registry.c
+    src/module/module_registry.c
+    src/hal/hal_registry.c
+    src/hal/hal_adapter_stm32.c
+    src/device/sensor_registry.c
+    src/device/sensor/custom.c
+    src/device/sensor/encoder.c
+    src/device/sensor/imu.c
+    src/device/sensor/line_tracking.c
+    src/device/sensor/ultrasonic.c
+    src/device/actuator_registry.c
+    src/device/actuator/motor.c
+    src/algorithm/algorithm_registry.c
+    src/algorithm/control/pid.c
+    src/algorithm/control/ramp.c
+    src/algorithm/filter/low_pass.c
+    src/algorithm/filter/moving_average.c
+    src/algorithm/estimator/attitude_complementary.c
+    src/algorithm/estimator/encoder_speed.c
+    src/state/state_machine_registry.c
+    src/debug/efw_debug_litetune.c
+)
+
+if(EFW_ENABLE_DEBUG_BUILD)
+    list(APPEND EFW_CORE_SOURCES
+        src/debug/efw_debug.c
+        src/debug/efw_debug_async.c
+        src/debug/efw_debug_fast.c
+        src/debug/efw_debug_runtime.c
+    )
+endif()
+
+add_library(efw STATIC ${EFW_CORE_SOURCES})
+target_include_directories(efw PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_compile_features(efw PUBLIC c_std_11)
+if(MSVC)
+    target_compile_options(efw PRIVATE /W4)
+else()
+    target_compile_options(efw PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+if(NOT MSVC)
+    target_link_libraries(efw PUBLIC m)
+endif()
+
+if(EFW_ENABLE_DEBUG_BUILD)
+    target_compile_definitions(efw PUBLIC EFW_ENABLE_DEBUG=1 EFW_ENABLE_DEBUG_ASYNC=1 EFW_ENABLE_DEBUG_FAST=1 EFW_ENABLE_DEBUG_RUNTIME=1 EFW_ENABLE_LITETUNE=1)
+endif()
+
+if(EFW_BUILD_TESTS)
+    enable_testing()
+    find_package(Threads REQUIRED)
+    add_executable(efw_smoke_test tests/efw_smoke_test.c)
+    target_link_libraries(efw_smoke_test PRIVATE efw)
+    target_compile_features(efw_smoke_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_smoke_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_smoke_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_smoke_test COMMAND efw_smoke_test)
+
+    add_executable(efw_lifecycle_test tests/efw_lifecycle_test.c)
+    target_link_libraries(efw_lifecycle_test PRIVATE efw)
+    target_compile_features(efw_lifecycle_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_lifecycle_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_lifecycle_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_lifecycle_test COMMAND efw_lifecycle_test)
+
+    add_executable(efw_platform_test tests/efw_platform_test.c)
+    target_link_libraries(efw_platform_test PRIVATE efw)
+    target_compile_features(efw_platform_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_platform_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_platform_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_platform_test COMMAND efw_platform_test)
+
+    add_executable(efw_fault_policy_test tests/efw_fault_policy_test.c)
+    target_link_libraries(efw_fault_policy_test PRIVATE efw)
+    target_compile_features(efw_fault_policy_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_fault_policy_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_fault_policy_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_fault_policy_test COMMAND efw_fault_policy_test)
+
+    add_executable(efw_boundary_test tests/efw_boundary_test.c)
+    target_link_libraries(efw_boundary_test PRIVATE efw)
+    target_compile_features(efw_boundary_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_boundary_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_boundary_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_boundary_test COMMAND efw_boundary_test)
+
+    add_executable(efw_handle_test tests/efw_handle_test.c)
+    target_link_libraries(efw_handle_test PRIVATE efw)
+    target_compile_features(efw_handle_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_handle_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_handle_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_handle_test COMMAND efw_handle_test)
+
+    add_executable(efw_registry_contract_test tests/efw_registry_contract_test.c)
+    target_link_libraries(efw_registry_contract_test PRIVATE efw)
+    target_compile_features(efw_registry_contract_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_registry_contract_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_registry_contract_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_registry_contract_test COMMAND efw_registry_contract_test)
+
+    add_executable(efw_device_contract_test tests/efw_device_contract_test.c)
+    target_link_libraries(efw_device_contract_test PRIVATE efw)
+    target_compile_features(efw_device_contract_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_device_contract_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_device_contract_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_device_contract_test COMMAND efw_device_contract_test)
+
+    add_executable(efw_module_state_handle_test tests/efw_module_state_handle_test.c)
+    target_link_libraries(efw_module_state_handle_test PRIVATE efw)
+    target_compile_features(efw_module_state_handle_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_module_state_handle_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_module_state_handle_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_module_state_handle_test COMMAND efw_module_state_handle_test)
+
+    add_executable(efw_mailbox_test tests/efw_mailbox_test.c)
+    target_link_libraries(efw_mailbox_test PRIVATE efw)
+    target_compile_features(efw_mailbox_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_mailbox_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_mailbox_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_mailbox_test COMMAND efw_mailbox_test)
+
+    add_executable(efw_spsc_channel_test tests/efw_spsc_channel_test.c)
+    target_link_libraries(efw_spsc_channel_test PRIVATE efw Threads::Threads)
+    target_compile_features(efw_spsc_channel_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_spsc_channel_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_spsc_channel_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_spsc_channel_test COMMAND efw_spsc_channel_test)
+
+    add_executable(efw_execution_guard_test tests/efw_execution_guard_test.c)
+    target_link_libraries(efw_execution_guard_test PRIVATE efw Threads::Threads)
+    target_compile_features(efw_execution_guard_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_execution_guard_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_execution_guard_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_execution_guard_test COMMAND efw_execution_guard_test)
+
+    add_executable(efw_algorithm_contract_test tests/efw_algorithm_contract_test.c)
+    target_link_libraries(efw_algorithm_contract_test PRIVATE efw)
+    target_compile_features(efw_algorithm_contract_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_algorithm_contract_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_algorithm_contract_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_algorithm_contract_test COMMAND efw_algorithm_contract_test)
+
+    add_executable(efw_app_execution_test tests/efw_app_execution_test.c)
+    target_link_libraries(efw_app_execution_test PRIVATE efw Threads::Threads)
+    target_compile_features(efw_app_execution_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_app_execution_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_app_execution_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_app_execution_test COMMAND efw_app_execution_test)
+
+    add_executable(efw_module_execution_test tests/efw_module_execution_test.c)
+    target_link_libraries(efw_module_execution_test PRIVATE efw Threads::Threads)
+    target_compile_features(efw_module_execution_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_module_execution_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_module_execution_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_module_execution_test COMMAND efw_module_execution_test)
+
+    add_executable(efw_scheduler_long_soak_test tests/efw_scheduler_long_soak_test.c)
+    target_link_libraries(efw_scheduler_long_soak_test PRIVATE efw)
+    target_compile_features(efw_scheduler_long_soak_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_scheduler_long_soak_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_scheduler_long_soak_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_scheduler_long_soak_test COMMAND efw_scheduler_long_soak_test)
+
+    add_executable(efw_event_long_soak_test tests/efw_event_long_soak_test.c)
+    target_link_libraries(efw_event_long_soak_test PRIVATE efw)
+    target_compile_features(efw_event_long_soak_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_event_long_soak_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_event_long_soak_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_event_long_soak_test COMMAND efw_event_long_soak_test)
+
+    add_executable(efw_container_contract_test tests/efw_container_contract_test.c)
+    target_link_libraries(efw_container_contract_test PRIVATE efw)
+    target_compile_features(efw_container_contract_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_container_contract_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_container_contract_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_container_contract_test COMMAND efw_container_contract_test)
+
+    add_executable(efw_pool_test tests/efw_pool_test.c)
+    target_link_libraries(efw_pool_test PRIVATE efw)
+    target_compile_features(efw_pool_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_pool_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_pool_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_pool_test COMMAND efw_pool_test)
+
+    add_executable(efw_command_test tests/efw_command_test.c)
+    target_link_libraries(efw_command_test PRIVATE efw)
+    target_compile_features(efw_command_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_command_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_command_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_command_test COMMAND efw_command_test)
+
+    add_executable(efw_app_runtime_test tests/efw_app_runtime_test.c)
+    target_link_libraries(efw_app_runtime_test PRIVATE efw)
+    target_compile_features(efw_app_runtime_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_app_runtime_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_app_runtime_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_app_runtime_test COMMAND efw_app_runtime_test)
+
+    add_executable(efw_generated_runtime_test tests/efw_generated_runtime_test.c)
+    target_link_libraries(efw_generated_runtime_test PRIVATE efw)
+    target_compile_features(efw_generated_runtime_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_generated_runtime_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_generated_runtime_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_generated_runtime_test COMMAND efw_generated_runtime_test)
+
+    add_executable(efw_host_concurrency_test tests/efw_host_concurrency_test.c)
+    target_link_libraries(efw_host_concurrency_test PRIVATE efw Threads::Threads)
+    target_compile_features(efw_host_concurrency_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_host_concurrency_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_host_concurrency_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_host_concurrency_test COMMAND efw_host_concurrency_test)
+
+    add_executable(efw_dependency_test tests/efw_dependency_test.c)
+    target_link_libraries(efw_dependency_test PRIVATE efw)
+    target_compile_features(efw_dependency_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_dependency_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_dependency_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_dependency_test COMMAND efw_dependency_test)
+
+    add_executable(efw_mailbox_concurrency_test tests/efw_mailbox_concurrency_test.c)
+    target_link_libraries(efw_mailbox_concurrency_test PRIVATE efw Threads::Threads)
+    target_compile_features(efw_mailbox_concurrency_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_mailbox_concurrency_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_mailbox_concurrency_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_mailbox_concurrency_test COMMAND efw_mailbox_concurrency_test)
+
+    add_executable(efw_async_hal_test tests/efw_async_hal_test.c)
+    target_link_libraries(efw_async_hal_test PRIVATE efw)
+    target_compile_features(efw_async_hal_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_async_hal_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_async_hal_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_async_hal_test COMMAND efw_async_hal_test)
+
+    add_executable(efw_stm32_uart_adapter_test
+        tests/efw_stm32_uart_adapter_test.c
+        src/hal/hal_adapter_stm32.c)
+    target_include_directories(efw_stm32_uart_adapter_test PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    target_compile_definitions(efw_stm32_uart_adapter_test PRIVATE
+        USE_STM32_HAL=1
+        EFW_STM32_HAL_HEADER=\"efw_stm32_hal_fake.h\")
+    target_link_libraries(efw_stm32_uart_adapter_test PRIVATE efw)
+    target_compile_features(efw_stm32_uart_adapter_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_stm32_uart_adapter_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_stm32_uart_adapter_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_stm32_uart_adapter_test COMMAND efw_stm32_uart_adapter_test)
+
+    add_executable(efw_fuzz_test tests/efw_fuzz_test.c)
+    target_link_libraries(efw_fuzz_test PRIVATE efw)
+    target_compile_features(efw_fuzz_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_fuzz_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_fuzz_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_fuzz_test COMMAND efw_fuzz_test)
+
+    add_executable(efw_full_link_test tests/efw_full_link_test.c)
+    target_include_directories(efw_full_link_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_compile_features(efw_full_link_test PRIVATE c_std_11)
+    if(EFW_ENABLE_DEBUG_BUILD)
+        target_compile_definitions(efw_full_link_test PRIVATE
+            EFW_ENABLE_DEBUG=1
+            EFW_ENABLE_DEBUG_ASYNC=1
+            EFW_ENABLE_DEBUG_FAST=1
+            EFW_ENABLE_DEBUG_RUNTIME=1
+            EFW_ENABLE_LITETUNE=1)
+    endif()
+    if(MSVC)
+        target_compile_options(efw_full_link_test PRIVATE /W4 /WX)
+        target_link_libraries(efw_full_link_test PRIVATE efw)
+    else()
+        target_compile_options(efw_full_link_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+            add_dependencies(efw_full_link_test efw)
+            target_link_options(efw_full_link_test PRIVATE
+                "-Wl,--whole-archive" "$<TARGET_FILE:efw>" "-Wl,--no-whole-archive")
+            target_link_libraries(efw_full_link_test PRIVATE m)
+        else()
+            target_link_libraries(efw_full_link_test PRIVATE efw)
+        endif()
+    endif()
+    add_test(NAME efw_full_link_test COMMAND efw_full_link_test)
+
+    if(EFW_ENABLE_DEBUG_BUILD)
+        add_executable(efw_debug_litetune_test tests/efw_debug_litetune_test.c)
+        target_link_libraries(efw_debug_litetune_test PRIVATE efw)
+        target_compile_definitions(efw_debug_litetune_test PRIVATE
+            EFW_ENABLE_DEBUG=1
+            EFW_ENABLE_DEBUG_ASYNC=1
+            EFW_ENABLE_DEBUG_FAST=1
+            EFW_ENABLE_DEBUG_RUNTIME=1
+            EFW_ENABLE_LITETUNE=1)
+        target_compile_features(efw_debug_litetune_test PRIVATE c_std_11)
+        if(MSVC)
+            target_compile_options(efw_debug_litetune_test PRIVATE /W4 /WX)
+        else()
+            target_compile_options(efw_debug_litetune_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        endif()
+        add_test(NAME efw_debug_litetune_test COMMAND efw_debug_litetune_test)
+    endif()
+endif()

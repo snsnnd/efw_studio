@@ -1,0 +1,11 @@
+[project]
+name = "efw-studio"
+version = "0.1.0"
+description = "EFW minimal editor: local project service (stdio JSON Lines)"
+requires-python = ">=3.10"
+dependencies = [
+    "pycparser>=2.22",
+]
+
+[tool.uv]
+package = false

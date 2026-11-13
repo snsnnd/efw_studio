@@ -1,0 +1,10 @@
+#MicroXplorer Configuration settings - do not modify
+File.Version=6
+Mcu.Name=STM32G431R(6-8-B)Tx
+Mcu.CPN=STM32G431RBT6
+Mcu.Family=STM32G4
+MxCube.Version=6.12.0
+ProjectManager.ProjectName=stm32_import_demo
+ProjectManager.ProjectFileName=stm32_import_demo.ioc
+ProjectManager.TargetToolchain=MDK-ARM V5.32
+ProjectManager.MainLocation=Core/Src

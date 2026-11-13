@@ -1,0 +1,43 @@
+{
+  "started_at_utc": "20261021T135747Z",
+  "host": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.35",
+  "target": "stm32g431rbtx",
+  "image": "/mnt/d/efw_studio/examples/stm32_g431_cmd_demo/build/efw_g431_cmd_demo.bin",
+  "elf": "/mnt/d/efw_studio/examples/stm32_g431_cmd_demo/build/efw_g431_cmd_demo.elf",
+  "manifest": "/mnt/d/efw_studio/examples/stm32_g431_cmd_demo/release.sha256",
+  "commands": [
+    "help",
+    "status",
+    "hal.list",
+    "perf",
+    "adc.read",
+    "timer.arm 1000",
+    "timer.status"
+  ],
+  "capture": "/mnt/d/efw_studio/examples/stm32_g431_cmd_demo/.hil/g431-20261021T135747Z.uart.bin",
+  "flash_requested": false,
+  "readback_requested": false,
+  "watchdog_test_requested": false,
+  "soak_seconds_requested": 0.0,
+  "steps": [
+    {
+      "name": "image",
+      "status": "ok",
+      "detail": {
+        "sha256": "611859ec13759154fa49aa12e92ff6d0404d92380ec86692683c8ef4541bd3b8",
+        "manifest_match": false
+      }
+    },
+    {
+      "name": "probe",
+      "status": "blocked",
+      "detail": "No available debug probes are connected"
+    }
+  ],
+  "image_sha256": "611859ec13759154fa49aa12e92ff6d0404d92380ec86692683c8ef4541bd3b8",
+  "protected_manifest_match": false,
+  "probe_list": "No available debug probes are connected\n",
+  "finished_at_utc": "20261021T135748Z",
+  "status": "blocked",
+  "hardware_evidence": false
+}

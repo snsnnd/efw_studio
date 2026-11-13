@@ -1,0 +1,116 @@
+/* 唯一颜色来源：照抄 VS Code 默认主题（Dark+ / Light+）。组件里不要写死颜色。 */
+:root {
+  /* Dark+ */
+  --editor-bg: #1e1e1e;
+  --editor-fg: #d4d4d4;
+  --side-bg: #252526;
+  --side-fg: #cccccc;
+  --activity-bg: #333333;
+  --activity-fg: #858585;
+  --activity-active-fg: #ffffff;
+  --titlebar-bg: #3c3c3c;
+  --titlebar-fg: #cccccc;
+  --statusbar-bg: #007acc;
+  --statusbar-fg: #ffffff;
+
+  --tab-active-bg: #1e1e1e;
+  --tab-inactive-bg: #2d2d2d;
+  --tab-fg: #a9a9a9;
+  --tab-active-fg: #ffffff;
+  --tab-border: #252526;
+
+  --border: #333333;
+  --input-bg: #3c3c3c;
+  --input-fg: #cccccc;
+  --hover-bg: #2a2d2e;
+  --list-active-bg: #04395e;
+  --list-active-fg: #ffffff;
+
+  --accent: #007acc;
+  --focus: #007fd4;
+  --btn-bg: #0e639c;
+  --btn-hover: #1177bb;
+  --glass: rgba(255, 255, 255, 0.08);
+  --cc-bg: rgba(128, 128, 128, 0.17);
+  --cc-border: rgba(128, 128, 128, 0.35);
+
+  --err: #f48771;
+  --warn: #cca700;
+  --ok: #89d185;
+  --find-match: rgba(234, 178, 0, 0.33);
+
+  /* 蓝图角色配色（照 studio 参考：写信号=绿、处理=蓝） */
+  --bp-out: #3fbf87;
+  --bp-proc: #4f9cf7;
+  --bp-in: #4ec9d4;
+  --bp-event: #b58bf5;
+  --bp-fsm: #d9a23c;
+
+  --icon-c: #519aba;
+  --icon-h: #a074c4;
+  --icon-json: #cbcb41;
+  --folder-icon: #c09553;
+
+  /* 模板只读区域的遮罩 */
+  --lock: rgba(127, 127, 127, 0.14);
+
+  --r: 2px;
+  --sans: 'Segoe WPC', 'Segoe UI', system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --mono: Consolas, 'Courier New', 'JetBrains Mono', 'Cascadia Code', monospace;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    /* Light+（活动栏保持深色，与 VS Code 一致） */
+    --editor-bg: #ffffff;
+    --editor-fg: #3b3b3b;
+    --side-bg: #f3f3f3;
+    --side-fg: #3b3b3b;
+    --activity-bg: #2c2c2c;
+    --activity-fg: #8c8c8c;
+    --activity-active-fg: #ffffff;
+    --titlebar-bg: #dddddd;
+    --titlebar-fg: #333333;
+    --statusbar-bg: #007acc;
+    --statusbar-fg: #ffffff;
+
+    --tab-active-bg: #ffffff;
+    --tab-inactive-bg: #ececec;
+    --tab-fg: #7f7f7f;
+    --tab-active-fg: #333333;
+    --tab-border: #f3f3f3;
+
+    --border: #e5e5e5;
+    --input-bg: #ffffff;
+    --input-fg: #333333;
+    --hover-bg: #e8e8e8;
+    --list-active-bg: #0060c0;
+    --list-active-fg: #ffffff;
+
+    --accent: #007acc;
+    --focus: #0090f1;
+    --btn-bg: #007acc;
+    --btn-hover: #0067b4;
+    --glass: rgba(0, 0, 0, 0.06);
+    --cc-bg: rgba(0, 0, 0, 0.06);
+    --cc-border: rgba(0, 0, 0, 0.16);
+
+    --err: #e51400;
+    --warn: #bf8803;
+    --ok: #388a34;
+    --find-match: rgba(255, 200, 0, 0.45);
+
+    --bp-out: #15803d;
+    --bp-proc: #2563eb;
+    --bp-in: #0e7490;
+    --bp-event: #7c3aed;
+    --bp-fsm: #b45309;
+
+    --icon-c: #0e849c;
+    --icon-h: #652d90;
+    --icon-json: #b3a226;
+    --folder-icon: #c09553;
+
+    --lock: rgba(127, 127, 127, 0.18);
+  }
+}

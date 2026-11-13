@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "stm32_import_demo",
+  "platform": {
+    "kind": "stm32",
+    "generator": "STM32CubeMX",
+    "ioc": "stm32_import_demo.ioc",
+    "keil_project": "MDK-ARM/stm32_import_demo.uvprojx",
+    "device": "STM32G431R(6-8-B)Tx",
+    "cube_version": "6.12.0",
+    "toolchain": "MDK-ARM V5.32",
+    "source_roots": [
+      "Core",
+      "Drivers",
+      "bsp"
+    ],
+    "scan_roots": [
+      "Core",
+      "bsp"
+    ],
+    "include_roots": [
+      "Core/Inc",
+      "Drivers/STM32G4xx_HAL_Driver/Inc",
+      "bsp"
+    ]
+  }
+}

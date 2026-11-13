@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Project>
+  <Targets>
+    <Target>
+      <TargetName>stm32_import_demo</TargetName>
+      <TargetOption>
+        <TargetCommonOption>
+          <Device>STM32G431RBTx</Device>
+        </TargetCommonOption>
+        <Cads>
+          <VariousControls>
+            <IncludePath>..\Core\Inc;..\bsp;..\Drivers\STM32G4xx_HAL_Driver\Inc</IncludePath>
+          </VariousControls>
+        </Cads>
+      </TargetOption>
+      <Groups>
+        <Group>
+          <GroupName>Core</GroupName>
+          <Files>
+            <File><FilePath>..\Core\Src\main.c</FilePath></File>
+            <File><FilePath>..\Core\Inc\main.h</FilePath></File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>bsp</GroupName>
+          <Files>
+            <File><FilePath>..\bsp\sensor.c</FilePath></File>
+            <File><FilePath>..\bsp\processor.c</FilePath></File>
+            <File><FilePath>..\bsp\actuator.c</FilePath></File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>Drivers/STM32G4xx_HAL_Driver</GroupName>
+          <Files>
+            <File><FilePath>..\Drivers\STM32G4xx_HAL_Driver\Src\stm32g4xx_hal.c</FilePath></File>
+            <File><FilePath>..\Drivers\STM32G4xx_HAL_Driver\Inc\stm32g4xx_hal.h</FilePath></File>
+          </Files>
+        </Group>
+      </Groups>
+    </Target>
+  </Targets>
+</Project>

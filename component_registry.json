@@ -1,0 +1,255 @@
+{
+  "categories": [
+    ["系统结构", ["module", "system.action"]],
+    ["输入设备", ["hal.gpio_in", "sensor.custom", "sensor.imu", "sensor.encoder", "input.command"]],
+    ["处理逻辑", ["processor.custom", "control.line", "task.init", "task.tick", "logic.if"]],
+    ["输出设备", ["actuator.custom", "actuator.motor", "ui.display", "ui.service"]],
+    ["通信", ["event.publisher", "event.subscriber", "event.topic", "telemetry.command", "telemetry.publish"]],
+    ["状态机", ["state.state", "state.branch"]]
+  ],
+  "components": {
+    "module": {
+      "label": "业务模块",
+      "inputs": [],
+      "outputs": [],
+      "props": []
+    },
+    "system.action": {
+      "label": "系统动作",
+      "inputs": [{"name": "run", "channel": "event", "value_type": "void", "label": "执行"}],
+      "outputs": [{"name": "done", "channel": "event", "value_type": "void", "label": "完成"}],
+      "props": [{"name": "run_fn", "kind": "text", "label": "执行函数", "default": "", "hint": "系统初始化或一次性动作函数"}],
+      "function_binding": {"property": "run_fn", "parameters": "data_inputs", "return": "void"}
+    },
+    "hal.gpio_in": {
+      "label": "GPIO 输入",
+      "inputs": [],
+      "outputs": [
+        {"name": "value", "channel": "data", "value_type": "bool", "label": "电平"}
+      ],
+      "props": [
+        {"name": "port", "kind": "text", "label": "GPIO 端口", "default": "GPIOA", "hint": "例如 GPIOA、GPIOB"},
+        {"name": "pin", "kind": "number", "label": "引脚号", "default": 0, "min": 0, "max": 15, "step": 1, "unit": "号"},
+        {"name": "active_state", "kind": "select", "label": "有效电平", "default": "reset", "options": ["reset", "set"]}
+      ]
+    },
+    "sensor.custom": {
+      "label": "自定义传感器",
+      "inputs": [
+        {"name": "run", "channel": "event", "value_type": "void", "label": "执行"}
+      ],
+      "outputs": [
+        {"name": "value", "channel": "data", "value_type": "f32", "label": "数据"},
+        {"name": "done", "channel": "event", "value_type": "void", "label": "完成"}
+      ],
+      "props": [
+        {"name": "read_fn", "kind": "text", "label": "读取函数", "default": "", "hint": "src/ 中的 C 函数，返回原始值"},
+        {"name": "scale", "kind": "number", "label": "标定系数", "default": 1.0, "hint": "由绑定函数上下文消费"}
+      ],
+      "function_binding": {"property": "read_fn", "context": "first_record_pointer", "parameters": "data_inputs", "return": "data_output", "output": "value"}
+    },
+    "sensor.imu": {
+      "label": "姿态采样",
+      "inputs": [{"name": "run", "channel": "event", "value_type": "void", "label": "采样"}],
+      "outputs": [{"name": "done", "channel": "event", "value_type": "void", "label": "采样完成"}],
+      "props": [{"name": "run_fn", "kind": "text", "label": "采样函数", "default": "", "hint": "读取并更新姿态数据"}],
+      "function_binding": {"property": "run_fn", "parameters": "data_inputs", "return": "void"}
+    },
+    "sensor.encoder": {
+      "label": "编码器采样",
+      "inputs": [{"name": "run", "channel": "event", "value_type": "void", "label": "采样"}],
+      "outputs": [{"name": "done", "channel": "event", "value_type": "void", "label": "采样完成"}],
+      "props": [{"name": "run_fn", "kind": "text", "label": "采样函数", "default": "", "hint": "读取左右轮速度"}],
+      "function_binding": {"property": "run_fn", "parameters": "data_inputs", "return": "void"}
+    },
+    "input.command": {
+      "label": "按键命令",
+      "inputs": [{"name": "run", "channel": "event", "value_type": "void", "label": "轮询"}],
+      "outputs": [{"name": "done", "channel": "event", "value_type": "void", "label": "命令完成"}],
+      "props": [{"name": "run_fn", "kind": "text", "label": "处理函数", "default": "", "hint": "读取输入并更新运行状态"}],
+      "function_binding": {"property": "run_fn", "parameters": "data_inputs", "return": "void"}
+    },
+    "processor.custom": {
+      "label": "自定义处理",
+      "inputs": [
+        {"name": "run", "channel": "event", "value_type": "void", "label": "执行"},
+        {"name": "in", "channel": "data", "value_type": "f32", "label": "输入"}
+      ],
+      "outputs": [
+        {"name": "out", "channel": "data", "value_type": "f32", "label": "输出"},
+        {"name": "done", "channel": "event", "value_type": "void", "label": "完成"}
+      ],
+      "props": [
+        {"name": "run_fn", "kind": "text", "label": "处理函数", "default": "", "hint": "src/ 中的 C 函数：读输入、写输出"}
+      ],
+      "function_binding": {"property": "run_fn", "context": "first_record_pointer", "parameters": "data_inputs", "return": "data_output", "output": "out"}
+    },
+    "task.tick": {
+      "label": "调度入口",
+      "inputs": [],
+      "outputs": [
+        {"name": "tick", "channel": "event", "value_type": "void", "label": "节拍"}
+      ],
+      "props": [
+        {"name": "period_ms", "kind": "number", "label": "周期", "default": 10, "min": 1, "max": 60000, "step": 1, "unit": "ms"}
+      ]
+    },
+    "task.init": {
+      "label": "初始化入口",
+      "inputs": [],
+      "outputs": [
+        {"name": "init", "channel": "event", "value_type": "void", "label": "初始化"}
+      ],
+      "props": []
+    },
+    "control.line": {
+      "label": "循迹控制",
+      "inputs": [{"name": "run", "channel": "event", "value_type": "void", "label": "计算"}],
+      "outputs": [{"name": "done", "channel": "event", "value_type": "void", "label": "目标完成"}],
+      "props": [{"name": "run_fn", "kind": "text", "label": "控制函数", "default": "", "hint": "根据传感器和状态计算左右轮目标"}],
+      "function_binding": {"property": "run_fn", "parameters": "data_inputs", "return": "void"}
+    },
+    "logic.if": {
+      "label": "条件分支",
+      "inputs": [
+        {"name": "run", "channel": "event", "value_type": "void", "label": "判断"},
+        {"name": "condition", "channel": "data", "value_type": "bool", "label": "条件"}
+      ],
+      "outputs": [
+        {"name": "true", "channel": "event", "value_type": "void", "label": "是"},
+        {"name": "false", "channel": "event", "value_type": "void", "label": "否"}
+      ],
+      "props": []
+    },
+    "actuator.custom": {
+      "label": "自定义执行器",
+      "inputs": [
+        {"name": "run", "channel": "event", "value_type": "void", "label": "执行"},
+        {"name": "in", "channel": "data", "value_type": "f32", "label": "输入"}
+      ],
+      "outputs": [
+        {"name": "done", "channel": "event", "value_type": "void", "label": "完成"}
+      ],
+      "props": [
+        {"name": "write_fn", "kind": "text", "label": "写入函数", "default": "", "hint": "src/ 中的 C 函数，消费输入值"}
+      ],
+      "function_binding": {"property": "write_fn", "context": "first_record_pointer", "parameters": "data_inputs", "return": "void"}
+    },
+    "actuator.motor": {
+      "label": "电机输出",
+      "inputs": [{"name": "run", "channel": "event", "value_type": "void", "label": "执行"}],
+      "outputs": [{"name": "done", "channel": "event", "value_type": "void", "label": "输出完成"}],
+      "props": [{"name": "run_fn", "kind": "text", "label": "输出函数", "default": "", "hint": "将目标速度转换为 PWM 并输出"}],
+      "function_binding": {"property": "run_fn", "parameters": "data_inputs", "return": "void"}
+    },
+    "ui.display": {
+      "label": "状态显示",
+      "inputs": [{"name": "run", "channel": "event", "value_type": "void", "label": "刷新"}],
+      "outputs": [{"name": "done", "channel": "event", "value_type": "void", "label": "显示完成"}],
+      "props": [{"name": "run_fn", "kind": "text", "label": "刷新函数", "default": "", "hint": "把当前状态绘制到 OLED"}],
+      "function_binding": {"property": "run_fn", "parameters": "data_inputs", "return": "void"}
+    },
+    "ui.service": {
+      "label": "蜂鸣器服务",
+      "inputs": [{"name": "run", "channel": "event", "value_type": "void", "label": "服务"}],
+      "outputs": [{"name": "done", "channel": "event", "value_type": "void", "label": "服务完成"}],
+      "props": [{"name": "run_fn", "kind": "text", "label": "服务函数", "default": "", "hint": "维护蜂鸣器等 UI 服务"}],
+      "function_binding": {"property": "run_fn", "parameters": "data_inputs", "return": "void"}
+    },
+    "event.topic": {
+      "label": "话题总线",
+      "inputs": [
+        {"name": "pub", "channel": "event", "value_type": "f32", "label": "发布事件"},
+        {"name": "payload", "channel": "data", "value_type": "f32", "label": "发布数据"}
+      ],
+      "outputs": [
+        {"name": "sub", "channel": "event", "value_type": "f32", "label": "订阅事件"},
+        {"name": "payload", "channel": "data", "value_type": "f32", "label": "订阅数据"}
+      ],
+      "props": [
+        {"name": "topic", "kind": "text", "label": "话题", "default": "", "hint": "连接模块发布槽位与订阅槽位"},
+        {"name": "payload_type", "kind": "select", "label": "载荷类型", "default": "void", "options": ["void", "bool", "i8", "u8", "i16", "u16", "i32", "u32", "f32", "record"]},
+        {"name": "payload_c_type", "kind": "text", "label": "C 记录类型", "default": "", "hint": "载荷类型为 record 时填写，例如 SensorSample"},
+        {"name": "payload_c_header", "kind": "text", "label": "记录头文件", "default": "", "hint": "例如 efw_messages.h"},
+        {"name": "payload_publish_fn", "kind": "text", "label": "发布转换函数", "default": "", "hint": "从 RobotContext 填充记录"},
+        {"name": "payload_subscribe_fn", "kind": "text", "label": "订阅转换函数", "default": "", "hint": "把记录写回 RobotContext"}
+      ]
+    },
+    "event.publisher": {
+      "label": "事件发布者",
+      "inputs": [
+        {"name": "in", "channel": "event", "value_type": "void", "label": "事件"},
+        {"name": "payload", "channel": "data", "value_type": "f32", "label": "数据载荷"}
+      ],
+      "outputs": [],
+      "props": [
+        {"name": "topic", "kind": "text", "label": "话题", "default": "", "hint": "模块内部事件出口"},
+        {"name": "payload_type", "kind": "select", "label": "载荷类型", "default": "void", "options": ["void", "bool", "i8", "u8", "i16", "u16", "i32", "u32", "f32", "record"]},
+        {"name": "payload_c_type", "kind": "text", "label": "C 记录类型", "default": "", "hint": "载荷类型为 record 时填写，例如 SensorSample"},
+        {"name": "payload_c_header", "kind": "text", "label": "记录头文件", "default": "", "hint": "例如 efw_messages.h"},
+        {"name": "payload_publish_fn", "kind": "text", "label": "发布转换函数", "default": "", "hint": "从 RobotContext 填充记录"},
+        {"name": "payload_subscribe_fn", "kind": "text", "label": "订阅转换函数", "default": "", "hint": "把记录写回 RobotContext"}
+      ]
+    },
+    "event.subscriber": {
+      "label": "事件订阅者",
+      "inputs": [
+        {"name": "poll", "channel": "event", "value_type": "void", "label": "轮询"}
+      ],
+      "outputs": [
+        {"name": "out", "channel": "event", "value_type": "void", "label": "事件"},
+        {"name": "payload", "channel": "data", "value_type": "f32", "label": "数据载荷"}
+      ],
+      "props": [
+        {"name": "topic", "kind": "text", "label": "话题", "default": "", "hint": "模块内部事件入口"},
+        {"name": "payload_type", "kind": "select", "label": "载荷类型", "default": "void", "options": ["void", "bool", "i8", "u8", "i16", "u16", "i32", "u32", "f32", "record"]},
+        {"name": "payload_c_type", "kind": "text", "label": "C 记录类型", "default": "", "hint": "载荷类型为 record 时填写，例如 SensorSample"},
+        {"name": "payload_c_header", "kind": "text", "label": "记录头文件", "default": "", "hint": "例如 efw_messages.h"},
+        {"name": "payload_publish_fn", "kind": "text", "label": "发布转换函数", "default": "", "hint": "从 RobotContext 填充记录"},
+        {"name": "payload_subscribe_fn", "kind": "text", "label": "订阅转换函数", "default": "", "hint": "把记录写回 RobotContext"}
+      ]
+    },
+    "telemetry.command": {
+      "label": "遥测命令",
+      "inputs": [{"name": "run", "channel": "event", "value_type": "void", "label": "处理"}],
+      "outputs": [{"name": "done", "channel": "event", "value_type": "void", "label": "处理完成"}],
+      "props": [{"name": "run_fn", "kind": "text", "label": "处理函数", "default": "", "hint": "处理串口下发的命令"}],
+      "function_binding": {"property": "run_fn", "parameters": "data_inputs", "return": "void"}
+    },
+    "telemetry.publish": {
+      "label": "遥测输出",
+      "inputs": [{"name": "run", "channel": "event", "value_type": "void", "label": "发送"}],
+      "outputs": [{"name": "done", "channel": "event", "value_type": "void", "label": "发送完成"}],
+      "props": [{"name": "run_fn", "kind": "text", "label": "发送函数", "default": "", "hint": "把当前状态发送到 VOFA"}],
+      "function_binding": {"property": "run_fn", "parameters": "data_inputs", "return": "void"}
+    },
+    "state.state": {
+      "label": "状态",
+      "inputs": [
+        {"name": "enter", "channel": "event", "value_type": "void", "label": "进入"}
+      ],
+      "outputs": [
+        {"name": "run", "channel": "event", "value_type": "void", "label": "执行"}
+      ],
+      "props": [
+        {"name": "machine", "kind": "text", "label": "状态组", "default": "main", "hint": "同一画布内相同状态组名称的节点属于同一个状态机"},
+        {"name": "initial", "kind": "select", "label": "初始状态", "default": "no", "options": ["yes", "no"]}
+      ]
+    },
+    "state.branch": {
+      "label": "事件分支",
+      "inputs": [
+        {"name": "in", "channel": "event", "value_type": "void", "label": "事件"}
+      ],
+      "outputs": [
+        {"name": "true", "channel": "event", "value_type": "void", "label": "事件成立"},
+        {"name": "false", "channel": "event", "value_type": "void", "label": "默认路径"}
+      ],
+      "props": [
+        {"name": "machine", "kind": "text", "label": "状态组", "default": "main", "hint": "同一画布内相同状态组名称的节点属于同一个状态机"},
+        {"name": "true_event", "kind": "text", "label": "成立事件", "default": "", "hint": "事件名；留空表示默认路径"},
+        {"name": "false_event", "kind": "text", "label": "否事件", "default": "", "hint": "事件名；留空表示默认路径"}
+      ]
+    }
+  }
+}

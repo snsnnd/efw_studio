@@ -1,0 +1,34 @@
+{
+  "name": "efw-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first minimal code editor for EFW embedded C projects",
+  "author": "EFW",
+  "type": "module",
+  "main": "desktop/main.mjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc --noEmit",
+    "test:backend": "uv run python -m unittest discover -s tests -p 'test_*.py'",
+    "test:bridge": "node --test tests/bridge.test.mjs",
+    "test:ui": "node --test tests/ui.test.mjs"
+  },
+  "dependencies": {
+    "@monaco-editor/react": "^4.7.0",
+    "monaco-editor": "^0.52.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "electron": "^44.4.5",
+    "playwright": "^1.64.1",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.0"
+  }
+}
