@@ -1,4 +1,8 @@
 #include "efw/efw.h"
+#include "efw/compute.h"
+#include "efw/devices.h"
+#include "efw/io.h"
+#include "efw/logic.h"
 
 #define CHECK(condition) \
     do { \

@@ -1,4 +1,5 @@
 #include "efw/efw.h"
+#include "efw/core/scheduler.h"
 
 #include <string.h>
 

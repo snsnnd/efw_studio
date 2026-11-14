@@ -6,68 +6,164 @@ option(EFW_BUILD_TESTS "Build EFW host smoke tests" ON)
 option(EFW_ENABLE_DEBUG_BUILD "Compile EFW debug sources" OFF)
 option(EFW_BUILD_EXAMPLES "Build EFW Host examples" OFF)
 
-set(EFW_CORE_SOURCES
-    src/core/diagnostic.c
-    src/core/dependency.c
-    src/core/event.c
-    src/core/init.c
-    src/core/channel.c
-    src/core/execution_guard.c
-    src/core/lifecycle.c
-    src/core/command.c
-    src/core/mailbox.c
-    src/core/scheduler.c
-    src/platform/platform.c
-    src/platform/host.c
-    src/app/runtime.c
-    src/hal/async.c
-    src/comm/comm_registry.c
-    src/module/module_registry.c
-    src/hal/hal_registry.c
-    src/hal/hal_adapter_stm32.c
-    src/device/sensor_registry.c
-    src/device/sensor/custom.c
-    src/device/sensor/encoder.c
-    src/device/sensor/imu.c
-    src/device/sensor/line_tracking.c
-    src/device/sensor/ultrasonic.c
-    src/device/actuator_registry.c
-    src/device/actuator/motor.c
-    src/algorithm/algorithm_registry.c
-    src/algorithm/control/pid.c
-    src/algorithm/control/ramp.c
-    src/algorithm/filter/low_pass.c
-    src/algorithm/filter/moving_average.c
-    src/algorithm/estimator/attitude_complementary.c
-    src/algorithm/estimator/encoder_speed.c
-    src/state/state_machine_registry.c
-    src/debug/efw_debug_litetune.c
-)
+option(EFW_BUILD_CORE "Build the EFW core runtime library" ON)
+option(EFW_BUILD_IO "Build the EFW IO library" ON)
+option(EFW_BUILD_DEVICES "Build the EFW device library" ON)
+option(EFW_BUILD_COMPUTE "Build the EFW compute library" ON)
+option(EFW_BUILD_LOGIC "Build the EFW logic library" ON)
+option(EFW_BUILD_TOOLS "Build the EFW tools library" ON)
+option(EFW_BUILD_COMPONENTS "Provide the EFW components aggregate target" ON)
+option(EFW_BUILD_PLATFORM_HOST "Build the EFW host platform library" ON)
 
-if(EFW_ENABLE_DEBUG_BUILD)
-    list(APPEND EFW_CORE_SOURCES
-        src/debug/efw_debug.c
-        src/debug/efw_debug_async.c
-        src/debug/efw_debug_fast.c
-        src/debug/efw_debug_runtime.c
+function(efw_apply_layer_defaults target)
+    target_include_directories(${target} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_compile_features(${target} PUBLIC c_std_11)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endfunction()
+
+set(EFW_LAYER_TARGETS)
+
+# Core: lifecycle, module, scheduler, communication primitives, app runtime.
+if(EFW_BUILD_CORE)
+    add_library(efw_core STATIC
+        src/core/diagnostic.c
+        src/core/dependency.c
+        src/core/event.c
+        src/core/init.c
+        src/core/channel.c
+        src/core/execution_guard.c
+        src/core/lifecycle.c
+        src/core/mailbox.c
+        src/core/scheduler.c
+        src/platform/platform.c
+        src/app/runtime.c
+        src/module/module_registry.c
     )
+    efw_apply_layer_defaults(efw_core)
+    if(NOT MSVC)
+        target_link_libraries(efw_core PUBLIC m)
+    endif()
+    list(APPEND EFW_LAYER_TARGETS efw_core)
 endif()
 
-add_library(efw STATIC ${EFW_CORE_SOURCES})
-target_include_directories(efw PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_compile_features(efw PUBLIC c_std_11)
+# IO: HAL registry, async HAL, STM32 adapter, COMM registry.
+if(EFW_BUILD_IO)
+    add_library(efw_io STATIC
+        src/hal/hal_registry.c
+        src/hal/hal_adapter_stm32.c
+        src/hal/async.c
+        src/comm/comm_registry.c
+    )
+    efw_apply_layer_defaults(efw_io)
+    target_link_libraries(efw_io PUBLIC efw_core)
+    list(APPEND EFW_LAYER_TARGETS efw_io)
+endif()
+
+# Devices: sensor and actuator registries plus concrete device drivers.
+if(EFW_BUILD_DEVICES)
+    add_library(efw_devices STATIC
+        src/device/sensor_registry.c
+        src/device/sensor/custom.c
+        src/device/sensor/encoder.c
+        src/device/sensor/imu.c
+        src/device/sensor/line_tracking.c
+        src/device/sensor/ultrasonic.c
+        src/device/actuator_registry.c
+        src/device/actuator/motor.c
+    )
+    efw_apply_layer_defaults(efw_devices)
+    target_link_libraries(efw_devices PUBLIC efw_core efw_io)
+    list(APPEND EFW_LAYER_TARGETS efw_devices)
+endif()
+
+# Compute: algorithm registry and concrete algorithms.
+if(EFW_BUILD_COMPUTE)
+    add_library(efw_compute STATIC
+        src/algorithm/algorithm_registry.c
+        src/algorithm/control/pid.c
+        src/algorithm/control/ramp.c
+        src/algorithm/filter/low_pass.c
+        src/algorithm/filter/moving_average.c
+        src/algorithm/estimator/attitude_complementary.c
+        src/algorithm/estimator/encoder_speed.c
+    )
+    efw_apply_layer_defaults(efw_compute)
+    target_link_libraries(efw_compute PUBLIC efw_core)
+    list(APPEND EFW_LAYER_TARGETS efw_compute)
+endif()
+
+# Logic: state machine and other control-flow helpers.
+if(EFW_BUILD_LOGIC)
+    add_library(efw_logic STATIC
+        src/state/state_machine_registry.c
+    )
+    efw_apply_layer_defaults(efw_logic)
+    target_link_libraries(efw_logic PUBLIC efw_core)
+    list(APPEND EFW_LAYER_TARGETS efw_logic)
+endif()
+
+# Tools: command console and debug/litetune runtime.
+if(EFW_BUILD_TOOLS)
+    set(EFW_TOOLS_SOURCES
+        src/core/command.c
+        src/debug/efw_debug_litetune.c
+    )
+    if(EFW_ENABLE_DEBUG_BUILD)
+        list(APPEND EFW_TOOLS_SOURCES
+            src/debug/efw_debug.c
+            src/debug/efw_debug_async.c
+            src/debug/efw_debug_fast.c
+            src/debug/efw_debug_runtime.c
+        )
+    endif()
+    add_library(efw_tools STATIC ${EFW_TOOLS_SOURCES})
+    efw_apply_layer_defaults(efw_tools)
+    target_link_libraries(efw_tools PUBLIC
+        efw_core efw_io efw_devices efw_compute efw_logic)
+    if(EFW_ENABLE_DEBUG_BUILD)
+        target_compile_definitions(efw_tools PUBLIC
+            EFW_ENABLE_DEBUG=1
+            EFW_ENABLE_DEBUG_ASYNC=1
+            EFW_ENABLE_DEBUG_FAST=1
+            EFW_ENABLE_DEBUG_RUNTIME=1
+            EFW_ENABLE_LITETUNE=1)
+    endif()
+    list(APPEND EFW_LAYER_TARGETS efw_tools)
+endif()
+
+# Host platform backend: simulation clock and task-context helpers.
+if(EFW_BUILD_PLATFORM_HOST)
+    add_library(efw_platform_host STATIC src/platform/host.c)
+    efw_apply_layer_defaults(efw_platform_host)
+    target_link_libraries(efw_platform_host PUBLIC efw_core)
+    list(APPEND EFW_LAYER_TARGETS efw_platform_host)
+endif()
+
+# Components: the IO + devices + compute capability stack.
+if(EFW_BUILD_COMPONENTS AND EFW_BUILD_IO AND EFW_BUILD_DEVICES AND EFW_BUILD_COMPUTE)
+    add_library(efw_components INTERFACE)
+    target_link_libraries(efw_components INTERFACE efw_io efw_devices efw_compute)
+endif()
+
+# Aggregate target used by in-tree tests, examples and legacy consumers.
+# efw_core's init path still calls into every capability registry, so the
+# layer archives have to be resolved as one group until P2 internalizes it.
+add_library(efw INTERFACE)
 if(MSVC)
-    target_compile_options(efw PRIVATE /W4)
+    target_link_libraries(efw INTERFACE ${EFW_LAYER_TARGETS})
 else()
-    target_compile_options(efw PRIVATE -Wall -Wextra -Wpedantic)
+    target_link_libraries(efw INTERFACE
+        "-Wl,--start-group" ${EFW_LAYER_TARGETS} "-Wl,--end-group")
 endif()
 
-if(NOT MSVC)
-    target_link_libraries(efw PUBLIC m)
-endif()
-
-if(EFW_ENABLE_DEBUG_BUILD)
-    target_compile_definitions(efw PUBLIC EFW_ENABLE_DEBUG=1 EFW_ENABLE_DEBUG_ASYNC=1 EFW_ENABLE_DEBUG_FAST=1 EFW_ENABLE_DEBUG_RUNTIME=1 EFW_ENABLE_LITETUNE=1)
+if(EFW_BUILD_TESTS AND NOT (EFW_BUILD_CORE AND EFW_BUILD_IO AND EFW_BUILD_DEVICES
+                            AND EFW_BUILD_COMPUTE AND EFW_BUILD_LOGIC
+                            AND EFW_BUILD_TOOLS AND EFW_BUILD_PLATFORM_HOST))
+    message(FATAL_ERROR "EFW_BUILD_TESTS requires every EFW layer target")
 endif()
 
 if(EFW_BUILD_EXAMPLES)
@@ -411,9 +507,16 @@ if(EFW_BUILD_TESTS)
     else()
         target_compile_options(efw_full_link_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
         if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-            add_dependencies(efw_full_link_test efw)
+            set(EFW_WHOLE_ARCHIVE_TARGETS
+                efw_core efw_io efw_devices efw_compute
+                efw_logic efw_tools efw_platform_host)
+            add_dependencies(efw_full_link_test ${EFW_WHOLE_ARCHIVE_TARGETS})
+            set(EFW_WHOLE_ARCHIVE_FILES "")
+            foreach(layer ${EFW_WHOLE_ARCHIVE_TARGETS})
+                list(APPEND EFW_WHOLE_ARCHIVE_FILES "$<TARGET_FILE:${layer}>")
+            endforeach()
             target_link_options(efw_full_link_test PRIVATE
-                "-Wl,--whole-archive" "$<TARGET_FILE:efw>" "-Wl,--no-whole-archive")
+                "-Wl,--whole-archive" ${EFW_WHOLE_ARCHIVE_FILES} "-Wl,--no-whole-archive")
             target_link_libraries(efw_full_link_test PRIVATE m)
         else()
             target_link_libraries(efw_full_link_test PRIVATE efw)

@@ -1,4 +1,5 @@
 #include "efw/efw.h"
+#include "efw/io.h"
 #include "efw/platform/host.h"
 
 #define CHECK(condition) \

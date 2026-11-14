@@ -1,4 +1,6 @@
 #include "efw/efw.h"
+#include "efw/compute.h"
+#include "efw/devices.h"
 #include "efw/platform/host.h"
 
 #include <math.h>

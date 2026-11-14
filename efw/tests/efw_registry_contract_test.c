@@ -1,4 +1,9 @@
 #include "efw/efw.h"
+#include "efw/compute.h"
+#include "efw/core/scheduler.h"
+#include "efw/devices.h"
+#include "efw/io.h"
+#include "efw/logic.h"
 #include "efw/platform/host.h"
 
 #include <stdint.h>

@@ -1,5 +1,11 @@
 #include "efw/efw.h"
 
+#include "efw/compute.h"
+#include "efw/devices.h"
+#include "efw/io.h"
+#include "efw/logic.h"
+#include "efw/core/scheduler.h"
+
 /**
  * @brief 初始化框架的所有已启用子系统。
  *

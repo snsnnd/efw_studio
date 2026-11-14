@@ -1,4 +1,6 @@
 #include "efw/efw.h"
+#include "efw/core/scheduler.h"
+#include "efw/io.h"
 #include "efw/platform/host.h"
 
 #include <stdint.h>

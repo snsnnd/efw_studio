@@ -1,4 +1,5 @@
 #include "efw/efw.h"
+#include "efw/compute.h"
 #include "efw/algorithm/control/pid.h"
 #include "efw/algorithm/control/ramp.h"
 #include "efw/algorithm/filter/low_pass.h"

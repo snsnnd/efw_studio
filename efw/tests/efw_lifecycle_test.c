@@ -1,4 +1,5 @@
 #include "efw/efw.h"
+#include "efw/io.h"
 
 static int test_failed;
 

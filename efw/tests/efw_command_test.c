@@ -1,4 +1,5 @@
 #include "efw/efw.h"
+#include "efw/tools.h"
 #include "efw/platform/host.h"
 
 #include <stdint.h>
