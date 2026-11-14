@@ -1,5 +1,7 @@
 #include "efw/efw.h"
-#include "efw/core/scheduler.h"
+#include "internal/app_runtime.h"
+#include "internal/module_registry.h"
+#include "internal/scheduler.h"
 #include "efw/platform/host.h"
 
 #include <threads.h>
@@ -287,15 +289,15 @@ int main(void)
     {
         static const efw_scheduler_task_def_t blocking_task = {
             "concurrent_blocking_task", 10u, blocking_scheduler_task, 0,
-            0u, 0u, EFW_SCHEDULER_CRITICALITY_NORMAL,
-            EFW_SCHEDULER_OVERRUN_RECORD,
-            EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
+            0u, 0u, EFW_MODULE_CRITICALITY_NORMAL,
+            EFW_MODULE_OVERRUN_RECORD,
+            EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
         };
         static const efw_scheduler_task_def_t probe_task = {
             "concurrent_probe_task", 10u, blocking_scheduler_task, 0,
-            0u, 0u, EFW_SCHEDULER_CRITICALITY_NORMAL,
-            EFW_SCHEDULER_OVERRUN_RECORD,
-            EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
+            0u, 0u, EFW_MODULE_CRITICALITY_NORMAL,
+            EFW_MODULE_OVERRUN_RECORD,
+            EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
         };
         efw_scheduler_handle_t blocking_handle;
         thrd_t tick_thread;
@@ -342,14 +344,9 @@ int main(void)
 
     /* A Module stop must not bypass an in-flight Scheduler-owned poll. */
     {
-        static const efw_module_schedule_def_t module_schedule = {
-            10u, 0u, 0u, EFW_SCHEDULER_CRITICALITY_NORMAL,
-            EFW_SCHEDULER_OVERRUN_RECORD,
-            EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
-        };
         static const efw_module_ops_t module = {
             "concurrent_module", EFW_MODULE_APP, 0u, 0,
-            0, 0, module_stop, blocking_module_poll, &module_schedule, 0
+            0, 0, module_stop, blocking_module_poll, { .period_ms = 10u }, 0
         };
         efw_scheduler_handle_t module_task_handle;
         const efw_scheduler_slot_t *module_task_slot;
@@ -404,9 +401,9 @@ int main(void)
     {
         static const efw_scheduler_task_def_t stress_task = {
             "concurrent_stress_task", 1u, stress_scheduler_task, 0,
-            0u, 0u, EFW_SCHEDULER_CRITICALITY_NORMAL,
-            EFW_SCHEDULER_OVERRUN_RECORD,
-            EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
+            0u, 0u, EFW_MODULE_CRITICALITY_NORMAL,
+            EFW_MODULE_OVERRUN_RECORD,
+            EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
         };
         scheduler_stress_context_t context;
         thrd_t tick_thread;

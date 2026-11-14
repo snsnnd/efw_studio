@@ -1,6 +1,8 @@
 #include "efw/efw.h"
+#include "internal/app_runtime.h"
+#include "internal/module_registry.h"
 #include "efw/compute.h"
-#include "efw/core/scheduler.h"
+#include "internal/scheduler.h"
 #include "efw/devices.h"
 #include "efw/io.h"
 #include "efw/logic.h"
@@ -178,8 +180,8 @@ int main(void)
     };
     static const efw_scheduler_task_def_t task = {
         "handle_task", 10u, task_run, 0, 0u, 0u,
-        EFW_SCHEDULER_CRITICALITY_BEST_EFFORT, EFW_SCHEDULER_OVERRUN_RECORD,
-        EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
+        EFW_MODULE_CRITICALITY_BEST_EFFORT, EFW_MODULE_OVERRUN_RECORD,
+        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
     };
     static const efw_hal_ops_t empty_hal = {
         "", EFW_HAL_GPIO, 0u, 0, 0, 0, 0, 0, 0
@@ -198,12 +200,12 @@ int main(void)
         "", EFW_ALGO_CUSTOM, 0, algo_run
     };
     static const efw_module_ops_t empty_module = {
-        "", EFW_MODULE_APP, 0u, 0, hal_init, hal_init, hal_init, hal_init, 0, 0
+        "", EFW_MODULE_APP, 0u, 0, hal_init, hal_init, hal_init, hal_init, { 0 }, 0
     };
     static const efw_scheduler_task_def_t empty_task = {
         "", 10u, task_run, 0, 0u, 0u,
-        EFW_SCHEDULER_CRITICALITY_BEST_EFFORT, EFW_SCHEDULER_OVERRUN_RECORD,
-        EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
+        EFW_MODULE_CRITICALITY_BEST_EFFORT, EFW_MODULE_OVERRUN_RECORD,
+        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
     };
     efw_hal_handle_t hal_handle;
     efw_hal_handle_t middle_handle;

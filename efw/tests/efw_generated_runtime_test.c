@@ -1,5 +1,6 @@
 #include "efw/efw.h"
-#include "efw/core/scheduler.h"
+#include "internal/app_runtime.h"
+#include "internal/scheduler.h"
 #include "efw/platform/host.h"
 
 #include <string.h>
@@ -73,9 +74,9 @@ static efw_status_t register_ephemeral_generated_manifest(
             .period_ms = 2u,
             .deadline_ms = 0u,
             .budget_us = 0u,
-            .criticality = EFW_SCHEDULER_CRITICALITY_NORMAL,
-            .overrun_policy = EFW_SCHEDULER_OVERRUN_RECORD,
-            .callback_failure_policy = EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
+            .criticality = EFW_MODULE_CRITICALITY_NORMAL,
+            .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+            .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
         }
     };
     const efw_app_generated_manifest_t manifest = {
@@ -147,9 +148,9 @@ int main(void)
             "generated_descriptor_task",
             generated_descriptor_task,
             0,
-            { 2u, 0u, 0u, EFW_SCHEDULER_CRITICALITY_NORMAL,
-              EFW_SCHEDULER_OVERRUN_RECORD,
-              EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK }
+            { 2u, 0u, 0u, EFW_MODULE_CRITICALITY_NORMAL,
+              EFW_MODULE_OVERRUN_RECORD,
+              EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK }
         }
     };
     static const efw_scheduler_task_descriptor_t rollback_tasks[] = {
@@ -157,9 +158,9 @@ int main(void)
             "rollback_first",
             generated_descriptor_task,
             0,
-            { 2u, 0u, 0u, EFW_SCHEDULER_CRITICALITY_NORMAL,
-              EFW_SCHEDULER_OVERRUN_RECORD,
-              EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK }
+            { 2u, 0u, 0u, EFW_MODULE_CRITICALITY_NORMAL,
+              EFW_MODULE_OVERRUN_RECORD,
+              EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK }
         },
         { 0, generated_descriptor_task, 0, { 2u, 0u, 0u, 0u, 0u, 0u } }
     };

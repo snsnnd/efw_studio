@@ -19,6 +19,8 @@ typedef struct {
 } control_context_t;
 
 static efw_app_t app;
+static efw_module_handle_t control_handle;
+static efw_module_handle_t sampling_handle;
 static efw_mailbox_t samples;
 static uint32_t sample_storage;
 static sampling_context_t sampling_ctx;
@@ -60,12 +62,14 @@ static efw_status_t control_poll(void *user)
 
 static const efw_module_ops_t sampling_module = {
     .name = "sampling", .type = EFW_MODULE_SERVICE, .priority = 20u,
-    .ctx = &sampling_ctx, .poll = sampling_poll
+    .ctx = &sampling_ctx, .poll = sampling_poll,
+    .config = { .period_ms = 10u }
 };
 
 static const efw_module_ops_t control_module = {
     .name = "control", .type = EFW_MODULE_APP,
-    .ctx = &control_ctx, .poll = control_poll
+    .ctx = &control_ctx, .poll = control_poll,
+    .config = { .period_ms = 20u }
 };
 
 static efw_status_t app_setup(void)
@@ -80,11 +84,11 @@ static efw_status_t app_setup(void)
 
     /* Deliberately add the consumer first: dependencies, not registration order,
      * determine which task executes first when both are due. */
-    s = efw_app_add_module(&app, &control_module, 20u);
+    s = efw_app_add_module(&app, &control_module, &control_handle);
     if (s != EFW_OK) return s;
-    s = efw_app_add_module(&app, &sampling_module, 10u);
+    s = efw_app_add_module(&app, &sampling_module, &sampling_handle);
     if (s != EFW_OK) return s;
-    return efw_app_add_dependency(&app, &control_module, &sampling_module);
+    return efw_app_add_dependency(&app, control_handle, sampling_handle);
 }
 
 int main(void)

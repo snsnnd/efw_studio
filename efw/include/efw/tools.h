@@ -3,14 +3,12 @@
 
 /**
  * @file tools.h
- * @brief 工具层聚合入口：命令控制台与调试输出。
+ * @brief 工具层聚合入口：调试输出。
  *
  * 工具层是可选诊断设施，不参与控制回路；关闭宏后不引入任何实现。
  */
 
 #include "efw/core/config.h"
-
-#include "efw/core/command.h"
 
 #if EFW_ENABLE_DEBUG
 #include "efw/debug/efw_debug.h"

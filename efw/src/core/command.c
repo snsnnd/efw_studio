@@ -3,7 +3,7 @@
  * @brief   Static line-oriented EFW command console.
  */
 
-#include "efw/core/command.h"
+#include "internal/command.h"
 
 #include "efw/core/lifecycle.h"
 

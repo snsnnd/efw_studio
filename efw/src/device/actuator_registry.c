@@ -34,41 +34,32 @@
 #include "efw/core/dependency.h"
 #include "efw/core/diagnostic.h"
 #include "efw/core/lifecycle.h"
-#include "efw/core/registry.h"
 #include "efw/device/actuator.h"
 #include "efw/platform/platform.h"
+#include "internal/registry.h"
 #include <stdatomic.h>
 
 #if EFW_ENABLE_ACTUATOR
 
+static efw_registry_entry_t g_actuator_entries[EFW_MAX_ACTUATORS];
 static const efw_actuator_ops_t *g_actuator_default_pool[EFW_MAX_ACTUATORS];
-static const efw_actuator_ops_t **g_actuators = g_actuator_default_pool;
-static size_t g_actuator_cap = EFW_MAX_ACTUATORS;
-static size_t g_actuator_n;
 static efw_handle_slot_t g_actuator_handle_slots[EFW_MAX_ACTUATORS];
-static efw_handle_registry_t g_actuator_handles;
 static _Atomic(uint8_t) g_actuator_enumerating;
-
-static efw_status_t actuator_registry_require_task_context(void)
-{
-    if (efw_platform_require_task_context() != EFW_OK) {
-        return EFW_ERR_INVALID_STATE;
-    }
-    return atomic_load_explicit(&g_actuator_enumerating, memory_order_acquire) != 0u
-        ? EFW_ERR_BUSY : EFW_OK;
-}
-
-static efw_status_t actuator_registry_require_current(void)
-{
-    return efw_handle_registry_is_current(&g_actuator_handles)
-        ? EFW_OK : EFW_ERR_NOT_READY;
-}
+static efw_registry_t g_actuator_registry = {
+    .entries = g_actuator_entries,
+    .pool = (const void **)g_actuator_default_pool,
+    .capacity = EFW_MAX_ACTUATORS,
+    .handle_slots = g_actuator_handle_slots,
+    .handle_capacity = EFW_MAX_ACTUATORS,
+    .enumerating = &g_actuator_enumerating,
+    .handle_tag = EFW_HANDLE_TAG_ACTUATOR
+};
 
 static efw_status_t actuator_require_command(bool allow_safe_stop)
 {
     efw_lifecycle_state_t state = efw_lifecycle_get_state();
     if (state == EFW_LIFECYCLE_RESET) return EFW_ERR_NOT_READY;
-    if (actuator_registry_require_task_context() != EFW_OK) {
+    if (efw_registry_require_task_context(&g_actuator_registry) != EFW_OK) {
         return efw_platform_require_task_context() != EFW_OK
             ? EFW_ERR_INVALID_STATE : EFW_ERR_BUSY;
     }
@@ -78,48 +69,42 @@ static efw_status_t actuator_require_command(bool allow_safe_stop)
     return EFW_OK;
 }
 
-static efw_status_t actuator_registry_require_resettable(void)
-{
-    if (efw_handle_registry_is_current(&g_actuator_handles) && g_actuator_n != 0u) {
-        return EFW_ERR_BUSY;
-    }
-    return EFW_OK;
-}
-
 /* 执行器表保存“如何写出控制量”的对象，不保存具体命令或运行状态。 */
 efw_status_t efw_actuator_registry_init(void) {
     efw_status_t s = efw_lifecycle_require_configuring();
     if (s != EFW_OK) return s;
-    s = actuator_registry_require_task_context();
+    s = efw_registry_require_task_context(&g_actuator_registry);
     if (s != EFW_OK) return s;
-    s = actuator_registry_require_resettable();
+    s = efw_registry_require_resettable(&g_actuator_registry);
     if (s != EFW_OK) return s;
-    g_actuators = g_actuator_default_pool; g_actuator_cap = EFW_MAX_ACTUATORS; g_actuator_n = 0;
-    atomic_store_explicit(&g_actuator_enumerating, 0u, memory_order_release);
-    return efw_handle_registry_init(&g_actuator_handles, g_actuator_handle_slots,
-                                    EFW_MAX_ACTUATORS, EFW_HANDLE_TAG_ACTUATOR);
+    efw_registry_configure(&g_actuator_registry, g_actuator_entries,
+                           (const void **)g_actuator_default_pool, EFW_MAX_ACTUATORS,
+                           g_actuator_handle_slots, EFW_MAX_ACTUATORS,
+                           &g_actuator_enumerating, EFW_HANDLE_TAG_ACTUATOR);
+    return efw_registry_reset(&g_actuator_registry);
 }
 efw_status_t efw_actuator_registry_init_pool(const efw_actuator_ops_t **pool, size_t capacity) {
     efw_status_t s = efw_lifecycle_require_configuring();
     if (s != EFW_OK) return s;
-    s = actuator_registry_require_task_context();
+    s = efw_registry_require_task_context(&g_actuator_registry);
     if (s != EFW_OK) return s;
     if (!pool || capacity == 0) { efw_diag_set(EFW_ERR_INVALID, "actuator", 0, "invalid pool"); return EFW_ERR_INVALID; }
     if (capacity > EFW_MAX_ACTUATORS) return EFW_ERR_RANGE;
-    s = actuator_registry_require_resettable();
+    s = efw_registry_require_resettable(&g_actuator_registry);
     if (s != EFW_OK) return s;
-    g_actuators = pool; g_actuator_cap = capacity; g_actuator_n = 0;
-    atomic_store_explicit(&g_actuator_enumerating, 0u, memory_order_release);
-    return efw_handle_registry_init(&g_actuator_handles, g_actuator_handle_slots,
-                                    EFW_MAX_ACTUATORS, EFW_HANDLE_TAG_ACTUATOR);
+    efw_registry_configure(&g_actuator_registry, g_actuator_entries,
+                           (const void **)pool, capacity,
+                           g_actuator_handle_slots, EFW_MAX_ACTUATORS,
+                           &g_actuator_enumerating, EFW_HANDLE_TAG_ACTUATOR);
+    return efw_registry_reset(&g_actuator_registry);
 }
 
 efw_status_t efw_actuator_register(const efw_actuator_ops_t *ops) {
     efw_status_t lifecycle_status = efw_lifecycle_require_configuring();
     if (lifecycle_status != EFW_OK) return lifecycle_status;
-    lifecycle_status = actuator_registry_require_task_context();
+    lifecycle_status = efw_registry_require_task_context(&g_actuator_registry);
     if (lifecycle_status != EFW_OK) return lifecycle_status;
-    lifecycle_status = actuator_registry_require_current();
+    lifecycle_status = efw_registry_require_current(&g_actuator_registry);
     if (lifecycle_status != EFW_OK) return lifecycle_status;
     if (!ops || !efw_name_valid(ops->name) || !ops->write ||
         (uint32_t)ops->type > (uint32_t)EFW_ACTUATOR_CUSTOM) {
@@ -145,17 +130,22 @@ efw_status_t efw_actuator_register(const efw_actuator_ops_t *ops) {
         return EFW_ERR_INVALID;
 #endif
     }
-    for (size_t i = 0; i < g_actuator_n; ++i)
-        if (efw_name_eq(g_actuators[i]->name, ops->name))
-            { efw_diag_set(EFW_ERR_ALREADY_EXISTS, "actuator", ops->name, "duplicate name"); return EFW_ERR_ALREADY_EXISTS; }
-    if (g_actuator_n >= g_actuator_cap) { efw_diag_set(EFW_ERR_FULL, "actuator", ops->name, "pool full"); return EFW_ERR_FULL; }
-    efw_status_t handle_status = efw_handle_registry_attach(&g_actuator_handles, ops);
-    if (handle_status != EFW_OK) return handle_status;
+    efw_status_t s = efw_registry_add(&g_actuator_registry, ops->name,
+                                      (uint32_t)ops->type, ops);
+    if (s == EFW_ERR_ALREADY_EXISTS) {
+        efw_diag_set(EFW_ERR_ALREADY_EXISTS, "actuator", ops->name, "duplicate name");
+        return s;
+    }
+    if (s == EFW_ERR_FULL) {
+        efw_diag_set(EFW_ERR_FULL, "actuator", ops->name, "pool full");
+        return s;
+    }
+    if (s != EFW_OK) return s;
     if (ops->hal_name) {
         efw_status_t dependency_status = efw_dependency_add(
             EFW_DEPENDENCY_ACTUATOR, ops->name, EFW_DEPENDENCY_HAL, ops->hal_name);
         if (dependency_status != EFW_OK) {
-            (void)efw_handle_registry_detach(&g_actuator_handles, ops);
+            (void)efw_registry_remove(&g_actuator_registry, ops->name);
             return dependency_status;
         }
     }
@@ -167,46 +157,35 @@ efw_status_t efw_actuator_register(const efw_actuator_ops_t *ops) {
                 (void)efw_dependency_remove(EFW_DEPENDENCY_ACTUATOR, ops->name,
                                              EFW_DEPENDENCY_HAL, ops->hal_name);
             }
-            (void)efw_handle_registry_detach(&g_actuator_handles, ops);
+            (void)efw_registry_remove(&g_actuator_registry, ops->name);
             return dependency_status;
         }
     }
-    g_actuators[g_actuator_n++] = ops;
     return EFW_OK;
 }
 
 efw_status_t efw_actuator_get(const char *name, const efw_actuator_ops_t **out_ops) {
+    const void *ops;
+    efw_status_t s;
     if (!out_ops) return EFW_ERR_INVALID;
     *out_ops = 0;
-    if (actuator_registry_require_task_context() != EFW_OK) {
-        return efw_platform_require_task_context() != EFW_OK
-            ? EFW_ERR_INVALID_STATE : EFW_ERR_BUSY;
-    }
-    if (actuator_registry_require_current() != EFW_OK) return EFW_ERR_NOT_READY;
-    if (!efw_name_valid(name)) return EFW_ERR_INVALID;
-    for (size_t i = 0; i < g_actuator_n; ++i)
-        if (efw_name_eq(g_actuators[i]->name, name)) {
-            *out_ops = g_actuators[i];
-            return EFW_OK;
-        }
-    return EFW_ERR_NOT_FOUND;
+    s = efw_registry_find(&g_actuator_registry, name, &ops);
+    if (s != EFW_OK) return s;
+    *out_ops = (const efw_actuator_ops_t *)ops;
+    return EFW_OK;
 }
 
 efw_status_t efw_actuator_get_handle(const char *name, efw_actuator_handle_t *out_handle) {
-    const efw_actuator_ops_t *ops;
     efw_status_t s;
     if (!out_handle) return EFW_ERR_INVALID;
     *out_handle = 0u;
-    if (actuator_registry_require_task_context() != EFW_OK) {
-        return efw_platform_require_task_context() != EFW_OK
-            ? EFW_ERR_INVALID_STATE : EFW_ERR_BUSY;
-    }
-    if (actuator_registry_require_current() != EFW_OK) return EFW_ERR_NOT_READY;
+    s = efw_registry_require_task_context(&g_actuator_registry);
+    if (s != EFW_OK) return s;
+    s = efw_registry_require_current(&g_actuator_registry);
+    if (s != EFW_OK) return s;
     s = efw_lifecycle_require_configuring();
     if (s != EFW_OK) return s;
-    s = efw_actuator_get(name, &ops);
-    if (s != EFW_OK) return s;
-    return efw_handle_registry_get(&g_actuator_handles, ops, out_handle);
+    return efw_registry_get_handle(&g_actuator_registry, name, out_handle);
 }
 
 efw_status_t efw_actuator_get_by_handle(efw_actuator_handle_t handle,
@@ -215,11 +194,7 @@ efw_status_t efw_actuator_get_by_handle(efw_actuator_handle_t handle,
     efw_status_t s;
     if (!out_ops) return EFW_ERR_INVALID;
     *out_ops = 0;
-    if (actuator_registry_require_task_context() != EFW_OK) {
-        return efw_platform_require_task_context() != EFW_OK
-            ? EFW_ERR_INVALID_STATE : EFW_ERR_BUSY;
-    }
-    s = efw_handle_registry_resolve(&g_actuator_handles, handle, &object);
+    s = efw_registry_get_by_handle(&g_actuator_registry, handle, &object);
     if (s != EFW_OK) return s;
     *out_ops = (const efw_actuator_ops_t *)object;
     return EFW_OK;
@@ -228,50 +203,38 @@ efw_status_t efw_actuator_get_by_handle(efw_actuator_handle_t handle,
 efw_status_t efw_actuator_unregister(const char *name) {
     efw_status_t lifecycle_status = efw_lifecycle_require_configuring();
     if (lifecycle_status != EFW_OK) return lifecycle_status;
-    lifecycle_status = actuator_registry_require_task_context();
+    lifecycle_status = efw_registry_require_task_context(&g_actuator_registry);
     if (lifecycle_status != EFW_OK) return lifecycle_status;
-    lifecycle_status = actuator_registry_require_current();
+    lifecycle_status = efw_registry_require_current(&g_actuator_registry);
     if (lifecycle_status != EFW_OK) return lifecycle_status;
     if (!efw_name_valid(name)) return EFW_ERR_INVALID;
-    for (size_t i = 0; i < g_actuator_n; ++i) {
-        if (efw_name_eq(g_actuators[i]->name, name)) {
-            if (efw_dependency_has_dependents(EFW_DEPENDENCY_ACTUATOR, name)) {
-                return EFW_ERR_BUSY;
-            }
-            (void)efw_dependency_remove_for_dependent(EFW_DEPENDENCY_ACTUATOR, name);
-            (void)efw_handle_registry_detach(&g_actuator_handles, g_actuators[i]);
-            g_actuators[i] = g_actuators[--g_actuator_n];
-            return EFW_OK;
-        }
+    if (efw_dependency_has_dependents(EFW_DEPENDENCY_ACTUATOR, name)) {
+        return EFW_ERR_BUSY;
     }
-    return EFW_ERR_NOT_FOUND;
+    (void)efw_dependency_remove_for_dependent(EFW_DEPENDENCY_ACTUATOR, name);
+    return efw_registry_remove(&g_actuator_registry, name);
 }
 
 size_t efw_actuator_count(void) {
-    return actuator_registry_require_task_context() == EFW_OK &&
-           actuator_registry_require_current() == EFW_OK ? g_actuator_n : 0u;
+    return efw_registry_require_task_context(&g_actuator_registry) == EFW_OK &&
+           efw_registry_require_current(&g_actuator_registry) == EFW_OK
+        ? efw_registry_count(&g_actuator_registry) : 0u;
 }
 
 size_t efw_actuator_count_by_type(efw_actuator_type_t type) {
-    size_t n = 0;
-    if (actuator_registry_require_task_context() != EFW_OK ||
-        actuator_registry_require_current() != EFW_OK) return 0u;
-    for (size_t i = 0; i < g_actuator_n; ++i)
-        if (g_actuators[i]->type == type) ++n;
-    return n;
+    if (efw_registry_require_task_context(&g_actuator_registry) != EFW_OK ||
+        efw_registry_require_current(&g_actuator_registry) != EFW_OK) return 0u;
+    return efw_registry_count_kind(&g_actuator_registry, (uint32_t)type);
 }
 
 void efw_actuator_enumerate(efw_actuator_enumerate_fn fn, void *user) {
-    uint8_t expected = 0u;
-    if (!fn || actuator_registry_require_task_context() != EFW_OK ||
-        actuator_registry_require_current() != EFW_OK) return;
-    if (!atomic_compare_exchange_strong_explicit(
-            &g_actuator_enumerating, &expected, 1u,
-            memory_order_acq_rel, memory_order_acquire)) return;
-    for (size_t i = 0; i < g_actuator_n; ++i) {
-        fn(g_actuators[i], user);
+    if (!fn || efw_registry_require_task_context(&g_actuator_registry) != EFW_OK ||
+        efw_registry_require_current(&g_actuator_registry) != EFW_OK) return;
+    if (!efw_registry_enumerate_begin(&g_actuator_registry)) return;
+    for (size_t i = 0; i < efw_registry_count(&g_actuator_registry); ++i) {
+        fn((const efw_actuator_ops_t *)efw_registry_at(&g_actuator_registry, i), user);
     }
-    atomic_store_explicit(&g_actuator_enumerating, 0u, memory_order_release);
+    efw_registry_enumerate_end(&g_actuator_registry);
 }
 
 /* ====== IO 绑定查询 ====== */

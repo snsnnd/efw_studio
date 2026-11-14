@@ -1,5 +1,7 @@
 #include "efw/efw.h"
-#include "efw/core/scheduler.h"
+#include "internal/app_runtime.h"
+#include "internal/module_registry.h"
+#include "internal/scheduler.h"
 
 #include <string.h>
 
@@ -144,9 +146,9 @@ int main(void)
 {
     static const efw_scheduler_task_def_t failing_scheduler_task = {
         "fault_policy_task", 10u, failing_task, 0, 0u, 0u,
-        EFW_SCHEDULER_CRITICALITY_NORMAL,
-        EFW_SCHEDULER_OVERRUN_RECORD,
-        EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
+        EFW_MODULE_CRITICALITY_NORMAL,
+        EFW_MODULE_OVERRUN_RECORD,
+        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
     };
     static const efw_module_ops_t failing_module = {
         .name = "fault_policy_module",

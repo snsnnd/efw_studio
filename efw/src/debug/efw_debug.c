@@ -12,7 +12,7 @@
 #include "efw/state/state_machine.h"
 #include "efw/platform/platform.h"
 #if EFW_ENABLE_SCHEDULER
-#include "efw/core/scheduler.h"
+#include "internal/scheduler.h"
 #endif
 #include <string.h>
 #include <stdio.h>

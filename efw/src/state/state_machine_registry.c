@@ -4,7 +4,7 @@
 #include "efw/core/diagnostic.h"
 #include "efw/core/execution_guard.h"
 #include "efw/core/lifecycle.h"
-#include "efw/core/registry.h"
+#include "internal/registry.h"
 #include "efw/platform/platform.h"
 #include "efw/state/state_machine.h"
 #include <stdatomic.h>

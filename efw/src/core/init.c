@@ -4,7 +4,9 @@
 #include "efw/devices.h"
 #include "efw/io.h"
 #include "efw/logic.h"
-#include "efw/core/scheduler.h"
+#include "internal/scheduler.h"
+#include "internal/app_runtime.h"
+#include "internal/module_registry.h"
 
 /**
  * @brief 初始化框架的所有已启用子系统。

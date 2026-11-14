@@ -1,4 +1,5 @@
 #include "efw/efw.h"
+#include "internal/app_runtime.h"
 #include "efw/io.h"
 
 static int test_failed;
@@ -28,8 +29,8 @@ int main(void)
     static const efw_hal_ops_t second_hal = { "second_hal", EFW_HAL_GPIO, 1u, 0, 0, 0, 0, 0, 0 };
     static const efw_scheduler_task_def_t task = {
         "lifecycle_task", 10u, task_callback, 0, 0u, 0u,
-        EFW_SCHEDULER_CRITICALITY_BEST_EFFORT, EFW_SCHEDULER_OVERRUN_RECORD,
-        EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
+        EFW_MODULE_CRITICALITY_BEST_EFFORT, EFW_MODULE_OVERRUN_RECORD,
+        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
     };
     static uint32_t channel_storage[2];
     static uint8_t storage_owner;

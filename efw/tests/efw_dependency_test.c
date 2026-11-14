@@ -1,4 +1,6 @@
 #include "efw/efw.h"
+#include "internal/app_runtime.h"
+#include "internal/module_registry.h"
 #include "efw/compute.h"
 #include "efw/devices.h"
 #include "efw/io.h"
@@ -33,7 +35,7 @@ static const efw_module_ops_t dependency_provider_module = {
     .stop = record_module_order,
     .poll = record_module_order,
 #if EFW_ENABLE_SCHEDULER
-    .schedule = 0
+    .config = { 0 }
 #endif
 };
 
@@ -47,7 +49,7 @@ static const efw_module_ops_t dependency_consumer_module = {
     .stop = record_module_order,
     .poll = record_module_order,
 #if EFW_ENABLE_SCHEDULER
-    .schedule = 0
+    .config = { 0 }
 #endif
 };
 

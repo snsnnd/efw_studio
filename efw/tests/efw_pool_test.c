@@ -1,4 +1,4 @@
-#include "efw/core/pool.h"
+#include "internal/pool.h"
 
 #include <stdint.h>
 

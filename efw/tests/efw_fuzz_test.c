@@ -1,5 +1,7 @@
 #include "efw/efw.h"
-#include "efw/core/scheduler.h"
+#include "internal/app_runtime.h"
+#include "internal/module_registry.h"
+#include "internal/scheduler.h"
 #include "efw/io.h"
 #include "efw/platform/host.h"
 
@@ -109,22 +111,22 @@ static const efw_hal_ops_t fuzz_hal = {
 static const efw_module_ops_t fuzz_module = {
     "fuzz_module", EFW_MODULE_CUSTOM, 1u, 0,
     fuzz_module_callback, fuzz_module_callback,
-    fuzz_module_callback, fuzz_module_callback, 0, 0
+    fuzz_module_callback, fuzz_module_callback, { 0 }, 0
 };
 
 static const efw_scheduler_task_def_t fuzz_task = {
     "fuzz_task", 1u, fuzz_task_callback, 0,
     0u, 0u,
-    EFW_SCHEDULER_CRITICALITY_BEST_EFFORT,
-    EFW_SCHEDULER_OVERRUN_RECORD,
-    EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
+    EFW_MODULE_CRITICALITY_BEST_EFFORT,
+    EFW_MODULE_OVERRUN_RECORD,
+    EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
 };
 
-static const efw_module_schedule_def_t fuzz_module_schedule = {
+static const efw_module_config_t fuzz_module_schedule = {
     1u, 0u, 0u,
-    EFW_SCHEDULER_CRITICALITY_BEST_EFFORT,
-    EFW_SCHEDULER_OVERRUN_RECORD,
-    EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
+    EFW_MODULE_CRITICALITY_BEST_EFFORT,
+    EFW_MODULE_OVERRUN_RECORD,
+    EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
 };
 
 static const char *fuzz_name(uint32_t value)

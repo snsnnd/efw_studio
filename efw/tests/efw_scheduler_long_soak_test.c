@@ -1,5 +1,6 @@
 #include "efw/efw.h"
-#include "efw/core/scheduler.h"
+#include "internal/app_runtime.h"
+#include "internal/scheduler.h"
 #include "efw/platform/host.h"
 
 #include <stdint.h>
@@ -51,16 +52,16 @@ int main(void)
     static const efw_scheduler_task_def_t soak_task = {
         "scheduler_soak_task", 10u, measured_task,
         (void *)&steady_runtime_cycles, 0u, 0u,
-        EFW_SCHEDULER_CRITICALITY_NORMAL,
-        EFW_SCHEDULER_OVERRUN_RECORD,
-        EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
+        EFW_MODULE_CRITICALITY_NORMAL,
+        EFW_MODULE_OVERRUN_RECORD,
+        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
     };
     static const efw_scheduler_task_def_t delayed_task = {
         "scheduler_delayed_task", 10u, measured_task,
         (void *)&steady_runtime_cycles, 5u, 50u,
-        EFW_SCHEDULER_CRITICALITY_NORMAL,
-        EFW_SCHEDULER_OVERRUN_RECORD,
-        EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
+        EFW_MODULE_CRITICALITY_NORMAL,
+        EFW_MODULE_OVERRUN_RECORD,
+        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
     };
     const efw_scheduler_slot_t *slot;
 

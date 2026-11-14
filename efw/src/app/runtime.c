@@ -8,6 +8,9 @@
 #include "efw/efw.h"
 
 #include "efw/core/execution_guard.h"
+#include "internal/app_runtime.h"
+#include "internal/module_registry.h"
+#include "internal/scheduler.h"
 
 #include <stdatomic.h>
 
@@ -177,13 +180,13 @@ static efw_status_t app_functional_require_configuring(const efw_app_t *app)
     return efw_lifecycle_require_configuring();
 }
 
-static bool app_functional_has_module(const efw_app_t *app,
-                                      const efw_module_ops_t *module)
+static size_t app_functional_handle_index(const efw_app_t *app,
+                                          efw_module_handle_t handle)
 {
     for (size_t i = 0; i < app->module_count; ++i) {
-        if (app->modules[i] == module) return true;
+        if (app->handles[i] == handle) return i;
     }
-    return false;
+    return app->module_count;
 }
 
 static efw_status_t app_functional_leave(const char *phase, const char *object,
@@ -243,42 +246,66 @@ efw_status_t efw_app_prepare(efw_app_t *app, efw_app_step_fn_t platform_init)
 }
 
 efw_status_t efw_app_add_module(efw_app_t *app, const efw_module_ops_t *module,
-                               uint32_t period_ms)
+                               efw_module_handle_t *out_handle)
 {
-    efw_status_t s = app_execution_enter(true);
+    efw_status_t s;
+    efw_module_handle_t module_handle = 0u;
+    bool registered = false;
+
+    if (out_handle) *out_handle = 0u;
+    s = app_execution_enter(true);
     if (s != EFW_OK) return s;
     s = app_functional_require_configuring(app);
-    if (s == EFW_OK && !module) s = EFW_ERR_INVALID;
-    if (s == EFW_OK && period_ms > (uint32_t)INT32_MAX) s = EFW_ERR_RANGE;
-    if (s == EFW_OK && period_ms == 0u && module->schedule) s = EFW_ERR_INVALID;
+    if (s == EFW_OK && (!module || !out_handle)) s = EFW_ERR_INVALID;
+    if (s == EFW_OK && module->config.period_ms > (uint32_t)INT32_MAX) s = EFW_ERR_RANGE;
     if (s == EFW_OK && app->module_count >= EFW_MAX_MODULES) s = EFW_ERR_FULL;
     if (s == EFW_OK) {
         s = efw_module_register(module);
-        if (s == EFW_OK && period_ms != 0u) {
-            efw_scheduler_handle_t handle;
-            efw_scheduler_task_config_t policy = module->schedule ?
-                *module->schedule : (efw_scheduler_task_config_t){ 0 };
-            policy.period_ms = period_ms;
-            s = efw_module_register_scheduler_task(module->name, &policy, &handle);
-            if (s != EFW_OK) (void)efw_module_unregister(module->name);
+        if (s == EFW_OK) {
+            registered = true;
+            s = efw_module_get_handle(module->name, &module_handle);
         }
-        if (s == EFW_OK) app->modules[app->module_count++] = module;
+        if (s == EFW_OK && module->config.period_ms != 0u) {
+            efw_scheduler_handle_t task_handle;
+            s = efw_module_register_scheduler_task(module->name, &module->config,
+                                                   &task_handle);
+        }
+        if (s != EFW_OK && registered) {
+            (void)efw_module_unregister(module->name);
+            module_handle = 0u;
+        }
+        if (s == EFW_OK) {
+            app->modules[app->module_count] = module;
+            app->handles[app->module_count] = module_handle;
+            ++app->module_count;
+            *out_handle = module_handle;
+        }
     }
     return app_functional_leave("app.add_module", module ? module->name : "app", s);
 }
 
 efw_status_t efw_app_add_dependency(efw_app_t *app,
-                                   const efw_module_ops_t *dependent,
-                                   const efw_module_ops_t *dependency)
+                                   efw_module_handle_t dependent,
+                                   efw_module_handle_t dependency)
 {
+    const efw_module_ops_t *dependent_ops = 0;
+    const efw_module_ops_t *dependency_ops = 0;
     efw_status_t s = app_execution_enter(true);
     if (s != EFW_OK) return s;
     s = app_functional_require_configuring(app);
-    if (s == EFW_OK && (!dependent || !dependency)) s = EFW_ERR_INVALID;
-    if (s == EFW_OK && (!app_functional_has_module(app, dependent) ||
-                        !app_functional_has_module(app, dependency))) s = EFW_ERR_NOT_FOUND;
-    if (s == EFW_OK) s = efw_module_add_dependency(dependent->name, dependency->name);
-    return app_functional_leave("app.add_dependency", dependent ? dependent->name : "app", s);
+    if (s == EFW_OK &&
+        (dependent == 0u || dependency == 0u ||
+         app_functional_handle_index(app, dependent) >= app->module_count ||
+         app_functional_handle_index(app, dependency) >= app->module_count)) {
+        s = EFW_ERR_NOT_FOUND;
+    }
+    if (s == EFW_OK) s = efw_module_get_by_handle(dependent, &dependent_ops);
+    if (s == EFW_OK) s = efw_module_get_by_handle(dependency, &dependency_ops);
+    if (s == EFW_OK) {
+        s = efw_module_add_dependency(dependent_ops->name, dependency_ops->name);
+    }
+    return app_functional_leave("app.add_dependency",
+                                dependent_ops ? dependent_ops->name : "app", s);
 }
 
 efw_status_t efw_app_start(efw_app_t *app)
@@ -556,9 +583,9 @@ efw_status_t efw_app_generated_register_scheduler_task(const efw_app_generated_r
     task.config.period_ms = period_ms;
     task.config.deadline_ms = 0u;
     task.config.budget_us = 0u;
-    task.config.criticality = EFW_SCHEDULER_CRITICALITY_BEST_EFFORT;
-    task.config.overrun_policy = EFW_SCHEDULER_OVERRUN_RECORD;
-    task.config.callback_failure_policy = EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK;
+    task.config.criticality = EFW_MODULE_CRITICALITY_BEST_EFFORT;
+    task.config.overrun_policy = EFW_MODULE_OVERRUN_RECORD;
+    task.config.callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK;
 
     status = efw_scheduler_register_descriptor(&task);
     if (status != EFW_OK) return status;

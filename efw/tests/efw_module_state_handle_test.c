@@ -1,5 +1,8 @@
 #include "efw/efw.h"
-#include "efw/core/scheduler.h"
+#include "internal/app_runtime.h"
+#include "internal/module_registry.h"
+#include "internal/registry.h"
+#include "internal/scheduler.h"
 #include "efw/logic.h"
 #include "efw/platform/host.h"
 
@@ -81,11 +84,11 @@ static efw_status_t lifecycle_guard_init(void *ctx)
     lifecycle_guard_init_nested_status = efw_module_start("lifecycle_guard_module");
 #if EFW_ENABLE_SCHEDULER
     {
-        static const efw_module_schedule_def_t schedule = {
+        static const efw_module_config_t schedule = {
             10u, 0u, 0u,
-            EFW_SCHEDULER_CRITICALITY_NORMAL,
-            EFW_SCHEDULER_OVERRUN_RECORD,
-            EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
+            EFW_MODULE_CRITICALITY_NORMAL,
+            EFW_MODULE_OVERRUN_RECORD,
+            EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
         };
         efw_scheduler_handle_t handle = 0u;
         lifecycle_guard_bridge_status = efw_module_register_scheduler_task(
@@ -128,27 +131,25 @@ static const efw_module_ops_t fault_module = {
     .stop = 0,
     .poll = 0,
 #if EFW_ENABLE_SCHEDULER
-    .schedule = 0,
+    .config = { 0 },
 #endif
     .fault = module_fault
 };
 
-#if EFW_ENABLE_SCHEDULER
-static const efw_module_schedule_def_t stop_failure_schedule = {
-    10u, 0u, 0u,
-    EFW_SCHEDULER_CRITICALITY_NORMAL,
-    EFW_SCHEDULER_OVERRUN_RECORD,
-    EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
-};
-#endif
-
 static const efw_module_ops_t stop_failure_module = {
-    "stop_failure_module", EFW_MODULE_APP, 3u, 0,
-    0, 0, stop_failure, 0,
+    .name = "stop_failure_module",
+    .type = EFW_MODULE_APP,
+    .priority = 3u,
+    .stop = stop_failure,
 #if EFW_ENABLE_SCHEDULER
-    &stop_failure_schedule,
+    .config = {
+        10u, 0u, 0u,
+        EFW_MODULE_CRITICALITY_NORMAL,
+        EFW_MODULE_OVERRUN_RECORD,
+        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+    },
 #endif
-    0
+    .fault = 0
 };
 
 static const efw_module_ops_t reentrant_module = {
@@ -161,7 +162,7 @@ static const efw_module_ops_t reentrant_module = {
     .stop = 0,
     .poll = reentrant_poll,
 #if EFW_ENABLE_SCHEDULER
-    .schedule = 0,
+    .config = { 0 },
 #endif
     .fault = 0
 };
@@ -176,39 +177,59 @@ static const efw_module_ops_t lifecycle_guard_module = {
     .stop = 0,
     .poll = 0,
 #if EFW_ENABLE_SCHEDULER
-    .schedule = 0,
+    .config = { 0 },
 #endif
     .fault = 0
 };
 
 #if EFW_ENABLE_SCHEDULER
 static const efw_module_ops_t scheduler_reset_module = {
-    "scheduler_reset_module", EFW_MODULE_SERVICE, 4u, 0,
-    0, 0, 0, 0, &stop_failure_schedule, 0
+    .name = "scheduler_reset_module",
+    .type = EFW_MODULE_SERVICE,
+    .priority = 4u,
+    .config = {
+        10u, 0u, 0u,
+        EFW_MODULE_CRITICALITY_NORMAL,
+        EFW_MODULE_OVERRUN_RECORD,
+        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+    }
 };
 #endif
 
 static const efw_module_ops_t module_low = {
-    "handle_module_low", EFW_MODULE_APP, 20u, &module_low_calls,
-    module_count, module_count, module_count, module_count, 0, 0
+    .name = "handle_module_low", .type = EFW_MODULE_APP, .priority = 20u,
+    .ctx = &module_low_calls,
+    .init = module_count, .start = module_count,
+    .stop = module_count, .poll = module_count,
+    .config = { 0 }
 };
 
 static const efw_module_ops_t module_top = {
-    "handle_module_top", EFW_MODULE_SERVICE, 0u, &module_top_calls,
-    module_count, module_count, module_count, module_count, 0, 0
+    .name = "handle_module_top", .type = EFW_MODULE_SERVICE, .priority = 0u,
+    .ctx = &module_top_calls,
+    .init = module_count, .start = module_count,
+    .stop = module_count, .poll = module_count,
+    .config = { 0 }
 };
 
-static const efw_module_schedule_def_t module_high_schedule = {
+static const efw_module_config_t module_high_schedule = {
     10u, 0u, 0u,
-    EFW_SCHEDULER_CRITICALITY_NORMAL,
-    EFW_SCHEDULER_OVERRUN_RECORD,
-    EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
+    EFW_MODULE_CRITICALITY_NORMAL,
+    EFW_MODULE_OVERRUN_RECORD,
+    EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
 };
 
 static const efw_module_ops_t module_high = {
-    "handle_module_high", EFW_MODULE_SERVICE, 1u, &module_high_calls,
-    module_count, module_count, module_count, module_count,
-    &module_high_schedule, 0
+    .name = "handle_module_high", .type = EFW_MODULE_SERVICE, .priority = 1u,
+    .ctx = &module_high_calls,
+    .init = module_count, .start = module_count,
+    .stop = module_count, .poll = module_count,
+    .config = {
+        10u, 0u, 0u,
+        EFW_MODULE_CRITICALITY_NORMAL,
+        EFW_MODULE_OVERRUN_RECORD,
+        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+    }
 };
 
 static const efw_state_def_t state_idle = {

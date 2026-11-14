@@ -1,5 +1,7 @@
 #include "efw/efw.h"
-#include "efw/core/scheduler.h"
+#include "internal/app_runtime.h"
+#include "internal/module_registry.h"
+#include "internal/scheduler.h"
 #include "efw/platform/host.h"
 
 #include <stdio.h>
@@ -38,8 +40,8 @@ static efw_status_t poll(void *ctx)
     return EFW_OK;
 }
 
-static const efw_scheduler_task_config_t schedule = { .period_ms = 10u };
-static const efw_scheduler_task_config_t slower_schedule = { .period_ms = 20u };
+static const efw_module_config_t schedule = { .period_ms = 10u };
+static const efw_module_config_t slower_schedule = { .period_ms = 20u };
 static const efw_module_ops_t provider = {
     .name = "provider", .type = EFW_MODULE_SERVICE, .priority = 20u,
     .ctx = &ids[0], .init = initialize, .start = start, .poll = poll
@@ -59,7 +61,7 @@ static const efw_module_ops_t independent = {
 static const efw_module_ops_t scheduled = {
     .name = "scheduled", .type = EFW_MODULE_APP,
     .ctx = &ids[0], .init = initialize, .start = start, .poll = poll,
-    .schedule = &schedule
+    .config = { .period_ms = 10u }
 };
 
 static int reset(void)

@@ -1,9 +1,10 @@
 #include "efw/core/config.h"
 #include "efw/core/dependency.h"
 #include "efw/core/lifecycle.h"
-#include "efw/core/scheduler.h"
+#include "internal/scheduler.h"
+#include "efw/module/module.h"
 #include "efw/core/diagnostic.h"
-#include "efw/core/registry.h"
+#include "internal/registry.h"
 #include "efw/platform/platform.h"
 #include "scheduler_internal.h"
 #include <stdatomic.h>
@@ -215,9 +216,9 @@ static efw_status_t validate_descriptor(const efw_scheduler_task_descriptor_t *t
     if (!task || !task->fn) return EFW_ERR_INVALID;
     if (!efw_name_valid(task->name) || task->config.period_ms == 0 ||
         task->config.period_ms > (uint32_t)INT32_MAX) return EFW_ERR_RANGE;
-    if (task->config.criticality > EFW_SCHEDULER_CRITICALITY_SAFETY ||
-        task->config.overrun_policy > EFW_SCHEDULER_OVERRUN_FAIL_TICK ||
-        task->config.callback_failure_policy > EFW_SCHEDULER_CALLBACK_FAILURE_RECORD) {
+    if (task->config.criticality > EFW_MODULE_CRITICALITY_SAFETY ||
+        task->config.overrun_policy > EFW_MODULE_OVERRUN_FAIL_TICK ||
+        task->config.callback_failure_policy > EFW_MODULE_CALLBACK_FAILURE_RECORD) {
         return EFW_ERR_RANGE;
     }
     /*
@@ -236,9 +237,9 @@ static void clear_slot(efw_scheduler_slot_t *slot) {
     slot->def.ctx = 0;
     slot->def.deadline_ms = 0;
     slot->def.budget_us = 0;
-    slot->def.criticality = EFW_SCHEDULER_CRITICALITY_BEST_EFFORT;
-    slot->def.overrun_policy = EFW_SCHEDULER_OVERRUN_RECORD;
-    slot->def.callback_failure_policy = EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK;
+    slot->def.criticality = EFW_MODULE_CRITICALITY_BEST_EFFORT;
+    slot->def.overrun_policy = EFW_MODULE_OVERRUN_RECORD;
+    slot->def.callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK;
     slot->next_release_ms = 0;
     slot->last_exec_ms = 0;
     slot->run_count = 0;
@@ -790,7 +791,7 @@ efw_status_t efw_scheduler_tick(uint32_t elapsed_ms) {
         }
 
         efw_status_t policy_status = EFW_OK;
-        bool safety_escalation = slot->def.criticality == EFW_SCHEDULER_CRITICALITY_SAFETY &&
+        bool safety_escalation = slot->def.criticality == EFW_MODULE_CRITICALITY_SAFETY &&
             (callback_status != EFW_OK || budget_overrun || deadline_missed);
         if (safety_escalation) {
             fault_flags |= EFW_SCHEDULER_FAULT_SAFETY_ESCALATION;
@@ -798,13 +799,13 @@ efw_status_t efw_scheduler_tick(uint32_t elapsed_ms) {
             policy_status = callback_status != EFW_OK ? callback_status : EFW_ERR_DEADLINE;
             fail_tick = true;
         } else if (callback_status != EFW_OK) {
-            switch ((efw_scheduler_callback_failure_policy_t)slot->def.callback_failure_policy) {
-            case EFW_SCHEDULER_CALLBACK_FAILURE_PAUSE_TASK:
+            switch ((efw_module_callback_failure_policy_t)slot->def.callback_failure_policy) {
+            case EFW_MODULE_CALLBACK_FAILURE_PAUSE_TASK:
                 slot->active = 0u;
                 break;
-            case EFW_SCHEDULER_CALLBACK_FAILURE_RECORD:
+            case EFW_MODULE_CALLBACK_FAILURE_RECORD:
                 break;
-            case EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK:
+            case EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK:
             default:
                 policy_status = callback_status;
                 fail_tick = true;
@@ -813,16 +814,16 @@ efw_status_t efw_scheduler_tick(uint32_t elapsed_ms) {
         }
 
         if (!safety_escalation && (budget_overrun || deadline_missed)) {
-            switch ((efw_scheduler_overrun_policy_t)slot->def.overrun_policy) {
-            case EFW_SCHEDULER_OVERRUN_SKIP_NEXT:
+            switch ((efw_module_overrun_policy_t)slot->def.overrun_policy) {
+            case EFW_MODULE_OVERRUN_SKIP_NEXT:
                 slot->next_release_ms += slot->def.period_ms;
                 slot->missed_releases = saturating_add_u32(slot->missed_releases, 1u);
                 break;
-            case EFW_SCHEDULER_OVERRUN_FAIL_TICK:
+            case EFW_MODULE_OVERRUN_FAIL_TICK:
                 policy_status = EFW_ERR_DEADLINE;
                 fail_tick = true;
                 break;
-            case EFW_SCHEDULER_OVERRUN_RECORD:
+            case EFW_MODULE_OVERRUN_RECORD:
             default:
                 break;
             }

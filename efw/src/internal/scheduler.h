@@ -110,35 +110,6 @@ typedef struct {
 /** @brief Numeric scheduler task handle; zero is invalid. */
 typedef efw_handle_t efw_scheduler_handle_t;
 
-/** @brief 任务超限时的有界处理策略。 */
-typedef enum {
-    EFW_SCHEDULER_OVERRUN_RECORD = 0,
-    EFW_SCHEDULER_OVERRUN_SKIP_NEXT,
-    EFW_SCHEDULER_OVERRUN_FAIL_TICK
-} efw_scheduler_overrun_policy_t;
-
-/**
- * @brief 任务关键性等级。
- *
- * SAFETY 任务的 callback 错误以及 deadline/budget 超限会强制升级为
- * FAIL_TICK；其它等级遵循任务自身配置的 policy。
- */
-typedef enum {
-    EFW_SCHEDULER_CRITICALITY_BEST_EFFORT = 0,
-    EFW_SCHEDULER_CRITICALITY_NORMAL,
-    EFW_SCHEDULER_CRITICALITY_SAFETY
-} efw_scheduler_criticality_t;
-
-/** @brief 任务 callback 返回错误时的有界处理策略。 */
-typedef enum {
-    /* 保持历史行为：当前 tick 返回 callback 的错误状态。 */
-    EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK = 0,
-    /* 禁用该任务，但当前 tick 继续执行其余任务。 */
-    EFW_SCHEDULER_CALLBACK_FAILURE_PAUSE_TASK,
-    /* 记录错误并继续执行；调用方通过 slot 统计读取错误。 */
-    EFW_SCHEDULER_CALLBACK_FAILURE_RECORD
-} efw_scheduler_callback_failure_policy_t;
-
 /** @brief Scheduler fault event flags delivered to the configured owner. */
 typedef enum {
     EFW_SCHEDULER_FAULT_CALLBACK_FAILURE = 1u << 0,

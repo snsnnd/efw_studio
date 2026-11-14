@@ -1,6 +1,8 @@
 #include "efw/efw.h"
+#include "internal/app_runtime.h"
+#include "internal/module_registry.h"
 #include "efw/compute.h"
-#include "efw/core/scheduler.h"
+#include "internal/scheduler.h"
 #include "efw/devices.h"
 #include "efw/io.h"
 #include "efw/logic.h"
@@ -131,7 +133,7 @@ static const efw_module_ops_t registry_module = {
     .stop = 0,
     .poll = 0,
 #if EFW_ENABLE_SCHEDULER
-    .schedule = 0,
+    .config = { 0 },
 #endif
     .fault = 0
 };
@@ -146,16 +148,16 @@ static const efw_module_ops_t registry_module_second = {
     .stop = 0,
     .poll = 0,
 #if EFW_ENABLE_SCHEDULER
-    .schedule = 0,
+    .config = { 0 },
 #endif
     .fault = 0
 };
 
 static const efw_scheduler_task_def_t registry_task = {
     "registry_task", 10u, task_run, 0, 0u, 0u,
-    EFW_SCHEDULER_CRITICALITY_BEST_EFFORT,
-    EFW_SCHEDULER_OVERRUN_RECORD,
-    EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
+    EFW_MODULE_CRITICALITY_BEST_EFFORT,
+    EFW_MODULE_OVERRUN_RECORD,
+    EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
 };
 
 static const efw_state_def_t registry_state = {

@@ -19,9 +19,6 @@
 #include "efw/core/execution_guard.h"
 #include "efw/core/mailbox.h"
 #include "efw/core/lifecycle.h"
-#include "efw/core/registry.h"
-#include "efw/core/ds.h"
-#include "efw/core/pool.h"
 #include "efw/platform/platform.h"
 #include "efw/app/runtime.h"
 #include "efw/module/module.h"
@@ -29,14 +26,5 @@
 #if EFW_ENABLE_EVENT
 #include "efw/core/event.h"
 #endif
-
-/**
- * @brief 初始化 EFW 全局注册表和核心服务。
- *
- * 初始化顺序体现层次依赖：HAL -> COMM -> MODULE/SENSOR/ACTUATOR/ALGORITHM
- * -> STATE MACHINE -> EVENT -> SCHEDULER。函数只清空框架状态，不注册任何
- * 用户对象；用户应在其后按依赖顺序执行注册和绑定。
- */
-efw_status_t efw_init(void);
 
 #endif

@@ -45,9 +45,6 @@
 #include "efw/core/config.h"
 #include "efw/core/handle.h"
 #include "efw/platform/platform.h"
-#if EFW_ENABLE_SCHEDULER
-#include "efw/core/scheduler.h"
-#endif
 
 /**
  * @brief 模块类型枚举
@@ -71,6 +68,43 @@ typedef void (*efw_module_fault_fn_t)(const char *phase,
                                       efw_status_t status,
                                       void *ctx);
 
+/** @brief 模块关键性等级；SAFETY 会强制升级超限与 callback 错误处理。 */
+typedef enum {
+    EFW_MODULE_CRITICALITY_BEST_EFFORT = 0,
+    EFW_MODULE_CRITICALITY_NORMAL,
+    EFW_MODULE_CRITICALITY_SAFETY
+} efw_module_criticality_t;
+
+/** @brief 模块轮询超限时的有界处理策略。 */
+typedef enum {
+    EFW_MODULE_OVERRUN_RECORD = 0,
+    EFW_MODULE_OVERRUN_SKIP_NEXT,
+    EFW_MODULE_OVERRUN_FAIL_TICK
+} efw_module_overrun_policy_t;
+
+/** @brief 模块 poll callback 返回错误时的有界处理策略。 */
+typedef enum {
+    EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK = 0,
+    EFW_MODULE_CALLBACK_FAILURE_PAUSE_TASK,
+    EFW_MODULE_CALLBACK_FAILURE_RECORD
+} efw_module_callback_failure_policy_t;
+
+/**
+ * @brief 模块自带的周期轮询策略。
+ *
+ * period_ms 为 0 表示该模块只参与生命周期管理，不注册 Scheduler 任务；
+ * 非 0 时 framework 以该策略把模块 poll 接入 Scheduler。其余字段与
+ * Scheduler 的 canonical 任务策略一致。
+ */
+typedef struct {
+    uint32_t period_ms;
+    uint32_t deadline_ms;
+    uint32_t budget_us;
+    uint8_t criticality;
+    uint8_t overrun_policy;
+    uint8_t callback_failure_policy;
+} efw_module_config_t;
+
 /**
  * @brief 模块操作接口结构体
  *
@@ -87,16 +121,16 @@ typedef void (*efw_module_fault_fn_t)(const char *phase,
  *              在主循环中被反复调用。典型操作：
  *              - 读取传感器 → 运行算法 → 控制执行器
  *              - 检查通信缓冲区 → 解析协议帧 → 更新系统状态
- * @field schedule 可选的 Module-owned Scheduler 策略；start 时若无 bridge，
- *                 自动复制策略并注册，成功启动后恢复执行；旧初始化可省略。
- *                 也可在 start 前显式注册 bridge 来覆盖此策略。
+ * @field config 模块自带的周期轮询策略；period_ms 非 0 时 start 会自动注册
+ *               Scheduler bridge，成功启动后恢复执行。也可在 start 前显式
+ *               注册 bridge 来覆盖此策略。
  * @field fault 可选的 Module-owned fault observer；旧初始化可省略
  *
  * The registry borrows the complete `ops` object; it does not copy the
- * descriptor. `ops`, its `name`, `ctx`, callbacks, optional `schedule`, and
- * optional `fault` must remain valid until the Module is unregistered. A
- * caller-owned pointer pool passed to `efw_module_registry_init_pool()` has
- * the same lifetime as the registry configuration.
+ * descriptor. `ops`, its `name`, `ctx`, callbacks, `config`, and optional
+ * `fault` must remain valid until the Module is unregistered. A caller-owned
+ * pointer pool passed to `efw_module_registry_init_pool()` has the same
+ * lifetime as the registry configuration.
  */
 typedef struct {
     const char *name;       /**< 全局唯一名称 */
@@ -107,10 +141,8 @@ typedef struct {
     efw_status_t (*start)(void *ctx);  /**< 启动回调 (可空) */
     efw_status_t (*stop)(void *ctx);   /**< 停止回调 (可空) */
     efw_status_t (*poll)(void *ctx);   /**< 轮询回调 (可空) */
-#if EFW_ENABLE_SCHEDULER
-    const efw_scheduler_task_config_t *schedule; /**< 可选的静态调度策略 */
-#endif
-    efw_module_fault_fn_t fault; /**< 可选的生命周期/轮询故障 owner */
+    efw_module_config_t config;        /**< 周期轮询策略；period_ms==0 仅生命周期 */
+    efw_module_fault_fn_t fault;       /**< 可选的生命周期/轮询故障 owner */
 } efw_module_ops_t;
 
 /** @brief Numeric module handle; zero is invalid. */
@@ -124,121 +156,23 @@ typedef enum {
     EFW_MODULE_STATE_STOPPED
 } efw_module_lifecycle_state_t;
 
-#if EFW_ENABLE_SCHEDULER
-/** @brief Module 兼容名称；实际策略类型由 Scheduler 统一定义。 */
-typedef efw_scheduler_task_config_t efw_module_schedule_def_t;
-#endif
 
-/* ====== 模块生命周期 API ====== */
+/* ====== 只读状态与统计查询 ====== */
 
-/**
- * @brief 使用默认静态池清空模块注册表。
- *
- * A populated registry cannot be reset in the same lifecycle epoch; first
- * unregister its Modules and Scheduler bridges. A new `efw_init()` epoch may
- * reset the old table as part of startup.
- */
-efw_status_t efw_module_registry_init(void);
-/** @brief 使用调用方提供的指针池清空模块注册表；同 epoch 的非空表返回 EFW_ERR_BUSY。 */
-efw_status_t efw_module_registry_init_pool(const efw_module_ops_t **pool, size_t capacity);
-/** @brief 注册模块，并按 priority 插入排序表。 */
-efw_status_t efw_module_register(const efw_module_ops_t *ops);
-/** @brief 按名称查找模块。 */
-efw_status_t efw_module_get(const char *name, const efw_module_ops_t **out_ops);
-/** @brief 在配置阶段把模块名称解析为 numeric handle。 */
-efw_status_t efw_module_get_handle(const char *name, efw_module_handle_t *out_handle);
-/** @brief 按 numeric handle 获取模块描述，不执行字符串查找。 */
-efw_status_t efw_module_get_by_handle(efw_module_handle_t handle, const efw_module_ops_t **out_ops);
 /** @brief 按名称获取模块运行阶段。 */
 efw_status_t efw_module_get_state(const char *name,
                                   efw_module_lifecycle_state_t *out_state);
+/** @brief 按 numeric handle 获取模块描述，不执行字符串查找。 */
+efw_status_t efw_module_get_by_handle(efw_module_handle_t handle,
+                                      const efw_module_ops_t **out_ops);
 /** @brief 按 numeric handle 获取模块运行阶段。 */
 efw_status_t efw_module_get_state_handle(efw_module_handle_t handle,
                                          efw_module_lifecycle_state_t *out_state);
-/** @brief 移除模块指针，不调用 stop 或释放资源；被 Scheduler task 借用时返回 EFW_ERR_BUSY。 */
-efw_status_t efw_module_unregister(const char *name);
 /** @brief 返回已注册模块数量。 */
 size_t efw_module_count(void);
 /** @brief 遍历已按优先级排序的模块。 */
 typedef void (*efw_module_enumerate_fn)(const efw_module_ops_t *ops, void *user);
 void efw_module_enumerate(efw_module_enumerate_fn fn, void *user);
-
-/** @brief 配置 Module fault owner 到 backend action 的注册表级路由。 */
-efw_status_t efw_module_set_fault_policy(const efw_platform_fault_policy_t *policy);
-
-/**
- * @brief 配置 Module -> Module 依赖边。
- *
- * dependent 会在批量 init/start/poll 中排在 dependency 之后；依赖边必须
- * 在两个 Module 仍处于 REGISTERED 阶段时添加，环依赖会被拒绝。
- * init 要求依赖处于 INITIALIZED/STARTED，start 要求依赖处于 STARTED；
- * 不满足时返回 EFW_ERR_NOT_READY，不调用该模块回调。单模块/handle API 同样适用。
- * Scheduler bridge 也使用此拓扑序（独立模块按 priority/注册顺序）；只约束
- * 同轮到期任务的先后，不改变各自周期，也不强制本轮执行未到期的依赖。
- */
-efw_status_t efw_module_add_dependency(const char *dependent_name,
-                                       const char *dependency_name);
-/** @brief 移除一条 Module -> Module 依赖边。 */
-efw_status_t efw_module_remove_dependency(const char *dependent_name,
-                                          const char *dependency_name);
-
-#if EFW_ENABLE_SCHEDULER
-/**
- * @brief 将 Module 的 poll 回调注册为同名 Scheduler task。
- *
- * Scheduler task 借用 Module 描述和名称；依赖图会阻止 Module 在该 task
- * 注销前被移除。可通过 Module-owned API 查询或解除该 bridge；解除
- * Scheduler task 后，Module 才可安全注销。Module 内部保存该 bridge 的
- * numeric handle，运行期控制不再依赖名称反查；注册表排序不会使绑定失效。
- * Bridge 在 Module 到达 STARTED 前保持暂停，stop 前暂停，避免 Scheduler
- * 绕过 Module 生命周期。注册 bridge 后，Scheduler 独占该 Module 的 poll
- * 执行；`schedule` 参数为空时使用 Module ops 自带的策略。
- * 每个 bridge 的完整 Scheduler task descriptor 由 Module 注册表静态持有，
- * 不使用临时堆对象；显式 schedule 仅作为兼容覆盖，不修改 Module ops。
- * 配有 ops.schedule 的 Module 在 start 时自动创建缺失的 bridge；自动创建
- * 仍要求 CONFIGURING，因此应在 FROZEN 前 start，或提前显式注册 bridge。
- * 注册失败会阻止 start 回调；start 回调失败时 bridge 保持暂停，允许重试。
- * 已存在的 bridge 不会被 start 覆盖；重复显式注册仍返回 EFW_ERR_ALREADY_EXISTS。
- * 启动后若需 handle，请调用 get_scheduler_task_handle 而非再次注册。
- */
-efw_status_t efw_module_register_scheduler_task(const char *name,
-                                                 const efw_module_schedule_def_t *schedule,
-                                                 efw_scheduler_handle_t *out_handle);
-/** @brief 获取由 Module 创建的 Scheduler bridge handle。 */
-efw_status_t efw_module_get_scheduler_task_handle(const char *name,
-                                                  efw_scheduler_handle_t *out_handle);
-/** @brief 仅解除由 Module 创建的 Scheduler bridge，不移除 Module。 */
-efw_status_t efw_module_unregister_scheduler_task(const char *name);
-#endif
-
-/* 单模块操作：按名称操作指定模块 */
-/** @brief 调用指定模块的 init；空回调视为成功。 */
-efw_status_t efw_module_init(const char *name);
-/** @brief 按 numeric handle 调用模块 init。 */
-efw_status_t efw_module_init_handle(efw_module_handle_t handle);
-/** @brief 调用指定模块的 start；空回调视为成功。 */
-efw_status_t efw_module_start(const char *name);
-/** @brief 按 numeric handle 调用模块 start。 */
-efw_status_t efw_module_start_handle(efw_module_handle_t handle);
-/** @brief 调用指定模块的 stop；空回调视为成功。 */
-efw_status_t efw_module_stop(const char *name);
-/** @brief 按 numeric handle 调用模块 stop。 */
-efw_status_t efw_module_stop_handle(efw_module_handle_t handle);
-/** @brief 调用指定模块的 poll；空回调视为成功。 */
-efw_status_t efw_module_poll(const char *name);
-/** @brief 按 numeric handle 调用模块 poll。 */
-efw_status_t efw_module_poll_handle(efw_module_handle_t handle);
-
-/* 批量操作：依赖优先，priority 作为独立模块的稳定 tie-breaker。 */
-/** @brief 按拓扑序 init；返回第一个错误，跳过依赖未就绪的下游，继续无关模块。 */
-efw_status_t efw_module_init_all(void);
-/** @brief 按拓扑序 start；返回第一个错误，跳过依赖未启动的下游，继续无关模块。 */
-efw_status_t efw_module_start_all(void);
-/** @brief 按稳定拓扑序调用全部 poll，返回第一个错误但继续遍历。 */
-efw_status_t efw_module_poll_all(void);
-/** @brief 按反拓扑序停止全部模块，返回第一个错误但继续遍历。 */
-efw_status_t efw_module_stop_all(void);
-
 /** @brief 统计指定模块类型的数量。 */
 size_t efw_module_count_by_type(efw_module_type_t type);
 

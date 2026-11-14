@@ -10,7 +10,7 @@
 #include "efw/core/config.h"
 #include "efw/platform/platform.h"
 #if EFW_ENABLE_SCHEDULER
-#include "efw/core/scheduler.h"
+#include "internal/scheduler.h"
 #endif
 #if EFW_ENABLE_MODULE && EFW_ENABLE_SCHEDULER
 #include "efw/module/module.h"
@@ -83,21 +83,22 @@ typedef struct {
     efw_app_state_t state;
     size_t module_count;
     const efw_module_ops_t *modules[EFW_MAX_MODULES];
+    efw_module_handle_t handles[EFW_MAX_MODULES];
 } efw_app_t;
 
 /** @brief 初始化 EFW 并调用平台初始化；活动应用存在时返回 BUSY，不重置它。 */
 efw_status_t efw_app_prepare(efw_app_t *app, efw_app_step_fn_t platform_init);
 /**
  * @brief 注册模块并配置周期，不执行业务回调；失败撤销本次添加。
- * period_ms > 0 接入 Scheduler，并覆盖旧 ops.schedule 的周期（保留其他策略）；
- * 0 表示仅管理生命周期，此时 ops.schedule 必须为空。只允许 CONFIGURING。
+ * 周期取自 module->config.period_ms：非 0 接入 Scheduler，0 表示仅管理生命周期。
+ * 成功时把模块的 numeric handle 写到 out_handle。只允许 CONFIGURING。
  */
 efw_status_t efw_app_add_module(efw_app_t *app, const efw_module_ops_t *module,
-                               uint32_t period_ms);
-/** @brief 两个模块须已加入本应用；添加依赖并当场检查环。 */
+                               efw_module_handle_t *out_handle);
+/** @brief 两个 handle 须属于本应用；添加依赖并当场检查环。 */
 efw_status_t efw_app_add_dependency(efw_app_t *app,
-                                   const efw_module_ops_t *dependent,
-                                   const efw_module_ops_t *dependency);
+                                   efw_module_handle_t dependent,
+                                   efw_module_handle_t dependency);
 /** @brief 初始化、冻结、启动并进入 RUNNING；失败尝试停止已初始化/启动的模块。 */
 efw_status_t efw_app_start(efw_app_t *app);
 /** @brief 使用平台时钟推进一次调度，不等待；只能在 RUNNING 中调用。 */

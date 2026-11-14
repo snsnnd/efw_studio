@@ -1,5 +1,7 @@
 #include "efw/efw.h"
-#include "efw/core/scheduler.h"
+#include "internal/app_runtime.h"
+#include "internal/module_registry.h"
+#include "internal/scheduler.h"
 #include "efw/platform/host.h"
 
 #include <stdio.h>
@@ -51,13 +53,17 @@ static efw_status_t poll_module(void *ctx)
 static const efw_module_ops_t provider = {
     .name = "provider", .type = EFW_MODULE_SERVICE, .priority = 20u,
     .ctx = &ids[0], .init = initialize, .start = start_module,
-    .stop = stop_module, .poll = poll_module
+    .stop = stop_module, .poll = poll_module,
+    .config = { .period_ms = 10u }
 };
 static const efw_module_ops_t consumer = {
     .name = "consumer", .type = EFW_MODULE_APP,
     .ctx = &ids[1], .init = initialize, .start = start_module,
-    .stop = stop_module, .poll = poll_module
+    .stop = stop_module, .poll = poll_module,
+    .config = { .period_ms = 20u }
 };
+static efw_module_handle_t provider_handle;
+static efw_module_handle_t consumer_handle;
 
 static int reset(void)
 {
@@ -75,9 +81,9 @@ static int reset(void)
 static int setup(void)
 {
     CHECK(efw_app_prepare(&app, efw_platform_host_init) == EFW_OK);
-    CHECK(efw_app_add_module(&app, &consumer, 20u) == EFW_OK);
-    CHECK(efw_app_add_module(&app, &provider, 10u) == EFW_OK);
-    CHECK(efw_app_add_dependency(&app, &consumer, &provider) == EFW_OK);
+    CHECK(efw_app_add_module(&app, &consumer, &consumer_handle) == EFW_OK);
+    CHECK(efw_app_add_module(&app, &provider, &provider_handle) == EFW_OK);
+    CHECK(efw_app_add_dependency(&app, consumer_handle, provider_handle) == EFW_OK);
     return 0;
 }
 
@@ -96,7 +102,7 @@ static int test_lifecycle(void)
     CHECK(efw_lifecycle_get_state() == EFW_LIFECYCLE_RUNNING);
     CHECK(efw_app_start(&app) == EFW_OK);
     CHECK(initialized[0] == 1u && started[0] == 1u);
-    CHECK(efw_app_add_module(&app, &provider, 10u) == EFW_ERR_FROZEN);
+    CHECK(efw_app_add_module(&app, &provider, &provider_handle) == EFW_ERR_FROZEN);
     CHECK(efw_app_step(&app) == EFW_OK);
     CHECK(nested_result == EFW_ERR_BUSY);
     CHECK(log_count == 2u && log_ids[0] == 0u && log_ids[1] == 1u);
@@ -123,36 +129,38 @@ static int test_lifecycle(void)
 
 static int test_configuration(void)
 {
-    static const efw_scheduler_task_config_t old_policy = {
-        .period_ms = 99u, .budget_us = 100u,
-        .callback_failure_policy = EFW_SCHEDULER_CALLBACK_FAILURE_RECORD
-    };
     static const efw_module_ops_t legacy = {
-        .name = "legacy", .type = EFW_MODULE_APP, .schedule = &old_policy
+        .name = "legacy", .type = EFW_MODULE_APP,
+        .config = { .period_ms = 5u, .budget_us = 100u,
+                    .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_RECORD }
     };
     efw_module_ops_t duplicate = provider;
+    efw_module_ops_t consumer_lifecycle = consumer;
+    efw_module_ops_t huge = provider;
+    efw_module_handle_t handle;
     const efw_scheduler_slot_t *slot;
+    consumer_lifecycle.config.period_ms = 0u;
+    huge.config.period_ms = UINT32_MAX;
     CHECK(reset() == 0);
     CHECK(efw_app_prepare(0, efw_platform_host_init) == EFW_ERR_INVALID);
     CHECK(efw_app_prepare(&app, 0) == EFW_ERR_INVALID);
     CHECK(efw_app_prepare(&app, efw_platform_host_init) == EFW_OK);
-    CHECK(efw_app_add_module(&app, 0, 10u) == EFW_ERR_INVALID);
-    CHECK(efw_app_add_dependency(&app, &consumer, &provider) == EFW_ERR_NOT_FOUND);
-    CHECK(efw_app_add_module(&app, &provider, UINT32_MAX) == EFW_ERR_RANGE);
+    CHECK(efw_app_add_module(&app, 0, &handle) == EFW_ERR_INVALID);
+    CHECK(efw_app_add_module(&app, &provider, 0) == EFW_ERR_INVALID);
+    CHECK(efw_app_add_dependency(&app, consumer_handle, provider_handle) == EFW_ERR_NOT_FOUND);
+    CHECK(efw_app_add_module(&app, &huge, &handle) == EFW_ERR_RANGE);
     CHECK(efw_module_count() == 0u && efw_scheduler_task_count() == 0u);
-    CHECK(efw_app_add_module(&app, &provider, 10u) == EFW_OK);
-    CHECK(efw_app_add_module(&app, &provider, 10u) == EFW_ERR_ALREADY_EXISTS);
-    CHECK(efw_app_add_module(&app, &duplicate, 10u) == EFW_ERR_ALREADY_EXISTS);
+    CHECK(efw_app_add_module(&app, &provider, &provider_handle) == EFW_OK);
+    CHECK(efw_app_add_module(&app, &provider, &handle) == EFW_ERR_ALREADY_EXISTS);
+    CHECK(efw_app_add_module(&app, &duplicate, &handle) == EFW_ERR_ALREADY_EXISTS);
     CHECK(efw_module_count() == 1u && efw_scheduler_task_count() == 1u);
-    CHECK(efw_app_add_module(&app, &consumer, 0u) == EFW_OK);
-    CHECK(efw_app_add_dependency(&app, &consumer, &provider) == EFW_OK);
-    CHECK(efw_app_add_dependency(&app, &consumer, &provider) == EFW_ERR_ALREADY_EXISTS);
-    CHECK(efw_app_add_dependency(&app, &provider, &consumer) == EFW_ERR_INVALID);
-    CHECK(efw_app_add_module(&app, &legacy, 0u) == EFW_ERR_INVALID);
-    CHECK(efw_app_add_module(&app, &legacy, 5u) == EFW_OK);
+    CHECK(efw_app_add_module(&app, &consumer_lifecycle, &consumer_handle) == EFW_OK);
+    CHECK(efw_app_add_dependency(&app, consumer_handle, provider_handle) == EFW_OK);
+    CHECK(efw_app_add_dependency(&app, consumer_handle, provider_handle) == EFW_ERR_ALREADY_EXISTS);
+    CHECK(efw_app_add_dependency(&app, provider_handle, consumer_handle) == EFW_ERR_INVALID);
+    CHECK(efw_app_add_module(&app, &legacy, &handle) == EFW_OK);
     CHECK(efw_scheduler_get(legacy.name, &slot) == EFW_OK);
     CHECK(slot->def.period_ms == 5u && slot->def.budget_us == 100u);
-    CHECK(old_policy.period_ms == 99u);
     CHECK(efw_app_start(&app) == EFW_OK);
     CHECK(efw_app_step(&app) == EFW_OK);
     CHECK(log_count == 1u && log_ids[0] == 0u); /* zero period is lifecycle-only. */
@@ -167,11 +175,13 @@ static int test_configuration(void)
         for (size_t i = 0; i <= EFW_MAX_SCHEDULER_TASKS; ++i) {
             (void)snprintf(names[i], sizeof(names[i]), "capacity_%u", (unsigned)i);
             modules[i] = (efw_module_ops_t){ .name = names[i], .type = EFW_MODULE_APP };
-            CHECK(efw_app_add_module(&app, &modules[i], 10u) ==
+            modules[i].config.period_ms = 10u;
+            CHECK(efw_app_add_module(&app, &modules[i], &handle) ==
                   (i == EFW_MAX_SCHEDULER_TASKS ? EFW_ERR_FULL : EFW_OK));
         }
         CHECK(efw_module_count() == EFW_MAX_SCHEDULER_TASKS);
-        CHECK(efw_app_add_module(&app, &modules[EFW_MAX_SCHEDULER_TASKS], 0u) == EFW_OK);
+        modules[EFW_MAX_SCHEDULER_TASKS].config.period_ms = 0u;
+        CHECK(efw_app_add_module(&app, &modules[EFW_MAX_SCHEDULER_TASKS], &handle) == EFW_OK);
     }
     CHECK(efw_app_stop(&app) == EFW_OK);
     return 0;
@@ -265,11 +275,11 @@ static int test_ownership(void)
     CHECK(efw_app_prepare(&app, efw_platform_host_init) == EFW_ERR_BUSY);
     CHECK(efw_app_prepare(&other, efw_platform_host_init) == EFW_ERR_BUSY);
     CHECK(efw_lifecycle_get_epoch() == epoch);
-    CHECK(efw_app_add_module(&other, &provider, 10u) == EFW_ERR_NOT_READY);
-    CHECK(efw_app_add_dependency(&other, &consumer, &provider) == EFW_ERR_NOT_READY);
+    CHECK(efw_app_add_module(&other, &provider, &provider_handle) == EFW_ERR_NOT_READY);
+    CHECK(efw_app_add_dependency(&other, consumer_handle, provider_handle) == EFW_ERR_NOT_READY);
     efw_platform_host_set_isr(true);
     CHECK(efw_app_start(&app) == EFW_ERR_INVALID_STATE);
-    CHECK(efw_app_add_module(&app, &provider, 10u) == EFW_ERR_INVALID_STATE);
+    CHECK(efw_app_add_module(&app, &provider, &provider_handle) == EFW_ERR_INVALID_STATE);
     CHECK(efw_app_stop(&app) == EFW_ERR_INVALID_STATE);
     CHECK(efw_app_prepare(&other, efw_platform_host_init) == EFW_ERR_INVALID_STATE);
     efw_platform_host_set_isr(false);
@@ -278,7 +288,7 @@ static int test_ownership(void)
     CHECK(efw_app_step(&app) == EFW_ERR_NOT_READY);
     CHECK(efw_app_stop(&app) == EFW_ERR_NOT_READY);
     CHECK(efw_app_prepare(&other, efw_platform_host_init) == EFW_OK);
-    CHECK(efw_app_add_dependency(&other, &consumer, &provider) == EFW_ERR_NOT_FOUND);
+    CHECK(efw_app_add_dependency(&other, consumer_handle, provider_handle) == EFW_ERR_NOT_FOUND);
     CHECK(efw_app_stop(&other) == EFW_OK);
     return 0;
 }

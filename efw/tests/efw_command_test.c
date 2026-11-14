@@ -1,4 +1,6 @@
 #include "efw/efw.h"
+#include "internal/app_runtime.h"
+#include "internal/command.h"
 #include "efw/tools.h"
 #include "efw/platform/host.h"
 

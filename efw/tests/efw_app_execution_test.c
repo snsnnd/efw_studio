@@ -1,4 +1,5 @@
 #include "efw/efw.h"
+#include "internal/app_runtime.h"
 #include "efw/platform/host.h"
 
 #include <stdatomic.h>
@@ -27,7 +28,7 @@ static efw_status_t blocking_poll(void *ctx)
 
 static const efw_module_ops_t blocking_module = {
     .name = "blocking_module", .type = EFW_MODULE_APP, .ctx = 0,
-    .poll = blocking_poll
+    .poll = blocking_poll, .config = { .period_ms = 10u }
 };
 
 static int step_worker(void *arg)
@@ -39,10 +40,11 @@ int main(void)
 {
     thrd_t worker;
     int worker_result = -1;
+    efw_module_handle_t handle;
 
     CHECK(efw_init() == EFW_OK);
     CHECK(efw_app_prepare(&app, efw_platform_host_init) == EFW_OK);
-    CHECK(efw_app_add_module(&app, &blocking_module, 10u) == EFW_OK);
+    CHECK(efw_app_add_module(&app, &blocking_module, &handle) == EFW_OK);
     CHECK(efw_app_step(&app) == EFW_ERR_INVALID_STATE);
     CHECK(efw_app_start(&app) == EFW_OK);
 
@@ -60,7 +62,7 @@ int main(void)
     CHECK(efw_app_step(&app) == EFW_ERR_BUSY);
     CHECK(efw_app_start(&app) == EFW_ERR_BUSY);
     CHECK(efw_app_stop(&app) == EFW_ERR_BUSY);
-    CHECK(efw_app_add_module(&app, &blocking_module, 10u) == EFW_ERR_BUSY);
+    CHECK(efw_app_add_module(&app, &blocking_module, &handle) == EFW_ERR_BUSY);
     CHECK(atomic_load_explicit(&poll_runs, memory_order_relaxed) == 0u);
 
     atomic_store_explicit(&poll_release, true, memory_order_release);

@@ -1,7 +1,7 @@
 #include "efw/core/config.h"
 #include "efw/core/dependency.h"
 #include "efw/core/lifecycle.h"
-#include "efw/core/registry.h"
+#include "internal/registry.h"
 #include "efw/platform/platform.h"
 
 typedef struct {

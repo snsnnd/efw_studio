@@ -16,7 +16,9 @@ option(EFW_BUILD_COMPONENTS "Provide the EFW components aggregate target" ON)
 option(EFW_BUILD_PLATFORM_HOST "Build the EFW host platform library" ON)
 
 function(efw_apply_layer_defaults target)
-    target_include_directories(${target} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_include_directories(${target} PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_features(${target} PUBLIC c_std_11)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4)
@@ -39,6 +41,7 @@ if(EFW_BUILD_CORE)
         src/core/lifecycle.c
         src/core/mailbox.c
         src/core/scheduler.c
+        src/internal/registry.c
         src/platform/platform.c
         src/app/runtime.c
         src/module/module_registry.c

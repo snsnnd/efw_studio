@@ -33,9 +33,9 @@
 #include "efw/core/dependency.h"
 #include "efw/core/diagnostic.h"
 #include "efw/core/lifecycle.h"
-#include "efw/core/registry.h"
+#include "internal/registry.h"
 #include "efw/core/execution_guard.h"
-#include "efw/module/module.h"
+#include "internal/module_registry.h"
 #include "efw/platform/platform.h"
 #include <stdatomic.h>
 
@@ -184,7 +184,7 @@ static efw_status_t module_find_scheduler_binding(const efw_module_ops_t *module
                                                    efw_scheduler_handle_t *out_handle);
 static efw_status_t module_register_scheduler_task(
     const efw_module_ops_t *module,
-    const efw_module_schedule_def_t *schedule,
+    const efw_module_config_t *schedule,
     efw_scheduler_handle_t *out_handle);
 
 static void module_scheduler_task_clear(size_t index)
@@ -309,7 +309,7 @@ static efw_status_t module_start_at(size_t index)
     efw_status_t s = module_require_dependencies(index, true);
     if (s != EFW_OK) return s;
 #if EFW_ENABLE_SCHEDULER
-    if (g_modules[index]->schedule) {
+    if (g_modules[index]->config.period_ms != 0u) {
         efw_scheduler_handle_t handle;
         s = module_find_scheduler_binding(g_modules[index], &handle);
         if (s == EFW_ERR_NOT_FOUND) {
@@ -1033,10 +1033,10 @@ efw_status_t efw_module_poll_all(void) {
 #if EFW_ENABLE_SCHEDULER
 static efw_status_t module_register_scheduler_task(
     const efw_module_ops_t *module,
-    const efw_module_schedule_def_t *schedule,
+    const efw_module_config_t *schedule,
     efw_scheduler_handle_t *out_handle)
 {
-    const efw_module_schedule_def_t *policy;
+    const efw_module_config_t *policy;
     size_t module_index;
     efw_scheduler_task_descriptor_t *task;
     efw_status_t s;
@@ -1045,8 +1045,8 @@ static efw_status_t module_register_scheduler_task(
     s = efw_lifecycle_require_configuring();
     if (s != EFW_OK) return s;
     /* An explicit policy overrides the Module-owned policy. */
-    policy = schedule ? schedule : module->schedule;
-    if (!policy) return EFW_ERR_INVALID;
+    policy = schedule ? schedule : &module->config;
+    if (policy->period_ms == 0u) return EFW_ERR_INVALID;
 
     s = module_index_for_ops(module, &module_index);
     if (s != EFW_OK) return s;
@@ -1108,7 +1108,7 @@ static efw_status_t module_register_scheduler_task(
 }
 
 efw_status_t efw_module_register_scheduler_task(const char *name,
-                                                 const efw_module_schedule_def_t *schedule,
+                                                 const efw_module_config_t *schedule,
                                                  efw_scheduler_handle_t *out_handle)
 {
     const efw_module_ops_t *module;

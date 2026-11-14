@@ -1,4 +1,7 @@
 #include "efw/efw.h"
+#include "internal/app_runtime.h"
+#include "internal/ds.h"
+#include "internal/pool.h"
 #include "efw/platform/host.h"
 
 #include <stdatomic.h>

@@ -1,4 +1,6 @@
 #include "efw/efw.h"
+#include "internal/app_runtime.h"
+#include "internal/module_registry.h"
 #include "efw/platform/host.h"
 
 #include <stdatomic.h>
@@ -40,7 +42,7 @@ int main(void)
 {
     static const efw_module_ops_t module = {
         "single_owner_module", EFW_MODULE_APP, 0u,
-        0, 0, 0, 0, module_poll, 0, 0
+        0, 0, 0, 0, module_poll, { 0 }, 0
     };
     thrd_t worker;
     int worker_result = -1;

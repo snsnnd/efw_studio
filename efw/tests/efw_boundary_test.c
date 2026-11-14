@@ -1,6 +1,9 @@
 #include "efw/efw.h"
+#include "internal/app_runtime.h"
+#include "internal/module_registry.h"
+#include "internal/registry.h"
 #include "efw/compute.h"
-#include "efw/core/scheduler.h"
+#include "internal/scheduler.h"
 #include "efw/devices.h"
 #include "efw/io.h"
 #include "efw/platform/host.h"
@@ -224,13 +227,13 @@ int main(void)
 {
     static const efw_scheduler_task_def_t init_order_task = {
         "init_order_task", 10u, count_task, &task_runs, 0u, 0u,
-        EFW_SCHEDULER_CRITICALITY_BEST_EFFORT, EFW_SCHEDULER_OVERRUN_RECORD,
-        EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
+        EFW_MODULE_CRITICALITY_BEST_EFFORT, EFW_MODULE_OVERRUN_RECORD,
+        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
     };
     static const efw_scheduler_task_def_t wrap_task = {
         "wrap_task", 10u, count_task, &task_runs, 0u, 0u,
-        EFW_SCHEDULER_CRITICALITY_BEST_EFFORT, EFW_SCHEDULER_OVERRUN_RECORD,
-        EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
+        EFW_MODULE_CRITICALITY_BEST_EFFORT, EFW_MODULE_OVERRUN_RECORD,
+        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
     };
     static const efw_hal_ops_t first_hal = {
         "first_hal", EFW_HAL_GPIO, 0u, 0, io_init, io_read, io_write, io_ioctl, 0
@@ -243,12 +246,12 @@ int main(void)
     };
     static const efw_scheduler_task_def_t empty_name_task = {
         "", 10u, count_task, &task_runs, 0u, 0u,
-        EFW_SCHEDULER_CRITICALITY_BEST_EFFORT, EFW_SCHEDULER_OVERRUN_RECORD,
-        EFW_SCHEDULER_CALLBACK_FAILURE_FAIL_TICK
+        EFW_MODULE_CRITICALITY_BEST_EFFORT, EFW_MODULE_OVERRUN_RECORD,
+        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
     };
     static const efw_scheduler_task_def_t invalid_callback_policy_task = {
         "invalid_callback_policy", 10u, count_task, &task_runs, 0u, 0u,
-        EFW_SCHEDULER_CRITICALITY_NORMAL, EFW_SCHEDULER_OVERRUN_RECORD, 3u
+        EFW_MODULE_CRITICALITY_NORMAL, EFW_MODULE_OVERRUN_RECORD, 3u
     };
     static const efw_hal_ops_t *hal_pool[1];
     static const efw_comm_ops_t comm = {
