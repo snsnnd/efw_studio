@@ -223,7 +223,7 @@ for (;;) { efw_app_tick(); }
 
 ## 11. Keil 手工集成
 
-v1 不导出 `.uvprojx`，用户在 Keil 中需手动完成一次性配置：
+v1 暂不导出 `.uvprojx`（接入时间见 CLI 契约的「暂缓接入」），用户在 Keil 中需手动完成一次性配置：
 
 1. 把 `generated/` 下 2 个 `.c` 文件（`efw_generated.c`、`efw_app_entry.c`）加入工程
 2. 添加 include 路径：`generated/`、`efw/include`
