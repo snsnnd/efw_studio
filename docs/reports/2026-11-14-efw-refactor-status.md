@@ -36,6 +36,7 @@
 | `ffa2fa1` | 新增 `efw/README.md` Quick Start |
 | `09282d7` | 设计文档与执行计划入库 |
 | `2dcd9f4` | 去掉 `--start-group`，改为依赖顺序链接 |
+| `6fbeba2` | 公开 `efw_init` 声明，修复纯库模式对外不可用 |
 
 具体修复点：
 
@@ -45,6 +46,7 @@
 4. 多 IO：`efw_device_base_t` 增加 `extra_io[]` / `extra_io_count`，注册期统一校验数量、非零与 tag，失败时回滚已建依赖边。
 5. 两个 registry 补上 `internal/device_internal.h`（此前是隐式声明，隐式 int 返回值在 armcc 上行为不可预期）。
 6. 生命周期契约写入 `include/efw/core/lifecycle.h`：状态机图、操作 × 状态矩阵、四类错误码判据。
+7. `efw_init` 原只在 `src/internal/app_runtime.h` 声明，外部用户只包含公共头时无法调用（`-Werror` 下隐式声明失败），纯库模式实际不可用；声明移入 `include/efw/core/init.h` 并由 `efw/efw.h` 聚合。
 
 ## 三、验证证据
 
