@@ -154,16 +154,13 @@ if(EFW_BUILD_COMPONENTS AND EFW_BUILD_IO AND EFW_BUILD_DEVICES AND EFW_BUILD_COM
     target_link_libraries(efw_components INTERFACE efw_io efw_devices efw_compute)
 endif()
 
-# Aggregate target used by in-tree tests, examples and legacy consumers.
-# efw_core's init path still calls into every capability registry, so the
-# layer archives have to be resolved as one group until P2 internalizes it.
+# Aggregate target used by in-tree tests and examples. Layers form a DAG
+# (tools -> devices/compute/logic/io -> core); GNU ld resolves static archives
+# in a single pass, so list dependents before dependencies instead of relying
+# on --start-group.
+list(REVERSE EFW_LAYER_TARGETS)
 add_library(efw INTERFACE)
-if(MSVC)
-    target_link_libraries(efw INTERFACE ${EFW_LAYER_TARGETS})
-else()
-    target_link_libraries(efw INTERFACE
-        "-Wl,--start-group" ${EFW_LAYER_TARGETS} "-Wl,--end-group")
-endif()
+target_link_libraries(efw INTERFACE ${EFW_LAYER_TARGETS})
 
 if(EFW_BUILD_TESTS AND NOT (EFW_BUILD_CORE AND EFW_BUILD_IO AND EFW_BUILD_DEVICES
                             AND EFW_BUILD_COMPUTE AND EFW_BUILD_LOGIC
