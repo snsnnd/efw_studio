@@ -29,6 +29,7 @@
 #include "efw/core/lifecycle.h"
 #include "efw/device/sensor.h"
 #include "efw/platform/platform.h"
+#include "internal/device_internal.h"
 #include "internal/registry.h"
 #include "internal/io_internal.h"
 #include <stdatomic.h>
@@ -103,30 +104,11 @@ efw_status_t efw_sensor_register(const efw_sensor_ops_t *ops) {
         efw_diag_set(EFW_ERR_INVALID, "sensor", 0, "invalid ops");
         return EFW_ERR_INVALID;
     }
-    /* 先验证 IO 绑定，再把传感器放入表中，保证注册成功即表示依赖可解析。 */
-    if (ops->base.io != 0u) {
-        uint8_t io_tag = (uint8_t)(ops->base.io >> EFW_HANDLE_TAG_SHIFT);
-        if (io_tag == EFW_HANDLE_TAG_HAL) {
-#if EFW_ENABLE_HAL
-            const efw_hal_ops_t *hal;
-            efw_status_t s = efw_hal_get_by_handle(
-                efw_io_handle_to_hal(ops->base.io), &hal);
-            if (s != EFW_OK) return s;
-#else
-            return EFW_ERR_INVALID;
-#endif
-        } else if (io_tag == EFW_HANDLE_TAG_COMM) {
-#if EFW_ENABLE_COMM
-            const efw_comm_ops_t *comm;
-            efw_status_t s = efw_comm_get_by_handle(
-                efw_io_handle_to_comm(ops->base.io), &comm);
-            if (s != EFW_OK) return s;
-#else
-            return EFW_ERR_INVALID;
-#endif
-        } else {
-            return EFW_ERR_INVALID;
-        }
+    /* 先验证全部 IO 绑定，再把传感器放入表中，保证注册成功即表示依赖可解析。 */
+    efw_status_t io_status = efw_device_io_validate(&ops->base);
+    if (io_status != EFW_OK) {
+        efw_diag_set(io_status, "sensor", ops->base.name, "invalid io binding");
+        return io_status;
     }
     efw_status_t s = efw_registry_add(&g_sensor_registry, ops->base.name,
                                       (uint32_t)ops->type, ops);
@@ -139,36 +121,11 @@ efw_status_t efw_sensor_register(const efw_sensor_ops_t *ops) {
         return s;
     }
     if (s != EFW_OK) return s;
-    if (ops->base.io != 0u) {
-        uint8_t io_tag = (uint8_t)(ops->base.io >> EFW_HANDLE_TAG_SHIFT);
-        efw_status_t dependency_status = EFW_ERR_INVALID;
-        if (io_tag == EFW_HANDLE_TAG_HAL) {
-#if EFW_ENABLE_HAL
-            const efw_hal_ops_t *hal;
-            dependency_status = efw_hal_get_by_handle(
-                efw_io_handle_to_hal(ops->base.io), &hal);
-            if (dependency_status == EFW_OK) {
-                dependency_status = efw_dependency_add(
-                    EFW_DEPENDENCY_SENSOR, ops->base.name,
-                    EFW_DEPENDENCY_HAL, hal->base.name);
-            }
-#endif
-        } else if (io_tag == EFW_HANDLE_TAG_COMM) {
-#if EFW_ENABLE_COMM
-            const efw_comm_ops_t *comm;
-            dependency_status = efw_comm_get_by_handle(
-                efw_io_handle_to_comm(ops->base.io), &comm);
-            if (dependency_status == EFW_OK) {
-                dependency_status = efw_dependency_add(
-                    EFW_DEPENDENCY_SENSOR, ops->base.name,
-                    EFW_DEPENDENCY_COMM, comm->base.name);
-            }
-#endif
-        }
-        if (dependency_status != EFW_OK) {
-            (void)efw_registry_remove(&g_sensor_registry, ops->base.name);
-            return dependency_status;
-        }
+    efw_status_t dependency_status = efw_device_io_link_dependencies(
+        &ops->base, EFW_DEPENDENCY_SENSOR);
+    if (dependency_status != EFW_OK) {
+        (void)efw_registry_remove(&g_sensor_registry, ops->base.name);
+        return dependency_status;
     }
     return EFW_OK;
 }
@@ -321,15 +278,6 @@ efw_status_t efw_sensor_bind_comm_handle(efw_sensor_handle_t sensor_handle,
 /* ====== 便捷操作 ====== */
 
 /** 初始化传感器 (init 可空) */
-efw_status_t efw_sensor_init_device(const char *name) {
-    const efw_sensor_ops_t *ops;
-    efw_status_t lifecycle_status = sensor_require_io();
-    if (lifecycle_status != EFW_OK) return lifecycle_status;
-    efw_status_t s = efw_sensor_get(name, &ops);
-    if (s != EFW_OK) return s;
-    return ops->base.init ? ops->base.init(ops->base.ctx) : EFW_OK;
-}
-
 efw_status_t efw_sensor_init_device_handle(efw_sensor_handle_t handle) {
     const efw_sensor_ops_t *ops;
     efw_status_t lifecycle_status = sensor_require_io();
@@ -341,18 +289,8 @@ efw_status_t efw_sensor_init_device_handle(efw_sensor_handle_t handle) {
 
 /**
  * @brief 读取传感器数据 ★ 最常用 API
- * 按名称查找传感器 → 调用 read 回调 → 结果写入 out。
+ * 按 handle 查找传感器 → 调用 read 回调 → 结果写入 out。
  */
-efw_status_t efw_sensor_read(const char *name, void *out, uint16_t out_size) {
-    const efw_sensor_ops_t *ops;
-    efw_status_t lifecycle_status = sensor_require_io();
-    if (lifecycle_status != EFW_OK) return lifecycle_status;
-    if (!out || out_size == 0u) return EFW_ERR_INVALID;
-    efw_status_t s = efw_sensor_get(name, &ops);
-    if (s != EFW_OK) return s;
-    return ops->read(ops->base.ctx, out, out_size);
-}
-
 efw_status_t efw_sensor_read_handle(efw_sensor_handle_t handle, void *out, uint16_t out_size) {
     const efw_sensor_ops_t *ops;
     efw_status_t lifecycle_status = sensor_require_io();

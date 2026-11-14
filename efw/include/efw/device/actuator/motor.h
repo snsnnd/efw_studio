@@ -24,4 +24,23 @@ typedef struct {
     float turn;                 /**< 转向修正量 (正=右转, 负=左转) */
 } efw_motor_diff_cmd_t;
 
+/* ====== 运行期 handle 接口（无字符串查找） ====== */
+
+/** @brief 电机指令：speed 必须有限，direction 为 -1/0/1。 */
+efw_status_t efw_motor_write_handle(efw_actuator_handle_t handle,
+                                    float speed, float direction);
+/** @brief 按符号自动拆分速度与方向。 */
+efw_status_t efw_motor_set_speed_handle(efw_actuator_handle_t handle, float speed);
+/** @brief 停止电机。 */
+efw_status_t efw_motor_stop_handle(efw_actuator_handle_t handle);
+/** @brief 差速驱动（无速度限制）。 */
+efw_status_t efw_motor_set_diff_handle(efw_actuator_handle_t left_motor,
+                                       efw_actuator_handle_t right_motor,
+                                       float base_speed, float turn);
+/** @brief 限速差速驱动，每轮速度被钳位到 [min_speed, max_speed]。 */
+efw_status_t efw_motor_set_diff_limited_handle(efw_actuator_handle_t left_motor,
+                                               efw_actuator_handle_t right_motor,
+                                               float base_speed, float turn,
+                                               float min_speed, float max_speed);
+
 #endif

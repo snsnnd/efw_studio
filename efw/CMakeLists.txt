@@ -21,9 +21,9 @@ function(efw_apply_layer_defaults target)
         "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_features(${target} PUBLIC c_std_11)
     if(MSVC)
-        target_compile_options(${target} PRIVATE /W4)
+        target_compile_options(${target} PRIVATE /W4 /WX)
     else()
-        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
 endfunction()
 
@@ -70,6 +70,7 @@ endif()
 # Devices: sensor and actuator registries plus concrete device drivers.
 if(EFW_BUILD_DEVICES)
     add_library(efw_devices STATIC
+        src/device/device_io.c
         src/device/sensor_registry.c
         src/device/sensor/custom.c
         src/device/sensor/encoder.c
@@ -320,6 +321,36 @@ if(EFW_BUILD_TESTS)
         target_compile_options(efw_io_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
     add_test(NAME efw_io_test COMMAND efw_io_test)
+
+    add_executable(efw_device_multi_io_test tests/efw_device_multi_io_test.c)
+    target_link_libraries(efw_device_multi_io_test PRIVATE efw)
+    target_include_directories(efw_device_multi_io_test PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    target_compile_features(efw_device_multi_io_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_device_multi_io_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_device_multi_io_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_device_multi_io_test COMMAND efw_device_multi_io_test)
+
+    # Keil/裸机单编译单元入口的链接完整性检查。
+    add_executable(efw_aggregate_smoke tests/efw_aggregate_smoke_test.c
+        src/efw_all.c)
+    target_include_directories(efw_aggregate_smoke PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_features(efw_aggregate_smoke PRIVATE c_std_11)
+    if(NOT MSVC)
+        target_link_libraries(efw_aggregate_smoke PRIVATE m)
+    endif()
+    if(MSVC)
+        target_compile_options(efw_aggregate_smoke PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_aggregate_smoke PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_aggregate_smoke COMMAND efw_aggregate_smoke)
 
     add_executable(efw_logic_test tests/efw_logic_test.c)
     target_link_libraries(efw_logic_test PRIVATE efw)

@@ -81,4 +81,7 @@ typedef struct {
     float yaw;       /**< 偏航角 (度) — 融合后姿态 */
 } efw_imu_data_t;
 
+/** @brief 按 handle 读取 IMU 数据；配置期用 efw_sensor_get_handle 解析 handle。 */
+efw_status_t efw_imu_read_handle(efw_sensor_handle_t handle, efw_imu_data_t *out);
+
 #endif

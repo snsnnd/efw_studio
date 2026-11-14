@@ -72,4 +72,7 @@ typedef struct {
     float speed;        /**< 当前速度 (position 时间差分) */
 } efw_encoder_data_t;
 
+/** @brief 按 handle 读取编码器数据；配置期用 efw_sensor_get_handle 解析 handle。 */
+efw_status_t efw_encoder_read_handle(efw_sensor_handle_t handle, efw_encoder_data_t *out);
+
 #endif

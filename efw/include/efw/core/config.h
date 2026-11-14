@@ -214,6 +214,11 @@
 #define EFW_MAX_ACTUATORS 16
 #endif
 
+/* 每个 Sensor/Actuator 除主 IO 外最多可绑定的附加 IO 数量。 */
+#ifndef EFW_MAX_DEVICE_EXTRA_IO
+#define EFW_MAX_DEVICE_EXTRA_IO 2
+#endif
+
 #ifndef EFW_MAX_TOPIC_SUBS
 #define EFW_MAX_TOPIC_SUBS 8
 #endif

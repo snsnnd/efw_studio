@@ -35,9 +35,20 @@ static efw_status_t recursive_algorithm(void *ctx,
     return *nested_status == EFW_ERR_BUSY ? EFW_OK : EFW_ERR_INVALID_STATE;
 }
 
+static int reset_calls;
+
+static efw_status_t recursive_reset(void *ctx)
+{
+    (void)ctx;
+    ++reset_calls;
+    return EFW_OK;
+}
+
 static const efw_algo_ops_t recursive_ops = {
-    { "recursive", EFW_COMPUTE_KIND_ALGORITHM, &nested_status, 0, recursive_algorithm },
-    EFW_ALGO_CUSTOM
+    .base = { .name = "recursive", .kind = EFW_COMPUTE_KIND_ALGORITHM,
+              .ctx = &nested_status, .reset = recursive_reset,
+              .run = recursive_algorithm },
+    .type = EFW_ALGO_CUSTOM
 };
 
 int main(void)
@@ -106,6 +117,10 @@ int main(void)
 
     CHECK(efw_test_init() == EFW_OK);
     CHECK(efw_algo_register(&recursive_ops) == EFW_OK);
+    efw_algo_handle_t recursive_handle = { 0 };
+    CHECK(efw_algo_get_handle("recursive", &recursive_handle) == EFW_OK);
+    CHECK(efw_algo_reset_handle(recursive_handle) == EFW_OK);
+    CHECK(reset_calls == 1);
     CHECK(efw_algo_run("recursive", NULL, 0u, NULL, 0u) == EFW_OK);
     CHECK(nested_status == EFW_ERR_BUSY);
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) == EFW_OK);
@@ -113,5 +128,7 @@ int main(void)
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_MAINTENANCE) == EFW_OK);
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_SAFE_STOP) == EFW_OK);
     CHECK(efw_algo_run("recursive", NULL, 0u, NULL, 0u) == EFW_ERR_INVALID_STATE);
+    CHECK(efw_algo_reset_handle(recursive_handle) == EFW_OK);
+    CHECK(reset_calls == 2);
     return 0;
 }

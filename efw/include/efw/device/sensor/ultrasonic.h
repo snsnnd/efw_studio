@@ -56,4 +56,8 @@ typedef struct {
     float distance_m;       /**< 测量距离 (米) */
 } efw_ultrasonic_data_t;
 
+/** @brief 按 handle 读取超声波距离；配置期用 efw_sensor_get_handle 解析 handle。 */
+efw_status_t efw_ultrasonic_read_handle(efw_sensor_handle_t handle,
+                                        efw_ultrasonic_data_t *out);
+
 #endif

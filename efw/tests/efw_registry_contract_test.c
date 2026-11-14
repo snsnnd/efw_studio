@@ -14,10 +14,14 @@
 #include "efw/platform/host.h"
 
 #include <stdint.h>
+#include <stdio.h>
 
 #define CHECK(condition) \
     do { \
-        if (!(condition)) return 1; \
+        if (!(condition)) { \
+            fprintf(stderr, "check failed at line %d: %s\n", __LINE__, #condition); \
+            return 1; \
+        } \
     } while (0)
 
 static efw_status_t hal_read(void *ctx, void *buf, uint16_t len, uint16_t *actual)
@@ -135,12 +139,12 @@ static const efw_comm_ops_t registry_comm = {
 };
 
 static efw_sensor_ops_t registry_sensor = {
-    { "registry_sensor", EFW_DEVICE_KIND_SENSOR, 0, 0, 0, 0 },
+    { .name = "registry_sensor", .kind = EFW_DEVICE_KIND_SENSOR },
     EFW_SENSOR_CUSTOM, 1u, sensor_read
 };
 
 static efw_actuator_ops_t registry_actuator = {
-    { "registry_actuator", EFW_DEVICE_KIND_ACTUATOR, 0, 0, 0, 0 },
+    { .name = "registry_actuator", .kind = EFW_DEVICE_KIND_ACTUATOR },
     EFW_ACTUATOR_CUSTOM, 0, 0, actuator_write
 };
 
@@ -438,11 +442,11 @@ static int test_enumeration_contract(void)
     CHECK(efw_comm_register(&registry_comm) == EFW_OK);
     {
         static const efw_sensor_ops_t enumeration_sensor = {
-            { "enumeration_sensor", EFW_DEVICE_KIND_SENSOR, 0, 0, 0, 0 },
+            { .name = "enumeration_sensor", .kind = EFW_DEVICE_KIND_SENSOR },
             EFW_SENSOR_CUSTOM, 1u, sensor_read
         };
         static const efw_actuator_ops_t enumeration_actuator = {
-            { "enumeration_actuator", EFW_DEVICE_KIND_ACTUATOR, 0, 0, 0, 0 },
+            { .name = "enumeration_actuator", .kind = EFW_DEVICE_KIND_ACTUATOR },
             EFW_ACTUATOR_CUSTOM, 0, 0, actuator_write
         };
         CHECK(efw_sensor_register(&enumeration_sensor) == EFW_OK);
@@ -523,11 +527,11 @@ static int test_epoch_and_state_machine_rollback(void)
     comm_recv
 };
         static const efw_sensor_ops_t epoch_sensor = {
-            { "epoch_sensor", EFW_DEVICE_KIND_SENSOR, 0, 0, 0, 0 },
+            { .name = "epoch_sensor", .kind = EFW_DEVICE_KIND_SENSOR },
             EFW_SENSOR_CUSTOM, 1u, sensor_read
         };
         static const efw_actuator_ops_t epoch_actuator = {
-            { "epoch_actuator", EFW_DEVICE_KIND_ACTUATOR, 0, 0, 0, 0 },
+            { .name = "epoch_actuator", .kind = EFW_DEVICE_KIND_ACTUATOR },
             EFW_ACTUATOR_CUSTOM, 0, 0, actuator_write
         };
         CHECK(efw_comm_register(&epoch_comm) == EFW_OK);

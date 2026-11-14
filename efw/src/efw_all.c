@@ -20,6 +20,7 @@
 #include "core/mailbox.c"
 #include "platform/platform.c"
 #include "core/init.c"
+#include "internal/registry.c"
 #include "app/runtime.c"
 #include "hal/async.c"
 
@@ -35,6 +36,7 @@
 #define same_name efw_hal_same_name
 #include "hal/hal_registry.c"
 #undef same_name
+#include "hal/hal_adapter_stm32.c"
 #endif
 
 #if EFW_ENABLE_COMM
@@ -51,6 +53,10 @@
 #define same_name efw_module_same_name
 #include "module/module_registry.c"
 #undef same_name
+#endif
+
+#if EFW_ENABLE_SENSOR || EFW_ENABLE_ACTUATOR
+#include "device/device_io.c"
 #endif
 
 #if EFW_ENABLE_SENSOR

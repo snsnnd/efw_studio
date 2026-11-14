@@ -126,11 +126,11 @@ int main(void)
     recv_data
 };
     static efw_sensor_ops_t sensor = {
-        { "dependency_sensor", EFW_DEVICE_KIND_SENSOR, 0, 0, 0, 0 },
+        { .name = "dependency_sensor", .kind = EFW_DEVICE_KIND_SENSOR },
         EFW_SENSOR_CUSTOM, 1u, read_sensor
     };
     static efw_actuator_ops_t actuator = {
-        { "dependency_actuator", EFW_DEVICE_KIND_ACTUATOR, 0, 0, 0, 0 },
+        { .name = "dependency_actuator", .kind = EFW_DEVICE_KIND_ACTUATOR },
         EFW_ACTUATOR_CUSTOM, 0, 0, write_actuator
     };
     static const efw_algo_ops_t algorithm = {

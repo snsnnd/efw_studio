@@ -36,6 +36,7 @@
 #include "efw/core/lifecycle.h"
 #include "efw/device/actuator.h"
 #include "efw/platform/platform.h"
+#include "internal/device_internal.h"
 #include "internal/registry.h"
 #include "internal/io_internal.h"
 #include <stdatomic.h>
@@ -113,30 +114,11 @@ efw_status_t efw_actuator_register(const efw_actuator_ops_t *ops) {
         efw_diag_set(EFW_ERR_INVALID, "actuator", 0, "invalid ops");
         return EFW_ERR_INVALID;
     }
-    /* 和传感器一样，IO 绑定在注册时完成校验。 */
-    if (ops->base.io != 0u) {
-        uint8_t io_tag = (uint8_t)(ops->base.io >> EFW_HANDLE_TAG_SHIFT);
-        if (io_tag == EFW_HANDLE_TAG_HAL) {
-#if EFW_ENABLE_HAL
-            const efw_hal_ops_t *hal;
-            efw_status_t s = efw_hal_get_by_handle(
-                efw_io_handle_to_hal(ops->base.io), &hal);
-            if (s != EFW_OK) return s;
-#else
-            return EFW_ERR_INVALID;
-#endif
-        } else if (io_tag == EFW_HANDLE_TAG_COMM) {
-#if EFW_ENABLE_COMM
-            const efw_comm_ops_t *comm;
-            efw_status_t s = efw_comm_get_by_handle(
-                efw_io_handle_to_comm(ops->base.io), &comm);
-            if (s != EFW_OK) return s;
-#else
-            return EFW_ERR_INVALID;
-#endif
-        } else {
-            return EFW_ERR_INVALID;
-        }
+    /* 和传感器一样，全部 IO 绑定在注册时完成校验。 */
+    efw_status_t io_status = efw_device_io_validate(&ops->base);
+    if (io_status != EFW_OK) {
+        efw_diag_set(io_status, "actuator", ops->base.name, "invalid io binding");
+        return io_status;
     }
     efw_status_t s = efw_registry_add(&g_actuator_registry, ops->base.name,
                                       (uint32_t)ops->type, ops);
@@ -149,36 +131,11 @@ efw_status_t efw_actuator_register(const efw_actuator_ops_t *ops) {
         return s;
     }
     if (s != EFW_OK) return s;
-    if (ops->base.io != 0u) {
-        uint8_t io_tag = (uint8_t)(ops->base.io >> EFW_HANDLE_TAG_SHIFT);
-        efw_status_t dependency_status = EFW_ERR_INVALID;
-        if (io_tag == EFW_HANDLE_TAG_HAL) {
-#if EFW_ENABLE_HAL
-            const efw_hal_ops_t *hal;
-            dependency_status = efw_hal_get_by_handle(
-                efw_io_handle_to_hal(ops->base.io), &hal);
-            if (dependency_status == EFW_OK) {
-                dependency_status = efw_dependency_add(
-                    EFW_DEPENDENCY_ACTUATOR, ops->base.name,
-                    EFW_DEPENDENCY_HAL, hal->base.name);
-            }
-#endif
-        } else if (io_tag == EFW_HANDLE_TAG_COMM) {
-#if EFW_ENABLE_COMM
-            const efw_comm_ops_t *comm;
-            dependency_status = efw_comm_get_by_handle(
-                efw_io_handle_to_comm(ops->base.io), &comm);
-            if (dependency_status == EFW_OK) {
-                dependency_status = efw_dependency_add(
-                    EFW_DEPENDENCY_ACTUATOR, ops->base.name,
-                    EFW_DEPENDENCY_COMM, comm->base.name);
-            }
-#endif
-        }
-        if (dependency_status != EFW_OK) {
-            (void)efw_registry_remove(&g_actuator_registry, ops->base.name);
-            return dependency_status;
-        }
+    efw_status_t dependency_status = efw_device_io_link_dependencies(
+        &ops->base, EFW_DEPENDENCY_ACTUATOR);
+    if (dependency_status != EFW_OK) {
+        (void)efw_registry_remove(&g_actuator_registry, ops->base.name);
+        return dependency_status;
     }
     return EFW_OK;
 }
@@ -330,15 +287,7 @@ efw_status_t efw_actuator_bind_comm_handle(efw_actuator_handle_t actuator_handle
 
 /* ====== 便捷操作 ====== */
 
-efw_status_t efw_actuator_init_device(const char *name) {  /* init 可空 */
-    const efw_actuator_ops_t *ops;
-    efw_status_t lifecycle_status = actuator_require_command(false);
-    if (lifecycle_status != EFW_OK) return lifecycle_status;
-    efw_status_t s = efw_actuator_get(name, &ops);
-    if (s != EFW_OK) return s;
-    return ops->base.init ? ops->base.init(ops->base.ctx) : EFW_OK;
-}
-
+/* init 可空 */
 efw_status_t efw_actuator_init_device_handle(efw_actuator_handle_t handle) {
     const efw_actuator_ops_t *ops;
     efw_status_t lifecycle_status = actuator_require_command(false);
@@ -348,15 +297,7 @@ efw_status_t efw_actuator_init_device_handle(efw_actuator_handle_t handle) {
     return ops->base.init ? ops->base.init(ops->base.ctx) : EFW_OK;
 }
 
-efw_status_t efw_actuator_enable(const char *name) {  /* enable 可空 */
-    const efw_actuator_ops_t *ops;
-    efw_status_t lifecycle_status = actuator_require_command(false);
-    if (lifecycle_status != EFW_OK) return lifecycle_status;
-    efw_status_t s = efw_actuator_get(name, &ops);
-    if (s != EFW_OK) return s;
-    return ops->enable ? ops->enable(ops->base.ctx) : EFW_OK;
-}
-
+/* enable 可空 */
 efw_status_t efw_actuator_enable_handle(efw_actuator_handle_t handle) {
     const efw_actuator_ops_t *ops;
     efw_status_t lifecycle_status = actuator_require_command(false);
@@ -366,15 +307,7 @@ efw_status_t efw_actuator_enable_handle(efw_actuator_handle_t handle) {
     return ops->enable ? ops->enable(ops->base.ctx) : EFW_OK;
 }
 
-efw_status_t efw_actuator_disable(const char *name) {  /* disable 可空 */
-    const efw_actuator_ops_t *ops;
-    efw_status_t lifecycle_status = actuator_require_command(true);
-    if (lifecycle_status != EFW_OK) return lifecycle_status;
-    efw_status_t s = efw_actuator_get(name, &ops);
-    if (s != EFW_OK) return s;
-    return ops->disable ? ops->disable(ops->base.ctx) : EFW_OK;
-}
-
+/* disable 可空 */
 efw_status_t efw_actuator_disable_handle(efw_actuator_handle_t handle) {
     const efw_actuator_ops_t *ops;
     efw_status_t lifecycle_status = actuator_require_command(true);
@@ -388,16 +321,6 @@ efw_status_t efw_actuator_disable_handle(efw_actuator_handle_t handle) {
  * @brief 写入执行器控制指令 ★ 最常用 API
  * cmd 指向控制结构体 (efw_actuator_cmd_t / efw_motor_cmd_t / 自定义)
  */
-efw_status_t efw_actuator_write(const char *name, const void *cmd, uint16_t cmd_size) {
-    const efw_actuator_ops_t *ops;
-    efw_status_t lifecycle_status = actuator_require_command(false);
-    if (lifecycle_status != EFW_OK) return lifecycle_status;
-    efw_status_t s = efw_actuator_get(name, &ops);
-    if (s != EFW_OK) return s;
-    if (!cmd || cmd_size == 0u) return EFW_ERR_INVALID;       /* cmd 不能为空——必须指定控制值 */
-    return ops->write(ops->base.ctx, cmd, cmd_size);
-}
-
 efw_status_t efw_actuator_write_handle(efw_actuator_handle_t handle,
                                        const void *cmd, uint16_t cmd_size) {
     const efw_actuator_ops_t *ops;

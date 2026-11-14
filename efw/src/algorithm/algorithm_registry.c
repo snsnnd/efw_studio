@@ -233,4 +233,26 @@ efw_status_t efw_algo_run_handle(efw_algo_handle_t handle, const void *in,
     return algorithm_run_ops(ops, in, in_size, out, out_size);
 }
 
+efw_status_t efw_algo_reset_handle(efw_algo_handle_t handle) {
+    const efw_algo_ops_t *ops;
+    size_t index;
+    efw_status_t status;
+    efw_status_t release_status;
+    efw_lifecycle_state_t state = efw_lifecycle_get_state();
+
+    if (state == EFW_LIFECYCLE_RESET) return EFW_ERR_NOT_READY;
+    status = efw_registry_require_task_context(&g_algo_registry);
+    if (status != EFW_OK) return status;
+    status = efw_algo_get_by_handle(handle, &ops);
+    if (status != EFW_OK) return status;
+    if (!ops->base.reset) return EFW_ERR_INVALID;
+    index = algorithm_index_of(ops);
+    if (index >= efw_registry_count(&g_algo_registry)) return EFW_ERR_INVALID_HANDLE;
+    status = efw_execution_guard_try_acquire(&g_algo_execution_guards[index], ops);
+    if (status != EFW_OK) return status;
+    status = ops->base.reset(ops->base.ctx);
+    release_status = efw_execution_guard_release(&g_algo_execution_guards[index], ops);
+    return release_status == EFW_OK ? status : release_status;
+}
+
 #endif

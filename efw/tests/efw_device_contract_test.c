@@ -1,7 +1,6 @@
 #include "efw/efw.h"
 #include "efw_test_init.h"
 #include "internal/app_runtime.h"
-#include "internal/device_internal.h"
 #include "efw/compute.h"
 #include "efw/devices.h"
 #include "efw/platform/host.h"
@@ -83,15 +82,15 @@ static efw_status_t follower_right_write(void *ctx, const void *command, uint16_
 int main(void)
 {
     static const efw_sensor_ops_t sensor = {
-        { "contract.line", EFW_DEVICE_KIND_SENSOR, 0, 0, 0, 0 },
+        { .name = "contract.line", .kind = EFW_DEVICE_KIND_SENSOR },
         EFW_SENSOR_LINE_TRACKING, 2u, follower_sensor_read
     };
     static const efw_actuator_ops_t left_motor = {
-        { "contract.left", EFW_DEVICE_KIND_ACTUATOR, 0, 0, 0, 0 },
+        { .name = "contract.left", .kind = EFW_DEVICE_KIND_ACTUATOR },
         EFW_ACTUATOR_MOTOR, 0, 0, follower_left_write
     };
     static const efw_actuator_ops_t right_motor = {
-        { "contract.right", EFW_DEVICE_KIND_ACTUATOR, 0, 0, 0, 0 },
+        { .name = "contract.right", .kind = EFW_DEVICE_KIND_ACTUATOR },
         EFW_ACTUATOR_MOTOR, 0, 0, follower_right_write
     };
     static const efw_algo_ops_t pid = {
@@ -128,8 +127,12 @@ int main(void)
     CHECK(efw_line_follower_bind_config(&follower, &config) == EFW_OK);
     g_follower = &follower;
     CHECK(efw_line_follower_update(&follower, &error, &turn) == EFW_ERR_INVALID_STATE);
-    CHECK(efw_motor_set_diff_limited("contract.left", "contract.right",
-                                     0.5f, 0.1f, -1.0f, 1.0f) == EFW_ERR_RANGE);
+    efw_actuator_handle_t left_handle = { 0 };
+    efw_actuator_handle_t right_handle = { 0 };
+    CHECK(efw_actuator_get_handle("contract.left", &left_handle) == EFW_OK);
+    CHECK(efw_actuator_get_handle("contract.right", &right_handle) == EFW_OK);
+    CHECK(efw_motor_set_diff_limited_handle(left_handle, right_handle,
+                                            0.5f, 0.1f, -1.0f, 1.0f) == EFW_ERR_RANGE);
 
     CHECK(efw_platform_host_init() == EFW_OK);
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) == EFW_OK);

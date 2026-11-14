@@ -62,4 +62,11 @@ typedef struct {
     uint16_t size;          /**< 数据大小 (字节) */
 } efw_custom_sensor_data_t;
 
+/** @brief 按 handle 读取自定义传感器；配置期用 efw_sensor_get_handle 解析 handle。 */
+efw_status_t efw_custom_sensor_read_handle(efw_sensor_handle_t handle,
+                                           void *out, uint16_t out_size);
+/** @brief 带 data/size 校验的 handle 版自定义传感器读取。 */
+efw_status_t efw_custom_sensor_read_data_handle(efw_sensor_handle_t handle,
+                                                efw_custom_sensor_data_t *out);
+
 #endif

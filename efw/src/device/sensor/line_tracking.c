@@ -3,13 +3,12 @@
  * @brief   循迹传感器 —— 加权误差 + 二值化偏差 + 巡线跟随器完整实现
  *
  * 本文件包含 6 个函数：
- *   ① efw_line_tracking_read           — 传感器读取 (委托)
+ *   ① efw_line_tracking_read_handle   — 传感器读取 (handle 委托)
  *   ② efw_line_tracking_error_weighted — ★ 加权误差 (模拟量)
  *   ③ efw_line_tracking_active_mask    — 激活通道位掩码 (数字量辅助)
  *   ④ efw_line_tracking_error_binary   — ★ 二值化偏差 (数字量)
- *   ⑤ efw_line_tracking_follow_diff    — 一步差速控制 (旧版)
- *   ⑥ efw_line_follower_bind           — 绑定巡线跟随器 (新版)
- *   ⑦ efw_line_follower_update         — 更新巡线跟随器 (新版)
+ *   ⑤ efw_line_follower_bind           — 绑定巡线跟随器 (配置期)
+ *   ⑥ efw_line_follower_update         — 更新巡线跟随器 (运行期)
  *
  * 由 EFW_ENABLE_SENSOR && EFW_ENABLE_SENSOR_LINE_TRACKING 双开关控制。
  *
@@ -60,8 +59,6 @@
 
 #include "efw/core/config.h"
 #include "efw/device/sensor.h"
-#include "internal/device_internal.h"
-#include "internal/compute_internal.h"
 #include "efw/device/sensor/line_tracking.h"
 #include "efw/algorithm/control/pid.h"
 #include "efw/algorithm/registry.h"
@@ -73,21 +70,15 @@
 
 #if EFW_ENABLE_SENSOR && EFW_ENABLE_SENSOR_LINE_TRACKING
 
-static void line_tracking_safe_stop(const char *left_motor, const char *right_motor)
-{
-    /* Output shutdown is best effort; the caller keeps the original error. */
-    (void)efw_motor_stop(left_motor);
-    (void)efw_motor_stop(right_motor);
-}
-
 /* ==================================================================
- *  ① 传感器读取 (委托给通用 sensor_read)
+ *  ① 传感器读取 (委托给通用 sensor_read_handle)
  * ================================================================== */
 
-efw_status_t efw_line_tracking_read(const char *name, efw_line_tracking_data_t *out) {
+efw_status_t efw_line_tracking_read_handle(efw_sensor_handle_t handle,
+                                           efw_line_tracking_data_t *out) {
     efw_status_t status;
     if (!out) return EFW_ERR_INVALID;
-    status = efw_sensor_read(name, out, (uint16_t)sizeof(*out));
+    status = efw_sensor_read_handle(handle, out, (uint16_t)sizeof(*out));
     if (status != EFW_OK) return status;
     return out->count <= EFW_LINE_TRACKING_MAX_CHANNELS ? EFW_OK : EFW_ERR_RANGE;
 }
@@ -178,82 +169,7 @@ float efw_line_tracking_error_binary(const efw_line_tracking_data_t *data,
 }
 
 /* ==================================================================
- *  ⑤ 一步差速控制 (旧版 API)
- *
- *  内部：read → weighted_error → PID → motor_set_diff
- *  使用 efw_motor_set_diff (无速度限制)
- * ================================================================== */
-
-efw_status_t efw_line_tracking_follow_diff(const char *sensor_name, const char *pid_name,
-                                           const char *left_motor, const char *right_motor,
-                                           const float *weights, float base_speed, float dt,
-                                           float *out_error, float *out_turn) {
-#if EFW_ENABLE_ALGORITHM && EFW_ENABLE_ALGO_PID && EFW_ENABLE_ACTUATOR && EFW_ENABLE_ACTUATOR_MOTOR
-    efw_line_tracking_data_t data;
-    efw_pid_input_t pid_in;
-    efw_pid_output_t pid_out;
-    float error;
-    efw_status_t s;
-
-    if (!weights || !isfinite(base_speed) || !isfinite(dt) || dt <= 0.0f) {
-        return EFW_ERR_INVALID;
-    }
-    if (out_error) *out_error = 0.0f;
-    if (out_turn) *out_turn = 0.0f;
-
-    /* ① 读取传感器 */
-    s = efw_line_tracking_read(sensor_name, &data);
-    if (s != EFW_OK) {
-        line_tracking_safe_stop(left_motor, right_motor);
-        return s;
-    }
-    for (uint8_t i = 0u; i < data.count; ++i) {
-        if (!isfinite(weights[i])) {
-            line_tracking_safe_stop(left_motor, right_motor);
-            return EFW_ERR_INVALID;
-        }
-    }
-
-    /* ② 加权误差 ← 目标 setpoint=0 (黑线居中) */
-    error = efw_line_tracking_error_weighted(&data, weights);
-    if (!isfinite(error)) {
-        line_tracking_safe_stop(left_motor, right_motor);
-        return EFW_ERR_RANGE;
-    }
-    pid_in.setpoint = 0.0f;
-    pid_in.feedback = error;
-    pid_in.dt = dt;
-    pid_in.feedforward = 0.0f;
-
-    /* ③ PID 计算 */
-    s = efw_algo_run(pid_name, &pid_in, sizeof(pid_in), &pid_out, sizeof(pid_out));
-    if (s != EFW_OK) {
-        line_tracking_safe_stop(left_motor, right_motor);
-        return s;
-    }
-    if (!isfinite(pid_out.output)) {
-        line_tracking_safe_stop(left_motor, right_motor);
-        return EFW_ERR_RANGE;
-    }
-
-    /* ④ 差速驱动 (无速度限制) */
-    s = efw_motor_set_diff(left_motor, right_motor, base_speed, pid_out.output);
-    if (s != EFW_OK) return s;
-
-    /* ⑤ 可选输出 */
-    if (out_error) *out_error = error;
-    if (out_turn) *out_turn = pid_out.output;
-    return EFW_OK;
-#else
-    EFW_UNUSED(sensor_name); EFW_UNUSED(pid_name); EFW_UNUSED(left_motor);
-    EFW_UNUSED(right_motor); EFW_UNUSED(weights); EFW_UNUSED(base_speed);
-    EFW_UNUSED(dt); EFW_UNUSED(out_error); EFW_UNUSED(out_turn);
-    return EFW_ERR_INVALID;
-#endif
-}
-
-/* ==================================================================
- *  ⑥ 巡线跟随器绑定 (新版 API) —— 一次性预取所有 ops 指针
+ *  ⑤ 巡线跟随器绑定 (配置期) —— 一次性预取所有 ops 指针
  *
  *  通过名称查找 sensor/pid/left_motor/right_motor 并缓存指针。
  *  后续 update 时直接使用缓存指针，无需每次字符串查找。
@@ -372,7 +288,7 @@ efw_status_t efw_line_follower_bind_config(efw_line_follower_t *follower,
 }
 
 /* ==================================================================
- *  ⑦ 巡线跟随器更新 (新版 API) —— 使用缓存指针的完整控制链路
+ *  ⑥ 巡线跟随器更新 (运行期) —— 使用缓存指针的完整控制链路
  *
  *  内部：read → weighted_error → PID → motor_set_diff_limited (限速!)
  *

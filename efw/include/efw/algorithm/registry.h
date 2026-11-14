@@ -87,6 +87,8 @@ efw_status_t efw_algo_get_handle(const char *name, efw_algo_handle_t *out_handle
 efw_status_t efw_algo_get_by_handle(efw_algo_handle_t handle, const efw_algo_ops_t **out_ops);
 /** @brief 按 numeric handle 调用算法 run 回调。 */
 efw_status_t efw_algo_run_handle(efw_algo_handle_t handle, const void *in, uint16_t in_size, void *out, uint16_t out_size);
+/** @brief 按 numeric handle 调用算法 reset 回调；算法未提供 reset 时返回 EFW_ERR_INVALID。 */
+efw_status_t efw_algo_reset_handle(efw_algo_handle_t handle);
 /** @brief 返回已注册算法数量。 */
 size_t efw_algo_count(void);
 /** @brief 遍历算法注册表。 */

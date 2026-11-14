@@ -83,7 +83,18 @@ typedef struct {
     efw_module_handle_t handles[EFW_MAX_MODULES];
 } efw_app_t;
 
-/** @brief 初始化 EFW 并调用平台初始化；活动应用存在时返回 BUSY，不重置它。 */
+/**
+ * @brief 初始化 core 并调用平台初始化；活动应用存在时返回 BUSY，不重置它。
+ *
+ * 初始化顺序（后续步骤都必须在 efw_app_start() 之前完成）：
+ *   efw_app_prepare()
+ *   → efw_*_registry_init()   // 按需初始化 IO/Device/Compute 层
+ *   → efw_*_register()        // 注册对象并解析 handle
+ *   → efw_app_add_module()
+ *   → efw_app_start()
+ *
+ * 注意：efw_app_prepare() 会重置 core 注册表，因此必须先调用它再注册。
+ */
 efw_status_t efw_app_prepare(efw_app_t *app, efw_app_step_fn_t platform_init);
 /**
  * @brief 注册模块并配置周期，不执行业务回调；失败撤销本次添加。

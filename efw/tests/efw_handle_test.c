@@ -196,11 +196,11 @@ int main(void)
     comm_recv
 };
     static efw_sensor_ops_t sensor = {
-        { "handle_sensor", EFW_DEVICE_KIND_SENSOR, 0, 0, sensor_init, 0 },
+        { .name = "handle_sensor", .kind = EFW_DEVICE_KIND_SENSOR, .init = sensor_init },
         EFW_SENSOR_CUSTOM, 1u, sensor_read
     };
     static efw_actuator_ops_t actuator = {
-        { "handle_actuator", EFW_DEVICE_KIND_ACTUATOR, 0, 0, actuator_init, 0 },
+        { .name = "handle_actuator", .kind = EFW_DEVICE_KIND_ACTUATOR, .init = actuator_init },
         EFW_ACTUATOR_CUSTOM, actuator_enable, actuator_disable, actuator_write
     };
     static const efw_algo_ops_t algo = {
@@ -240,11 +240,11 @@ int main(void)
     comm_recv
 };
     static const efw_sensor_ops_t empty_sensor = {
-        { "", EFW_DEVICE_KIND_SENSOR, 0, 0, sensor_init, 0 },
+        { .name = "", .kind = EFW_DEVICE_KIND_SENSOR, .init = sensor_init },
         EFW_SENSOR_CUSTOM, 0u, sensor_read
     };
     static const efw_actuator_ops_t empty_actuator = {
-        { "", EFW_DEVICE_KIND_ACTUATOR, 0, 0, actuator_init, 0 },
+        { .name = "", .kind = EFW_DEVICE_KIND_ACTUATOR, .init = actuator_init },
         EFW_ACTUATOR_CUSTOM, 0, 0, actuator_write
     };
     static const efw_algo_ops_t empty_algo = {

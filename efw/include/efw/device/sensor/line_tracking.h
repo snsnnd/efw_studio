@@ -152,6 +152,12 @@ typedef struct {
     uint8_t binary_mode;
 } efw_line_follower_config_t;
 
+/* ====== 传感器读取 (handle) ====== */
+
+/** @brief 按 handle 读取循迹数据；配置期用 efw_sensor_get_handle 解析 handle。 */
+efw_status_t efw_line_tracking_read_handle(efw_sensor_handle_t handle,
+                                           efw_line_tracking_data_t *out);
+
 /* ====== 模拟量算法 ====== */
 
 /**

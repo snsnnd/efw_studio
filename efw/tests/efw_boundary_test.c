@@ -331,11 +331,11 @@ int main(void)
     comm_recv
 };
     static efw_sensor_ops_t sensor = {
-        { "sensor", EFW_DEVICE_KIND_SENSOR, 0, 0, io_init, 0 },
+        { .name = "sensor", .kind = EFW_DEVICE_KIND_SENSOR, .init = io_init },
         EFW_SENSOR_CUSTOM, 1u, sensor_read
     };
     static const efw_sensor_ops_t invalid_sensor = {
-        { "invalid_sensor", EFW_DEVICE_KIND_SENSOR, 0, 0, 0, 0 },
+        { .name = "invalid_sensor", .kind = EFW_DEVICE_KIND_SENSOR },
         (efw_sensor_type_t)-1, 1u, sensor_read
     };
     static const efw_actuator_ops_t invalid_actuator = {
@@ -357,6 +357,7 @@ int main(void)
     efw_scheduler_handle_t wrap_handle;
     efw_hal_handle_t hal_handle;
     efw_comm_handle_t comm_handle;
+    efw_sensor_handle_t sensor_handle;
     uint8_t event_value = 7u;
     uint8_t wrong_event_consumer_owner;
     char invalid_event_name[EFW_EVENT_NAME_MAX_LEN];
@@ -496,6 +497,7 @@ int main(void)
     CHECK(efw_comm_get_handle(comm.base.name, &comm_handle) == EFW_OK);
     sensor.base.io = efw_io_handle_from_comm(comm_handle);
     CHECK(efw_sensor_register(&sensor) == EFW_OK);
+    CHECK(efw_sensor_get_handle(sensor.base.name, &sensor_handle) == EFW_OK);
     CHECK(efw_comm_unregister("comm") == EFW_ERR_BUSY);
     CHECK(efw_hal_unregister("first_hal") == EFW_ERR_BUSY);
     CHECK(efw_event_queue_post(1u, &event_value, sizeof(event_value)) == EFW_ERR_INVALID_STATE);
@@ -580,8 +582,8 @@ int main(void)
     CHECK(efw_comm_recv_handle(comm_handle, &event_value, sizeof(event_value), 0) == EFW_ERR_INVALID_STATE);
     CHECK(efw_comm_close_handle(comm_handle) == EFW_OK);
     CHECK(comm_close_runs == 1u);
-    CHECK(efw_sensor_init_device("sensor") == EFW_ERR_INVALID_STATE);
-    CHECK(efw_sensor_read("sensor", &event_value, sizeof(event_value)) == EFW_ERR_INVALID_STATE);
+    CHECK(efw_sensor_init_device_handle(sensor_handle) == EFW_ERR_INVALID_STATE);
+    CHECK(efw_sensor_read_handle(sensor_handle, &event_value, sizeof(event_value)) == EFW_ERR_INVALID_STATE);
     CHECK(efw_event_queue_count() == EFW_EVENT_QUEUE_CAPACITY);
     CHECK(efw_event_queue_get_stats(&stats) == EFW_OK);
     return 0;
