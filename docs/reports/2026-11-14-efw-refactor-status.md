@@ -69,6 +69,18 @@ ctest --test-dir build/refactor-final --output-on-failure
 | `efw_all.c` 独立编译 | 通过，303 个全局符号 |
 | 聚合链接 | 不再使用 `--start-group`，反序依赖链接通过 |
 
+### 裁剪开关修复与补充
+
+`EFW_ENABLE_SCHEDULER=0` 与 `EFW_ENABLE_MODULE=0` 此前无法通过 `-Werror`：`src/app/runtime.c` 中 `app_execution_enter` / `app_execution_leave` / `app_report_fault` 及其互斥状态只在 `#if EFW_ENABLE_MODULE && EFW_ENABLE_SCHEDULER` 块内被引用，定义却在块外。已将定义移入同一条件块。
+
+新增三个开关（默认 1，宿主门禁与 CMake 构建不变）：
+
+- `EFW_ENABLE_COMMAND` → `core/command.c`
+- `EFW_ENABLE_ASYNC_IO` → `core/mailbox.c` / `core/channel.c` / `hal/async.c`
+- `EFW_ENABLE_HAL_STM32` → `hal/hal_adapter_stm32.c`（要求 `EFW_ENABLE_HAL=1`）
+
+实测（armclang Cortex-M4，链接保留全部已编译代码）：全功能 68,752 B Code → 量产精简 46,878 B → 最小 10,322 B（ZI 2,580 B）。逐项开关收益见 `efw/README.md`。
+
 ## 四、未完成事项
 
 | 事项 | 性质 | 说明 |

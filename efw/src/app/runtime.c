@@ -21,17 +21,21 @@ static void *g_app_fault_user;
 static efw_platform_fault_policy_t g_app_fault_policy;
 static efw_app_time_ms_fn_t g_app_time_callback;
 static void *g_app_time_user;
+static bool app_in_task_context(void)
+{
+    return efw_platform_require_task_context() == EFW_OK;
+}
+
+/* 以下执行互斥状态只在 app 泵（module + scheduler）内使用；
+ * 两者任一关闭时这些符号将无人引用，必须一并裁掉。 */
+#if EFW_ENABLE_MODULE && EFW_ENABLE_SCHEDULER
+
 static uint8_t g_app_execution_owner;
 static efw_execution_guard_t g_app_execution_guard = {
     ATOMIC_FLAG_INIT,
     &g_app_execution_owner,
     1u
 };
-
-static bool app_in_task_context(void)
-{
-    return efw_platform_require_task_context() == EFW_OK;
-}
 
 static efw_status_t app_execution_enter(bool require_runtime)
 {
@@ -51,6 +55,8 @@ static efw_status_t app_execution_leave(efw_status_t operation_status)
         &g_app_execution_guard, &g_app_execution_owner);
     return release_status == EFW_OK ? operation_status : release_status;
 }
+
+#endif /* EFW_ENABLE_MODULE && EFW_ENABLE_SCHEDULER */
 
 void efw_app_set_trace_callback(efw_app_trace_fn_t callback, void *user) {
     if (!app_in_task_context()) return;
@@ -81,6 +87,8 @@ efw_status_t efw_app_set_fault_policy(const efw_platform_fault_policy_t *policy)
     return EFW_OK;
 }
 
+#if EFW_ENABLE_MODULE && EFW_ENABLE_SCHEDULER
+
 static void app_report_fault(const char *phase, efw_status_t status)
 {
     efw_status_t action_status;
@@ -95,7 +103,6 @@ static void app_report_fault(const char *phase, efw_status_t status)
     }
 }
 
-#if EFW_ENABLE_MODULE && EFW_ENABLE_SCHEDULER
 static efw_app_t *g_functional_app;
 /* Keep the owner epoch separately: never dereference an obsolete owner after reset. */
 static uint32_t g_functional_app_epoch;

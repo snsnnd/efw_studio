@@ -13,16 +13,24 @@
  */
 #include "core/diagnostic.c"
 #include "core/dependency.c"
+#if EFW_ENABLE_ASYNC_IO
 #include "core/channel.c"
+#endif
 #include "core/execution_guard.c"
 #include "core/lifecycle.c"
+#if EFW_ENABLE_COMMAND
 #include "core/command.c"
+#endif
+#if EFW_ENABLE_ASYNC_IO
 #include "core/mailbox.c"
+#endif
 #include "platform/platform.c"
 #include "core/init.c"
 #include "internal/registry.c"
 #include "app/runtime.c"
+#if EFW_ENABLE_ASYNC_IO
 #include "hal/async.c"
+#endif
 
 #if EFW_ENABLE_EVENT
 #include "core/event.c"
@@ -36,7 +44,9 @@
 #define same_name efw_hal_same_name
 #include "hal/hal_registry.c"
 #undef same_name
+#if EFW_ENABLE_HAL_STM32
 #include "hal/hal_adapter_stm32.c"
+#endif
 #endif
 
 #if EFW_ENABLE_COMM

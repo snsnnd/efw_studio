@@ -20,6 +20,9 @@
  *     EFW_ENABLE_ALGO_PID       → PID 控制器算法实现
  *     EFW_ENABLE_ALGO_MOVING_AVG → 滑动均值滤波算法实现
  *     EFW_ENABLE_STATE_MACHINE  → StateMachine (状态机) 注册表
+ *     EFW_ENABLE_COMMAND        → 命令台（注册/分发）
+ *     EFW_ENABLE_ASYNC_IO       → mailbox / channel / 异步 IO 原语
+ *     EFW_ENABLE_HAL_STM32      → STM32 HAL 适配层
  *
  *   依赖关系（被依赖方禁用 → 依赖方自动失效）：
  *     COMM 依赖 HAL    → 若 EFW_ENABLE_HAL=0，COMM 注册时 hal_name 校验返回错误
@@ -144,6 +147,18 @@
 
 #ifndef EFW_ENABLE_SCHEDULER
 #define EFW_ENABLE_SCHEDULER 1
+#endif
+
+#ifndef EFW_ENABLE_COMMAND
+#define EFW_ENABLE_COMMAND 1        /**< 命令台注册/分发开关 */
+#endif
+
+#ifndef EFW_ENABLE_ASYNC_IO
+#define EFW_ENABLE_ASYNC_IO 1       /**< mailbox / channel / 异步 IO 原语开关 */
+#endif
+
+#ifndef EFW_ENABLE_HAL_STM32
+#define EFW_ENABLE_HAL_STM32 1      /**< STM32 HAL 适配层开关 (依赖 HAL) */
 #endif
 
 #ifndef EFW_ENABLE_DEBUG
@@ -300,6 +315,9 @@
 #endif
 #if EFW_ENABLE_ACTUATOR && !EFW_ENABLE_HAL
 #error "EFW_ENABLE_ACTUATOR requires EFW_ENABLE_HAL"
+#endif
+#if EFW_ENABLE_HAL_STM32 && !EFW_ENABLE_HAL
+#error "EFW_ENABLE_HAL_STM32 requires EFW_ENABLE_HAL"
 #endif
 
 #if defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)

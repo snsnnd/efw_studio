@@ -136,12 +136,35 @@ static const efw_sensor_ops_t encoder = {
 |---|---|---|
 | Cortex-M4 | 全功能 | 编译通过，零告警 |
 | Cortex-M3 | 全功能 | 编译通过，零告警 |
-| Cortex-M4 | 裁剪（关 COMM/ACTUATOR/ALGORITHM/STATE_MACHINE） | 编译通过，零告警 |
+| Cortex-M4 | 量产精简（关 COMM/ACTUATOR/ALGORITHM/STATE_MACHINE） | 编译通过，零告警 |
+| Cortex-M4 | 最小（再关 SENSOR/EVENT/MODULE/SCHEDULER/COMMAND/ASYNC_IO） | 编译通过，零告警 |
 
-全功能 Cortex-M4 目标产物：Code 62,784 B、RO 4,512 B、RW 292 B、ZI 8,744 B。
-裁剪配置（关 COMM/ACTUATOR/ALGORITHM/STATE_MACHINE）：Code 45,514 B、RO 3,748 B、RW 136 B、ZI 7,581 B。
+**尺寸**（`fromelf`，链接时保留全部已编译代码，属于上限；实际工程还会回收未引用段）：
 
-> 参考：STM32F103C8（64KB Flash / 20KB RAM）放不下全功能配置（约 67KB ROM），但裁剪配置约 49KB ROM、8KB RAM 可以放下。
+| 配置 | 关闭的开关 | Code | RO | RW | ZI | ROM | RAM |
+|---|---|---|---|---|---|---|---|
+| 全功能 | — | 68,752 | 450 | 296 | 8,804 | ≈67.9 KB | ≈8.9 KB |
+| 量产精简 | COMM / ACTUATOR / ALGORITHM+ALGO_* / STATE_MACHINE | 46,878 | 20 | 140 | 7,628 | ≈46.0 KB | ≈7.6 KB |
+| 最小 | 上述 + SENSOR 及驱动 / EVENT / MODULE / SCHEDULER / COMMAND / ASYNC_IO | 10,322 | 6 | 56 | 2,580 | ≈10.1 KB | ≈2.6 KB |
+
+**各项的 Code 占用**（以全功能 68,752 B 为基准，单独关闭该项测得的差值；存在少量共享代码，逐项相加会略大于总量）：
+
+| 开关 | 省下 | 开关 | 省下 |
+|---|---|---|---|
+| `EFW_ENABLE_SCHEDULER` | 11,960 | `EFW_ENABLE_MODULE` | 11,752 |
+| `EFW_ENABLE_ASYNC_IO` | 6,080 | `EFW_ENABLE_ALGO_ATTITUDE_COMPLEMENTARY` | 5,780 |
+| `EFW_ENABLE_ALGORITHM`（注册表） | 4,376 | `EFW_ENABLE_ALGO_PID` | 3,728 |
+| `EFW_ENABLE_COMMAND` | 3,896 | `EFW_ENABLE_ACTUATOR_MOTOR` | 3,512 |
+| `EFW_ENABLE_SENSOR`（5 个驱动合计） | 3,392 | `EFW_ENABLE_EVENT` | 3,224 |
+| `EFW_ENABLE_COMM` | 2,296 | `EFW_ENABLE_ACTUATOR`（注册表） | 2,240 |
+| `EFW_ENABLE_SENSOR`（注册表） | 2,032 | `EFW_ENABLE_STATE_MACHINE` | 1,896 |
+| `EFW_ENABLE_ALGO_RAMP` | 720 | `EFW_ENABLE_ALGO_MOVING_AVG` | 624 |
+| `EFW_ENABLE_ALGO_LOW_PASS` | 472 | `EFW_ENABLE_ALGO_ENCODER_SPEED` | 432 |
+
+> 姿态互补滤波单项最大（5,780 B），因为它调用 `sinf/cosf`，会把浮点数学库一起拉进来；不做姿态解算就别开。
+> `EFW_ENABLE_HAL_STM32` 在无 STM32 SDK 的探针里编译为 0 字节，真实工程占用取决于所用 HAL 外设。
+
+> 参考：STM32F103C8（64KB Flash / 20KB RAM）可用「量产精简」或更小的组合；全功能（≈68 KB ROM）放不下。
 
 ## 目录
 
