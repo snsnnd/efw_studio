@@ -55,9 +55,11 @@ build/                   宿主构建产物（gitignore）
 
 它需要 `USER CODE` 区放启动前的板级初始化；但它同时包含生成器维护的调用骨架，所以不能整体交给用户。
 
-### 3.2 `*_impl.c` 只创建一次
+### 3.2 用户文件只创建一次
 
 `efw new` / `efw add` 时若文件不存在则按模板创建；已存在则跳过，永不覆盖。这类文件完全属于用户。
+
+`efw new --in-place` 下不创建 `main.c`：用户已有工程，生成器只写 `efw.project.json`，后续 `efw gen` 也只写 `generated/`。
 
 ## 4. USER CODE 区
 
@@ -223,7 +225,7 @@ for (;;) { efw_app_tick(); }
 
 v1 不导出 `.uvprojx`，用户在 Keil 中需手动完成一次性配置：
 
-1. 把 `generated/` 下 4 个 `.c` 文件加入工程
+1. 把 `generated/` 下 2 个 `.c` 文件（`efw_generated.c`、`efw_app_entry.c`）加入工程
 2. 添加 include 路径：`generated/`、`efw/include`
 3. 把 `efw/src/efw_all.c` 加入工程（单编译单元入口）
 4. 设置 `-std=c11`，并确认目标内核为 Cortex-M3/M4/M7

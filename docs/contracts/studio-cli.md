@@ -51,10 +51,12 @@ CLI 是用户操作工程的界面，同时是一个可编程接口。设计原�
 
 ```
 efw new --name <n> --target <mcu> [--core <c>] [--flash <kb>] [--ram <kb>]
-efw import --ioc <path>          # 从 CubeMX 工程生成初始 project.json
+        [--app <path>] [--in-place]
 efw ls                            # 列出组件实例
 efw show --id <name>              # 显示单个实例的完整配置
 ```
+
+`--in-place` 用于在既有工程目录建立工程模型：只写 `efw.project.json`，不创建任何用户源码。`--app` 指定已有的 `main.c`，缺省 `Core/Src/main.c`。
 
 ### 3.2 编辑
 
@@ -238,6 +240,7 @@ efw schema                # 自描述：全部命令、参数、返回结构
 | 不做 | 理由 |
 |---|---|
 | 交互式向导 | 用户需要可重复的命令，而不是问答 |
+| 解析 `.ioc` / Keil 工程 | v1 只支持从零新建或原地建工程模型，解析式导入后置 |
 | TTY 检测自动切换 JSON | 隐式行为导致难以预测 |
 | 自动执行 `hint` 中的修复命令 | 由用户或 agent 决定是否执行 |
 | 通用 JSON 补丁 | `patch` 只做四种结构化操作 |

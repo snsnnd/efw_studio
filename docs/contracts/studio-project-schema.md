@@ -157,7 +157,7 @@ depends_on: []
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `app` | string | 是 | 用户 `main.c` 路径 |
+| `app` | string | 否 | 用户 `main.c` 路径，缺省 `Core/Src/main.c` |
 | `generated_dir` | string | 是 | 生成目录，默认 `generated` |
 | `include_dirs` | string[] | 否 | 额外 include 路径 |
 
