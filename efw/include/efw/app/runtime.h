@@ -1,6 +1,6 @@
 /**
  * @file    runtime.h
- * @brief   Application runtime：按 manifest 执行初始化、注册、绑定和周期更新
+ * @brief   Application runtime：按注册表执行初始化、注册、绑定和周期更新
  */
 
 #ifndef EFW_APP_RUNTIME_H
@@ -125,7 +125,7 @@ typedef uint32_t (*efw_app_time_ms_fn_t)(void *user);
 typedef void (*efw_app_trace_fn_t)(const char *event, const char *name, efw_status_t status, uint32_t mcu_time_ms, uint32_t duration_ms, void *user);
 
 /**
- * @brief Application-owned observer for manifest/runtime boundary faults.
+ * @brief Application-owned observer for registry/runtime boundary faults.
  *
  * phase is borrowed and valid for the callback duration. The optional platform
  * action is attempted before this observer. The observer is synchronous, does
@@ -142,7 +142,7 @@ typedef void (*efw_app_fault_fn_t)(const char *phase,
 /** @brief 安装/清除应用追踪回调。 */
 void efw_app_set_trace_callback(efw_app_trace_fn_t callback, void *user);
 
-/** @brief 安装/清除应用 manifest/runtime fault owner。 */
+/** @brief 安装/清除应用运行时故障回调。 */
 void efw_app_set_fault_callback(efw_app_fault_fn_t callback, void *user);
 
 /**

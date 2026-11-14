@@ -17,6 +17,7 @@
 #include "efw/core/handle.h"
 #include "efw/core/channel.h"
 #include "efw/core/execution_guard.h"
+#include "efw/core/init.h"
 #include "efw/core/mailbox.h"
 #include "efw/core/lifecycle.h"
 #include "efw/platform/platform.h"
