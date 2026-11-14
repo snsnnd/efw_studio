@@ -66,7 +66,7 @@ loop: false
 max_iterations: 1
 verify: wsl -d Ubuntu-22.04 -- bash -lc "cd /mnt/d/efw_studio && cmake -S efw -B build/refactor-baseline -DEFW_BUILD_EXAMPLES=ON > /tmp/efw-baseline-cfg.log 2>&1 && cmake --build build/refactor-baseline -j4 > /tmp/efw-baseline-build.log 2>&1 && ctest --test-dir build/refactor-baseline --output-on-failure | tee build/refactor-baseline.log | tail -5"
 
-- [ ] **Step 2: 建分支与基线 tag**
+- [x] **Step 2: 建分支与基线 tag**
 action: 让用户先处理当前未提交改动（commit 或 stash）。然后创建 tag `pre-refactor-2026-11-14` 和分支 `refactor/efw-core-split`。只做 git 操作，不改文件。
 loop: false
 max_iterations: 1
@@ -220,7 +220,7 @@ loop: false
 max_iterations: 1
 verify: wsl -d Ubuntu-22.04 -- bash -lc "cd /mnt/d/efw_studio && ! grep -R 'efw/core/\(pool\|registry\|ds\|command\)\.h' efw/include/efw/efw.h && cmake --build build/refactor -j4 && ctest --test-dir build/refactor --output-on-failure"
 
-- [ ] **Step 26: P2 全量门禁**
+- [x] **Step 26: P2 全量门禁**
 action: 确认公共面已缩小、core 不依赖组件、全量测试通过。不进入 P3，直到用户确认。
 loop: false
 max_iterations: 1
@@ -325,7 +325,7 @@ loop: false
 max_iterations: 1
 verify: wsl -d Ubuntu-22.04 -- bash -lc "cd /mnt/d/efw_studio && cmake --build build/refactor -j4 && ./build/refactor/efw_functional_app_example | tail -2"
 
-- [ ] **Step 43: P3 全量门禁**
+- [x] **Step 43: P3 全量门禁**
 action: 确认 legacy 符号清零、全量测试通过、示例 PASS。不进入 P4，直到用户确认。
 loop: false
 max_iterations: 1
@@ -364,7 +364,7 @@ loop: false
 max_iterations: 1
 verify: wsl -d Ubuntu-22.04 -- bash -lc "cd /mnt/d/efw_studio && rm -rf build/refactor-final && cmake -S efw -B build/refactor-final -DEFW_BUILD_EXAMPLES=ON && cmake --build build/refactor-final -j4 && ctest --test-dir build/refactor-final --output-on-failure && ./build/refactor-final/efw_functional_app_example | tail -2"
 
-- [x] **Step 49: 最终验收清单**
+- [ ] **Step 49: 最终验收清单**
 action: 逐项核对设计文档 §11 验收清单，记录结果。若有未完成项，回到对应阶段修复；全部通过后结束。
 loop: false
 max_iterations: 1
