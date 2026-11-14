@@ -124,6 +124,19 @@ static const efw_sensor_ops_t encoder = {
 - `SAFE_STOP` 是终态，只允许停机类操作（stop / disable / reset / close）；恢复运行要重新 `efw_app_prepare()`。
 - 配置期之外调用 `register` / `get_handle` / `bind` 返回 `EFW_ERR_FROZEN`，运行期业务读写返回 `EFW_ERR_NOT_READY` 则说明还没初始化。
 
+## 配置与裁剪
+
+所有编译期开关集中在 [`include/efw_user_config.h`](include/efw_user_config.h)，默认全部注释（等同全功能）。取消注释并改值即可裁剪：
+
+```c
+#define EFW_ENABLE_COMM 0                       /* 不用通信层 */
+#define EFW_ENABLE_ALGO_ATTITUDE_COMPLEMENTARY 0  /* 不做姿态解算 */
+```
+
+没写出来的宏沿用 [`include/efw/core/config.h`](include/efw/core/config.h) 的默认值，所以配置文件只写改动项即可——`efw_studio` 生成配置时也只输出这几行。多工程或自动生成时用 `-DEFW_USER_CONFIG="my_config.h"` 指向工程自己的文件，库内文件保持不动。
+
+关掉一个模块等于把它的 `.c` 从编译单元里移除：不占 ROM/RAM，也没有运行期开销。
+
 ## Keil / 裸机
 
 只把 `src/efw_all.c` 加进工程，用 `EFW_ENABLE_*` 宏裁剪模块；未启用的模块不会进入编译单元。CMake 工程不走这条路径。

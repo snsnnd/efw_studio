@@ -2,6 +2,10 @@
  * @file    config.h
  * @brief   EFW 框架编译期配置 —— 模块开关 + 容量上限
  *
+ * 项目级裁剪请编辑 `efw/include/efw_user_config.h`（或用
+ * -DEFW_USER_CONFIG 指定自己的配置）。本文件只定义默认值、依赖校验
+ * 和容量断言，未在用户配置中出现的宏一律取这里的默认。
+ *
  * 本文件提供两级配置：
  *
  * 【第1级：模块开关 EFW_ENABLE_* (值为 1=启用, 0=禁用)】
@@ -44,6 +48,19 @@
 
 #include <stdint.h>
 #include "efw/core/handle.h"
+
+/* ==================================================================
+ *  用户裁剪配置
+ *
+ *  默认读取库内的 efw/include/efw_user_config.h；
+ *  用 -DEFW_USER_CONFIG="my_config.h" 可指定工程自己的配置（studio 走这条）。
+ *  用户配置只需写要改的宏，未出现的宏自动取本文件后面的默认值。
+ * ================================================================== */
+#if defined(EFW_USER_CONFIG)
+#include EFW_USER_CONFIG
+#else
+#include "efw_user_config.h"
+#endif
 
 /* ==================================================================
  *  目标内核要求
