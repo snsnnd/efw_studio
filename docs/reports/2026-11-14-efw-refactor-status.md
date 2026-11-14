@@ -13,7 +13,9 @@
 | 层面 | 状态 | 依据 |
 |---|---|---|
 | 已证明 | 宿主 GCC 下功能与契约正确 | 40 项 CTest 全通过、`-Werror` 零告警、各层独立构建 |
-| 合理但未验证 | Keil/armcc、真实硬件时序 | 只有 GCC 下的编译链接证据 |
+| 已证明 | ARM Compiler 6.21（Keil armclang）编译 | Cortex-M3 / M4 全功能与裁剪配置均零告警通过（`-std=c11 -Wall -Wextra -Werror`） |
+| 合理但未验证 | 真实硬件时序 | 尚无上板运行证据 |
+| 已知限制 | Cortex-M0 / M0+ 不支持 | 无原生原子指令，`__atomic_*` 链接失败；已在 `config.h` 编译期报错拦截 |
 | 已知未做 | 库外迁移、验收签字 | 属于范围外或人工 gate |
 
 ## 二、本轮完成的工作
@@ -73,7 +75,7 @@ ctest --test-dir build/refactor-final --output-on-failure
 |---|---|---|
 | §11 验收清单 8 项 | 人工 gate | 需逐项签字；其中"各层独立构建""core 无组件符号"两项证据已在上表 |
 | workflow Step 2 / 26 / 43 回填 | 文档一致性 | 已执行但未勾选；Step 49 已勾而 §11 为空，两者矛盾 |
-| Keil / armcc 实测 | 环境验证 | `efw_all.c` 只在 GCC 下验证过 |
+| Keil / armclang 实测 | 已完成 | Cortex-M3 / M4 编译零告警；Cortex-M0 已在 `config.h` 编译期拦截并给出原因 |
 | `efw_studio/`、根 `examples/`、UI 迁移 | 范围外 | 仍使用旧 API；设计文档标注为 non-goal |
 
 ## 五、已定决策

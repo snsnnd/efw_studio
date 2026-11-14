@@ -128,6 +128,18 @@ static const efw_sensor_ops_t encoder = {
 
 只把 `src/efw_all.c` 加进工程，用 `EFW_ENABLE_*` 宏裁剪模块；未启用的模块不会进入编译单元。CMake 工程不走这条路径。
 
+**目标内核**：Cortex-M3 / M4 / M7（ARMv7-M 及以上）。Cortex-M0/M0+ 不支持——它没有原生原子指令，C11 原子操作会退化为 `__atomic_*` 库调用，而 Keil bare-metal 运行时不提供这些符号，链接会失败。`config.h` 会在编译期直接报错说明这一点。
+
+**已验证配置**（ARM Compiler 6.21 / armclang，`-std=c11 -Wall -Wextra -Werror`）：
+
+| 目标 | 配置 | 结果 |
+|---|---|---|
+| Cortex-M4 | 全功能 | 编译通过，零告警 |
+| Cortex-M3 | 全功能 | 编译通过，零告警 |
+| Cortex-M4 | 裁剪（关 COMM/ACTUATOR/ALGORITHM/STATE_MACHINE） | 编译通过，零告警 |
+
+全功能 Cortex-M4 目标产物：Code 62,784 B、RO 4,512 B、RW 292 B、ZI 8,744 B。
+
 ## 目录
 
 ```

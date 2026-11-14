@@ -7,8 +7,8 @@
  * 【第1级：模块开关 EFW_ENABLE_* (值为 1=启用, 0=禁用)】
  *   控制整个功能模块是否编译。禁用后相关代码通过 #if 被完全剔除，
  *   不占用 ROM/RAM，也不产生任何运行时开销。
- *   适用于资源极度紧张的 MCU（如 STM32F0 仅 16KB Flash），
- *   可只启用 HAL+SENSOR+ALGO_PID，禁用 COMM/ACTUATOR/STATE_MACHINE。
+ *   适用于资源受限的 MCU（如 STM32F1），可只启用 HAL+SENSOR+ALGO_PID，
+ *   禁用 COMM/ACTUATOR/STATE_MACHINE。
  *
  *   各开关含义：
  *     EFW_ENABLE_HAL            → HAL (硬件抽象层) 注册表
@@ -41,6 +41,21 @@
 
 #include <stdint.h>
 #include "efw/core/handle.h"
+
+/* ==================================================================
+ *  目标内核要求
+ *
+ *  EFW 使用 C11 原子操作保护注册表并发状态，要求目标核支持原生
+ *  LDREX/STREX（ARMv7-M 及以上：Cortex-M3 / M4 / M7）。
+ *
+ *  ARMv6-M（Cortex-M0 / M0+）没有字节级原子指令，armclang 会把
+ *  atomic_* 降级为 __atomic_* 库调用，而 Keil bare-metal 运行时不
+ *  提供这些符号，最终在链接期报 8 个 L6218E 未定义符号。
+ *  因此在这里提前失败，给出明确原因。
+ * ================================================================== */
+#if defined(__ARM_ARCH) && (__ARM_ARCH < 7)
+#error "EFW requires ARMv7-M or newer (Cortex-M3/M4/M7); Cortex-M0/M0+ lacks lock-free atomics"
+#endif
 
 /* ==================================================================
  *  第1级：模块编译开关 (1=启用, 0=禁用)
