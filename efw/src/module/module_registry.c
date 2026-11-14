@@ -39,6 +39,10 @@
 #include "efw/platform/platform.h"
 #include <stdatomic.h>
 
+#if EFW_ENABLE_SCHEDULER
+#include "../core/scheduler_internal.h"
+#endif
+
 #if EFW_ENABLE_MODULE
 
 static const efw_module_ops_t *g_module_default_pool[EFW_MAX_MODULES];
@@ -178,6 +182,10 @@ static efw_status_t module_scheduler_set_active(const efw_module_ops_t *module,
                                                  bool active);
 static efw_status_t module_find_scheduler_binding(const efw_module_ops_t *module,
                                                    efw_scheduler_handle_t *out_handle);
+static efw_status_t module_register_scheduler_task(
+    const efw_module_ops_t *module,
+    const efw_module_schedule_def_t *schedule,
+    efw_scheduler_handle_t *out_handle);
 
 static void module_scheduler_task_clear(size_t index)
 {
@@ -240,6 +248,41 @@ static efw_status_t module_build_execution_order(void)
     return EFW_OK;
 }
 
+/* A blocked prerequisite is not a callback failure: leave the dependent in its
+ * current phase so a later init/start can retry once the provider is ready. */
+static efw_status_t module_require_dependencies(size_t index, bool starting)
+{
+    for (size_t dependency = 0; dependency < g_module_n; ++dependency) {
+        efw_module_lifecycle_state_t state;
+        if (!module_has_dependency(index, dependency)) continue;
+        state = g_module_states[dependency];
+        if (state != EFW_MODULE_STATE_STARTED &&
+            (starting || state != EFW_MODULE_STATE_INITIALIZED)) {
+            return EFW_ERR_NOT_READY;
+        }
+    }
+    return EFW_OK;
+}
+
+#if EFW_ENABLE_SCHEDULER
+static efw_status_t module_scheduler_sync_order(void)
+{
+    efw_scheduler_handle_t handles[EFW_MAX_MODULES];
+    size_t count = 0u;
+    efw_status_t s = module_build_execution_order();
+    if (s != EFW_OK) return s;
+    for (size_t i = 0; i < g_module_order_n; ++i) {
+        efw_scheduler_handle_t handle;
+        s = module_find_scheduler_binding(g_modules[g_module_order[i]], &handle);
+        if (s == EFW_ERR_NOT_FOUND) continue;
+        if (s != EFW_OK) return s;
+        handles[count++] = handle;
+    }
+    /* Compute once on the control plane, never query the graph in a timer ISR. */
+    return count ? efw_scheduler_order_tasks(handles, count) : EFW_OK;
+}
+#endif
+
 static efw_status_t module_init_at(size_t index)
 {
     efw_module_lifecycle_state_t state = g_module_states[index];
@@ -248,7 +291,9 @@ static efw_status_t module_init_at(size_t index)
     }
     if (state == EFW_MODULE_STATE_STOPPED) return EFW_ERR_INVALID_STATE;
 
-    efw_status_t s = module_call(g_modules[index], g_modules[index]->init);
+    efw_status_t s = module_require_dependencies(index, false);
+    if (s != EFW_OK) return s;
+    s = module_call(g_modules[index], g_modules[index]->init);
     module_report_fault(g_modules[index], "init", s);
     if (s == EFW_OK) g_module_states[index] = EFW_MODULE_STATE_INITIALIZED;
     return s;
@@ -261,7 +306,22 @@ static efw_status_t module_start_at(size_t index)
     if (state == EFW_MODULE_STATE_STOPPED) return EFW_ERR_INVALID_STATE;
     if (state == EFW_MODULE_STATE_REGISTERED) return EFW_ERR_NOT_READY;
 
-    efw_status_t s = module_call(g_modules[index], g_modules[index]->start);
+    efw_status_t s = module_require_dependencies(index, true);
+    if (s != EFW_OK) return s;
+#if EFW_ENABLE_SCHEDULER
+    if (g_modules[index]->schedule) {
+        efw_scheduler_handle_t handle;
+        s = module_find_scheduler_binding(g_modules[index], &handle);
+        if (s == EFW_ERR_NOT_FOUND) {
+            s = module_register_scheduler_task(g_modules[index], 0, &handle);
+        }
+        if (s != EFW_OK) {
+            module_report_fault(g_modules[index], "scheduler.register", s);
+            return s;
+        }
+    }
+#endif
+    s = module_call(g_modules[index], g_modules[index]->start);
     if (s != EFW_OK) {
         module_report_fault(g_modules[index], "start", s);
         return s;
@@ -575,7 +635,11 @@ efw_status_t efw_module_add_dependency(const char *dependent_name,
     s = efw_dependency_add(EFW_DEPENDENCY_MODULE, dependent_name,
                            EFW_DEPENDENCY_MODULE, dependency_name);
     if (s != EFW_OK) return module_execution_end(false, s);
+#if EFW_ENABLE_SCHEDULER
+    s = module_scheduler_sync_order();
+#else
     s = module_build_execution_order();
+#endif
     if (s != EFW_OK) {
         (void)efw_dependency_remove(EFW_DEPENDENCY_MODULE, dependent_name,
                                      EFW_DEPENDENCY_MODULE, dependency_name);
@@ -606,6 +670,15 @@ efw_status_t efw_module_remove_dependency(const char *dependent_name,
     if (s != EFW_OK) return module_execution_end(false, s);
     s = efw_dependency_remove(EFW_DEPENDENCY_MODULE, dependent->name,
                               EFW_DEPENDENCY_MODULE, dependency->name);
+#if EFW_ENABLE_SCHEDULER
+    if (s == EFW_OK) {
+        s = module_scheduler_sync_order();
+        if (s != EFW_OK) {
+            (void)efw_dependency_add(EFW_DEPENDENCY_MODULE, dependent->name,
+                                     EFW_DEPENDENCY_MODULE, dependency->name);
+        }
+    }
+#endif
     return module_execution_end(false, s);
 }
 
@@ -958,35 +1031,30 @@ efw_status_t efw_module_poll_all(void) {
 }
 
 #if EFW_ENABLE_SCHEDULER
-efw_status_t efw_module_register_scheduler_task(const char *name,
-                                                 const efw_module_schedule_def_t *schedule,
-                                                 efw_scheduler_handle_t *out_handle)
+static efw_status_t module_register_scheduler_task(
+    const efw_module_ops_t *module,
+    const efw_module_schedule_def_t *schedule,
+    efw_scheduler_handle_t *out_handle)
 {
-    const efw_module_ops_t *module;
     const efw_module_schedule_def_t *policy;
     size_t module_index;
     efw_scheduler_task_descriptor_t *task;
     efw_status_t s;
 
-    if (!out_handle) return EFW_ERR_INVALID;
     *out_handle = 0u;
     s = efw_lifecycle_require_configuring();
     if (s != EFW_OK) return s;
-    s = module_execution_begin(false);
-    if (s != EFW_OK) return s;
-    s = efw_module_get(name, &module);
-    if (s != EFW_OK) return module_execution_end(false, s);
     /* An explicit policy overrides the Module-owned policy. */
     policy = schedule ? schedule : module->schedule;
-    if (!policy) return module_execution_end(false, EFW_ERR_INVALID);
+    if (!policy) return EFW_ERR_INVALID;
 
     s = module_index_for_ops(module, &module_index);
-    if (s != EFW_OK) return module_execution_end(false, s);
+    if (s != EFW_OK) return s;
     if (g_module_scheduler_handles[module_index] != 0u) {
         efw_scheduler_handle_t existing_handle;
         s = module_find_scheduler_binding(module, &existing_handle);
-        if (s == EFW_OK) return module_execution_end(false, EFW_ERR_ALREADY_EXISTS);
-        if (s != EFW_ERR_NOT_FOUND) return module_execution_end(false, s);
+        if (s == EFW_OK) return EFW_ERR_ALREADY_EXISTS;
+        if (s != EFW_ERR_NOT_FOUND) return s;
     }
 
     task = &g_module_scheduler_tasks[module_index];
@@ -1004,14 +1072,14 @@ efw_status_t efw_module_register_scheduler_task(const char *name,
     s = efw_scheduler_register_descriptor(task);
     if (s != EFW_OK) {
         module_scheduler_task_clear(module_index);
-        return module_execution_end(false, s);
+        return s;
     }
     s = efw_scheduler_get_handle(module->name, out_handle);
     if (s != EFW_OK) {
         (void)efw_scheduler_unregister(module->name);
         module_scheduler_task_clear(module_index);
         *out_handle = 0u;
-        return module_execution_end(false, s);
+        return s;
     }
     s = efw_dependency_add(EFW_DEPENDENCY_SCHEDULER, module->name,
                            EFW_DEPENDENCY_MODULE, module->name);
@@ -1019,11 +1087,12 @@ efw_status_t efw_module_register_scheduler_task(const char *name,
         (void)efw_scheduler_unregister(module->name);
         module_scheduler_task_clear(module_index);
         *out_handle = 0u;
-        return module_execution_end(false, s);
+        return s;
     }
     g_module_scheduler_handles[module_index] = *out_handle;
     s = module_scheduler_set_active(module,
                                     g_module_states[module_index] == EFW_MODULE_STATE_STARTED);
+    if (s == EFW_OK) s = module_scheduler_sync_order();
     if (s != EFW_OK) {
         (void)efw_dependency_remove(EFW_DEPENDENCY_SCHEDULER,
                                      module->name,
@@ -1033,9 +1102,26 @@ efw_status_t efw_module_register_scheduler_task(const char *name,
         module_scheduler_task_clear(module_index);
         g_module_scheduler_handles[module_index] = 0u;
         *out_handle = 0u;
-        return module_execution_end(false, s);
+        return s;
     }
-    return module_execution_end(false, EFW_OK);
+    return EFW_OK;
+}
+
+efw_status_t efw_module_register_scheduler_task(const char *name,
+                                                 const efw_module_schedule_def_t *schedule,
+                                                 efw_scheduler_handle_t *out_handle)
+{
+    const efw_module_ops_t *module;
+    efw_status_t s;
+    if (!out_handle) return EFW_ERR_INVALID;
+    *out_handle = 0u;
+    s = efw_lifecycle_require_configuring();
+    if (s != EFW_OK) return s;
+    s = module_execution_begin(false);
+    if (s != EFW_OK) return s;
+    s = efw_module_get(name, &module);
+    if (s == EFW_OK) s = module_register_scheduler_task(module, schedule, out_handle);
+    return module_execution_end(false, s);
 }
 
 efw_status_t efw_module_get_scheduler_task_handle(const char *name,

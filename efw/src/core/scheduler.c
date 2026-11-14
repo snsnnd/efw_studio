@@ -5,6 +5,7 @@
 #include "efw/core/diagnostic.h"
 #include "efw/core/registry.h"
 #include "efw/platform/platform.h"
+#include "scheduler_internal.h"
 #include <stdatomic.h>
 
 #if EFW_ENABLE_SCHEDULER
@@ -58,6 +59,8 @@ static uint8_t g_fault_dispatching;
 static efw_scheduler_fault_policy_t g_fault_policy;
 static efw_handle_slot_t g_task_handle_slots[EFW_MAX_SCHEDULER_TASKS];
 static efw_handle_registry_t g_task_handles;
+static efw_status_t scheduler_slot_from_handle(efw_scheduler_handle_t handle,
+                                               efw_scheduler_slot_t **out_slot);
 
 
 /* 计数器饱和，避免长期运行后统计值回绕成很小的数字。 */
@@ -463,6 +466,46 @@ efw_status_t efw_scheduler_unregister(const char *name) {
     }
     scheduler_end_write(critical_state);
     return EFW_ERR_NOT_FOUND;
+}
+
+efw_status_t efw_scheduler_order_tasks(const efw_scheduler_handle_t *handles,
+                                      size_t count)
+{
+    uint16_t ordered_slots[EFW_MAX_SCHEDULER_TASKS];
+    efw_platform_critical_state_t critical_state;
+    efw_status_t s = efw_lifecycle_require_configuring();
+    size_t next = 0u;
+    if (s != EFW_OK) return s;
+    if (efw_platform_require_task_context() != EFW_OK) return EFW_ERR_INVALID_STATE;
+    if (count > EFW_MAX_SCHEDULER_TASKS || (count && !handles)) return EFW_ERR_INVALID;
+    if (!scheduler_try_begin_write(&critical_state)) return EFW_ERR_NOT_READY;
+
+    /* Validate the complete permutation before changing any execution order. */
+    for (size_t i = 0; i < count; ++i) {
+        efw_scheduler_slot_t *slot;
+        s = scheduler_slot_from_handle(handles[i], &slot);
+        if (s != EFW_OK) {
+            scheduler_end_write(critical_state);
+            return s;
+        }
+        ordered_slots[i] = (uint16_t)(slot - g_slots);
+        for (size_t j = 0; j < i; ++j) {
+            if (ordered_slots[j] == ordered_slots[i]) {
+                scheduler_end_write(critical_state);
+                return EFW_ERR_INVALID;
+            }
+        }
+    }
+    for (size_t i = 0; i < g_task_n; ++i) {
+        for (size_t j = 0; j < count; ++j) {
+            if (g_task_order[i] == ordered_slots[j]) {
+                g_task_order[i] = ordered_slots[next++];
+                break;
+            }
+        }
+    }
+    scheduler_end_write(critical_state);
+    return EFW_OK;
 }
 
 // 暂停任务

@@ -4,6 +4,7 @@ project(efw LANGUAGES C)
 
 option(EFW_BUILD_TESTS "Build EFW host smoke tests" ON)
 option(EFW_ENABLE_DEBUG_BUILD "Compile EFW debug sources" OFF)
+option(EFW_BUILD_EXAMPLES "Build EFW Host examples" OFF)
 
 set(EFW_CORE_SOURCES
     src/core/diagnostic.c
@@ -69,8 +70,16 @@ if(EFW_ENABLE_DEBUG_BUILD)
     target_compile_definitions(efw PUBLIC EFW_ENABLE_DEBUG=1 EFW_ENABLE_DEBUG_ASYNC=1 EFW_ENABLE_DEBUG_FAST=1 EFW_ENABLE_DEBUG_RUNTIME=1 EFW_ENABLE_LITETUNE=1)
 endif()
 
+if(EFW_BUILD_EXAMPLES)
+    add_executable(efw_functional_app_example examples/functional_app.c)
+    target_link_libraries(efw_functional_app_example PRIVATE efw)
+endif()
+
 if(EFW_BUILD_TESTS)
     enable_testing()
+    if(EFW_BUILD_EXAMPLES)
+        add_test(NAME efw_functional_app_example COMMAND efw_functional_app_example)
+    endif()
     find_package(Threads REQUIRED)
     add_executable(efw_smoke_test tests/efw_smoke_test.c)
     target_link_libraries(efw_smoke_test PRIVATE efw)
@@ -311,6 +320,32 @@ if(EFW_BUILD_TESTS)
         target_compile_options(efw_dependency_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
     add_test(NAME efw_dependency_test COMMAND efw_dependency_test)
+
+    add_executable(efw_module_workflow_test tests/efw_module_workflow_test.c)
+    target_link_libraries(efw_module_workflow_test PRIVATE efw)
+    target_compile_features(efw_module_workflow_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_module_workflow_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_module_workflow_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    foreach(scenario schedule failures order)
+        add_test(NAME efw_module_workflow_${scenario}
+                 COMMAND efw_module_workflow_test ${scenario})
+    endforeach()
+
+    add_executable(efw_functional_app_test tests/efw_functional_app_test.c)
+    target_link_libraries(efw_functional_app_test PRIVATE efw)
+    target_compile_features(efw_functional_app_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_functional_app_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_functional_app_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    foreach(scenario lifecycle configuration failures ownership)
+        add_test(NAME efw_functional_app_${scenario}
+                 COMMAND efw_functional_app_test ${scenario})
+    endforeach()
 
     add_executable(efw_mailbox_concurrency_test tests/efw_mailbox_concurrency_test.c)
     target_link_libraries(efw_mailbox_concurrency_test PRIVATE efw Threads::Threads)

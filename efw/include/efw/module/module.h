@@ -87,9 +87,9 @@ typedef void (*efw_module_fault_fn_t)(const char *phase,
  *              在主循环中被反复调用。典型操作：
  *              - 读取传感器 → 运行算法 → 控制执行器
  *              - 检查通信缓冲区 → 解析协议帧 → 更新系统状态
- * @field schedule 可选的 Module-owned Scheduler 策略；只在注册 bridge 的
- *                 调用期间读取，注册表会把策略复制到自己的静态 descriptor；
- *                 旧初始化可省略
+ * @field schedule 可选的 Module-owned Scheduler 策略；start 时若无 bridge，
+ *                 自动复制策略并注册，成功启动后恢复执行；旧初始化可省略。
+ *                 也可在 start 前显式注册 bridge 来覆盖此策略。
  * @field fault 可选的 Module-owned fault observer；旧初始化可省略
  *
  * The registry borrows the complete `ops` object; it does not copy the
@@ -171,6 +171,10 @@ efw_status_t efw_module_set_fault_policy(const efw_platform_fault_policy_t *poli
  *
  * dependent 会在批量 init/start/poll 中排在 dependency 之后；依赖边必须
  * 在两个 Module 仍处于 REGISTERED 阶段时添加，环依赖会被拒绝。
+ * init 要求依赖处于 INITIALIZED/STARTED，start 要求依赖处于 STARTED；
+ * 不满足时返回 EFW_ERR_NOT_READY，不调用该模块回调。单模块/handle API 同样适用。
+ * Scheduler bridge 也使用此拓扑序（独立模块按 priority/注册顺序）；只约束
+ * 同轮到期任务的先后，不改变各自周期，也不强制本轮执行未到期的依赖。
  */
 efw_status_t efw_module_add_dependency(const char *dependent_name,
                                        const char *dependency_name);
@@ -191,6 +195,11 @@ efw_status_t efw_module_remove_dependency(const char *dependent_name,
  * 执行；`schedule` 参数为空时使用 Module ops 自带的策略。
  * 每个 bridge 的完整 Scheduler task descriptor 由 Module 注册表静态持有，
  * 不使用临时堆对象；显式 schedule 仅作为兼容覆盖，不修改 Module ops。
+ * 配有 ops.schedule 的 Module 在 start 时自动创建缺失的 bridge；自动创建
+ * 仍要求 CONFIGURING，因此应在 FROZEN 前 start，或提前显式注册 bridge。
+ * 注册失败会阻止 start 回调；start 回调失败时 bridge 保持暂停，允许重试。
+ * 已存在的 bridge 不会被 start 覆盖；重复显式注册仍返回 EFW_ERR_ALREADY_EXISTS。
+ * 启动后若需 handle，请调用 get_scheduler_task_handle 而非再次注册。
  */
 efw_status_t efw_module_register_scheduler_task(const char *name,
                                                  const efw_module_schedule_def_t *schedule,
@@ -221,9 +230,9 @@ efw_status_t efw_module_poll(const char *name);
 efw_status_t efw_module_poll_handle(efw_module_handle_t handle);
 
 /* 批量操作：依赖优先，priority 作为独立模块的稳定 tie-breaker。 */
-/** @brief 按稳定拓扑序调用全部 init，返回第一个错误但继续遍历。 */
+/** @brief 按拓扑序 init；返回第一个错误，跳过依赖未就绪的下游，继续无关模块。 */
 efw_status_t efw_module_init_all(void);
-/** @brief 按稳定拓扑序调用全部 start，返回第一个错误但继续遍历。 */
+/** @brief 按拓扑序 start；返回第一个错误，跳过依赖未启动的下游，继续无关模块。 */
 efw_status_t efw_module_start_all(void);
 /** @brief 按稳定拓扑序调用全部 poll，返回第一个错误但继续遍历。 */
 efw_status_t efw_module_poll_all(void);

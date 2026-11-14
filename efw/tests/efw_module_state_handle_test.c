@@ -309,8 +309,8 @@ int main(void)
 
         CHECK(efw_module_init(stop_failure_module.name) == EFW_OK);
         CHECK(efw_module_start(stop_failure_module.name) == EFW_OK);
-        CHECK(efw_module_register_scheduler_task(stop_failure_module.name, 0,
-                                                  &stop_failure_handle) == EFW_OK);
+        CHECK(efw_module_get_scheduler_task_handle(stop_failure_module.name,
+                                                    &stop_failure_handle) == EFW_OK);
         CHECK(efw_module_stop(stop_failure_module.name) == EFW_ERR_IO);
         CHECK(stop_failure_calls == 1u);
         CHECK(efw_scheduler_get_by_handle(stop_failure_handle, &stop_failure_slot) == EFW_OK);

@@ -12,6 +12,9 @@
 #if EFW_ENABLE_SCHEDULER
 #include "efw/core/scheduler.h"
 #endif
+#if EFW_ENABLE_MODULE && EFW_ENABLE_SCHEDULER
+#include "efw/module/module.h"
+#endif
 
 /**
  * @brief Graph/application 输入端口的运行时视图。
@@ -56,6 +59,52 @@ static inline const efw_app_input_view_t *efw_app_multi_input_get(const efw_app_
 
 /** @brief manifest 各阶段的无参数执行函数；返回错误会中止后续阶段。 */
 typedef efw_status_t (*efw_app_step_fn_t)(void);
+
+#if EFW_ENABLE_MODULE && EFW_ENABLE_SCHEDULER
+/** @brief 函数式应用状态；停止后须重新 prepare，不能直接 start 重启。 */
+typedef enum {
+    EFW_APP_STATE_EMPTY = 0,
+    EFW_APP_STATE_CONFIGURING,
+    EFW_APP_STATE_RUNNING,
+    EFW_APP_STATE_FAILED,
+    EFW_APP_STATE_STOPPING,
+    EFW_APP_STATE_STOPPED
+} efw_app_state_t;
+
+/**
+ * @brief 固定容量的函数式应用；零初始化，不可复制，字段由框架维护。
+ *
+ * 同一 epoch 只允许一个活动应用。app 在 stop 完成前须保持地址稳定；Module
+ * 描述/name/ctx 的借用持续到注销或下一次 prepare/efw_init 清空注册表。
+ * 本入口独占 Module/Scheduler 的组装与执行，不与手动 tick/poll/注册混用。
+ */
+typedef struct {
+    uint32_t epoch;
+    efw_app_state_t state;
+    size_t module_count;
+    const efw_module_ops_t *modules[EFW_MAX_MODULES];
+} efw_app_t;
+
+/** @brief 初始化 EFW 并调用平台初始化；活动应用存在时返回 BUSY，不重置它。 */
+efw_status_t efw_app_prepare(efw_app_t *app, efw_app_step_fn_t platform_init);
+/**
+ * @brief 注册模块并配置周期，不执行业务回调；失败撤销本次添加。
+ * period_ms > 0 接入 Scheduler，并覆盖旧 ops.schedule 的周期（保留其他策略）；
+ * 0 表示仅管理生命周期，此时 ops.schedule 必须为空。只允许 CONFIGURING。
+ */
+efw_status_t efw_app_add_module(efw_app_t *app, const efw_module_ops_t *module,
+                               uint32_t period_ms);
+/** @brief 两个模块须已加入本应用；添加依赖并当场检查环。 */
+efw_status_t efw_app_add_dependency(efw_app_t *app,
+                                   const efw_module_ops_t *dependent,
+                                   const efw_module_ops_t *dependency);
+/** @brief 初始化、冻结、启动并进入 RUNNING；失败尝试停止已初始化/启动的模块。 */
+efw_status_t efw_app_start(efw_app_t *app);
+/** @brief 使用平台时钟推进一次调度，不等待；只能在 RUNNING 中调用。 */
+efw_status_t efw_app_step(efw_app_t *app);
+/** @brief 逆依赖停止；运行期先禁止 tick，stop 失败可重试；成功后幂等。 */
+efw_status_t efw_app_stop(efw_app_t *app);
+#endif
 
 /** @brief 应用运行时使用的毫秒单调时钟。 */
 typedef uint32_t (*efw_app_time_ms_fn_t)(void *user);

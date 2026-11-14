@@ -154,6 +154,205 @@ static void app_report_fault(const char *phase, efw_status_t status)
     }
 }
 
+#if EFW_ENABLE_MODULE && EFW_ENABLE_SCHEDULER
+static efw_app_t *g_functional_app;
+/* Keep the owner epoch separately: never dereference an obsolete owner after reset. */
+static uint32_t g_functional_app_epoch;
+
+static efw_status_t app_functional_require_current(const efw_app_t *app)
+{
+    if (!app) return EFW_ERR_INVALID;
+    if (!app->epoch || app->epoch != efw_lifecycle_get_epoch()) return EFW_ERR_NOT_READY;
+    if (g_functional_app != app || g_functional_app_epoch != app->epoch) {
+        return app->state == EFW_APP_STATE_STOPPED ? EFW_ERR_INVALID_STATE : EFW_ERR_NOT_READY;
+    }
+    return EFW_OK;
+}
+
+static efw_status_t app_functional_require_configuring(const efw_app_t *app)
+{
+    efw_status_t s = app_functional_require_current(app);
+    if (s != EFW_OK) return s;
+    if (app->state != EFW_APP_STATE_CONFIGURING) return EFW_ERR_FROZEN;
+    return efw_lifecycle_require_configuring();
+}
+
+static bool app_functional_has_module(const efw_app_t *app,
+                                      const efw_module_ops_t *module)
+{
+    for (size_t i = 0; i < app->module_count; ++i) {
+        if (app->modules[i] == module) return true;
+    }
+    return false;
+}
+
+static efw_status_t app_functional_leave(const char *phase, const char *object,
+                                         efw_status_t status)
+{
+    if (status != EFW_OK && object) efw_diag_set(status, "app", object, phase);
+    app_report_fault(phase, status);
+    return app_execution_leave(status);
+}
+
+static uint32_t app_platform_time_ms(void *user)
+{
+    EFW_UNUSED(user);
+    return efw_platform_time_ms();
+}
+
+static uint32_t app_platform_time_us(void *user)
+{
+    EFW_UNUSED(user);
+    return efw_platform_time_us();
+}
+
+efw_status_t efw_app_prepare(efw_app_t *app, efw_app_step_fn_t platform_init)
+{
+    efw_status_t s = app_execution_enter(false);
+    if (s != EFW_OK) return s;
+    if (!app || !platform_init) return app_functional_leave("app.prepare", "app", EFW_ERR_INVALID);
+    if (g_functional_app && g_functional_app_epoch == efw_lifecycle_get_epoch()) {
+        return app_functional_leave("app.prepare", "app", EFW_ERR_BUSY);
+    }
+    /* Explicit legacy resets invalidate the owner; do not erase a running legacy app. */
+    if (efw_lifecycle_get_state() == EFW_LIFECYCLE_RUNNING ||
+        efw_lifecycle_get_state() == EFW_LIFECYCLE_MAINTENANCE) {
+        return app_functional_leave("app.prepare", "app", EFW_ERR_BUSY);
+    }
+    s = efw_init();
+    if (s != EFW_OK) return app_functional_leave("app.prepare", "app", s);
+    *app = (efw_app_t){ 0 };
+    app->epoch = efw_lifecycle_get_epoch();
+    app->state = EFW_APP_STATE_FAILED;
+    g_functional_app = 0;
+    g_functional_app_epoch = 0u;
+    s = platform_init();
+    if (s == EFW_OK && !efw_platform_is_initialized()) s = EFW_ERR_NOT_READY;
+    if (s == EFW_OK && (efw_module_count() != 0u || efw_scheduler_task_count() != 0u)) {
+        s = EFW_ERR_INVALID_STATE;
+    }
+    if (s == EFW_OK) {
+        s = efw_scheduler_set_time_providers(app_platform_time_ms, app_platform_time_us, 0);
+    }
+    if (s == EFW_OK) {
+        app->state = EFW_APP_STATE_CONFIGURING;
+        g_functional_app = app;
+        g_functional_app_epoch = app->epoch;
+    }
+    return app_functional_leave("app.prepare", "app", s);
+}
+
+efw_status_t efw_app_add_module(efw_app_t *app, const efw_module_ops_t *module,
+                               uint32_t period_ms)
+{
+    efw_status_t s = app_execution_enter(true);
+    if (s != EFW_OK) return s;
+    s = app_functional_require_configuring(app);
+    if (s == EFW_OK && !module) s = EFW_ERR_INVALID;
+    if (s == EFW_OK && period_ms > (uint32_t)INT32_MAX) s = EFW_ERR_RANGE;
+    if (s == EFW_OK && period_ms == 0u && module->schedule) s = EFW_ERR_INVALID;
+    if (s == EFW_OK && app->module_count >= EFW_MAX_MODULES) s = EFW_ERR_FULL;
+    if (s == EFW_OK) {
+        s = efw_module_register(module);
+        if (s == EFW_OK && period_ms != 0u) {
+            efw_scheduler_handle_t handle;
+            efw_scheduler_task_config_t policy = module->schedule ?
+                *module->schedule : (efw_scheduler_task_config_t){ 0 };
+            policy.period_ms = period_ms;
+            s = efw_module_register_scheduler_task(module->name, &policy, &handle);
+            if (s != EFW_OK) (void)efw_module_unregister(module->name);
+        }
+        if (s == EFW_OK) app->modules[app->module_count++] = module;
+    }
+    return app_functional_leave("app.add_module", module ? module->name : "app", s);
+}
+
+efw_status_t efw_app_add_dependency(efw_app_t *app,
+                                   const efw_module_ops_t *dependent,
+                                   const efw_module_ops_t *dependency)
+{
+    efw_status_t s = app_execution_enter(true);
+    if (s != EFW_OK) return s;
+    s = app_functional_require_configuring(app);
+    if (s == EFW_OK && (!dependent || !dependency)) s = EFW_ERR_INVALID;
+    if (s == EFW_OK && (!app_functional_has_module(app, dependent) ||
+                        !app_functional_has_module(app, dependency))) s = EFW_ERR_NOT_FOUND;
+    if (s == EFW_OK) s = efw_module_add_dependency(dependent->name, dependency->name);
+    return app_functional_leave("app.add_dependency", dependent ? dependent->name : "app", s);
+}
+
+efw_status_t efw_app_start(efw_app_t *app)
+{
+    efw_status_t s = app_execution_enter(true);
+    if (s != EFW_OK) return s;
+    s = app_functional_require_current(app);
+    if (s != EFW_OK) return app_functional_leave("app.start", 0, s);
+    if (app->state == EFW_APP_STATE_RUNNING &&
+        efw_lifecycle_get_state() == EFW_LIFECYCLE_RUNNING) return app_execution_leave(EFW_OK);
+    if (app->state != EFW_APP_STATE_CONFIGURING) {
+        return app_functional_leave("app.start", 0, EFW_ERR_INVALID_STATE);
+    }
+    s = efw_lifecycle_require_configuring();
+    if (s == EFW_OK) s = efw_module_init_all();
+    if (s == EFW_OK) s = efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN);
+    if (s == EFW_OK) s = efw_module_start_all();
+    if (s == EFW_OK) s = efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING);
+    if (s == EFW_OK) {
+        app->state = EFW_APP_STATE_RUNNING;
+    } else {
+        efw_status_t cleanup = efw_module_stop_all();
+        app->state = EFW_APP_STATE_FAILED;
+        if (cleanup != EFW_OK) app_report_fault("app.start.cleanup", cleanup);
+    }
+    return app_functional_leave("app.start", 0, s);
+}
+
+efw_status_t efw_app_step(efw_app_t *app)
+{
+    efw_status_t s = app_execution_enter(true);
+    if (s != EFW_OK) return s;
+    s = app_functional_require_current(app);
+    if (s == EFW_OK && (app->state != EFW_APP_STATE_RUNNING ||
+                        efw_lifecycle_get_state() != EFW_LIFECYCLE_RUNNING)) {
+        s = EFW_ERR_INVALID_STATE;
+    }
+    if (s == EFW_OK) s = efw_scheduler_tick(0u);
+    return app_functional_leave("app.step", 0, s);
+}
+
+efw_status_t efw_app_stop(efw_app_t *app)
+{
+    efw_status_t s = app_execution_enter(true);
+    if (s != EFW_OK) return s;
+    if (app && app->epoch == efw_lifecycle_get_epoch() &&
+        app->state == EFW_APP_STATE_STOPPED) return app_execution_leave(EFW_OK);
+    s = app_functional_require_current(app);
+    if (s != EFW_OK) return app_functional_leave("app.stop", 0, s);
+    if (efw_lifecycle_get_state() == EFW_LIFECYCLE_RUNNING) {
+        s = efw_lifecycle_transition(EFW_LIFECYCLE_MAINTENANCE);
+        if (s != EFW_OK) return app_functional_leave("app.stop", 0, s);
+    }
+    app->state = EFW_APP_STATE_STOPPING;
+    s = efw_module_stop_all();
+    if (s == EFW_OK) {
+        if (efw_lifecycle_get_state() == EFW_LIFECYCLE_MAINTENANCE) {
+            s = efw_lifecycle_transition(EFW_LIFECYCLE_SAFE_STOP);
+        } else if (efw_lifecycle_get_state() == EFW_LIFECYCLE_SAFE_STOP) {
+            /* A previous transition may have entered SAFE_STOP but failed its
+             * idempotent backend action. Retry it before releasing ownership. */
+            s = efw_platform_fault_action(EFW_PLATFORM_FAULT_SAFE_STATE);
+            if (s == EFW_ERR_UNSUPPORTED) s = EFW_OK;
+        }
+    }
+    if (s == EFW_OK) {
+        app->state = EFW_APP_STATE_STOPPED;
+        g_functional_app = 0;
+        g_functional_app_epoch = 0u;
+    }
+    return app_functional_leave("app.stop", 0, s);
+}
+#endif
+
 void efw_app_set_time_provider(efw_app_time_ms_fn_t callback, void *user) {
     if (!app_in_task_context()) return;
     g_app_time_callback = callback;
