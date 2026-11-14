@@ -293,6 +293,95 @@ static int test_ownership(void)
     return 0;
 }
 
+/* ====== 观测性与时间源：trace 回调 / 时间提供者 / 嵌套 prepare ====== */
+
+#define OBS_CLOCK_MS 4242u
+
+static int clock_marker;
+static char trace_event_buf[32];
+static char trace_name_buf[32];
+static efw_status_t trace_status;
+static uint32_t trace_time;
+static uint32_t trace_duration;
+static void *trace_user;
+static unsigned trace_calls;
+static efw_app_t nested_app;
+static efw_status_t nested_prepare_status;
+
+static uint32_t observation_clock(void *user)
+{
+    (void)user;
+    return OBS_CLOCK_MS;
+}
+
+static void observation_trace(const char *event, const char *name, efw_status_t status,
+                              uint32_t mcu_time_ms, uint32_t duration_ms, void *user)
+{
+    ++trace_calls;
+    snprintf(trace_event_buf, sizeof(trace_event_buf), "%s", event ? event : "");
+    snprintf(trace_name_buf, sizeof(trace_name_buf), "%s", name ? name : "");
+    trace_status = status;
+    trace_time = mcu_time_ms;
+    trace_duration = duration_ms;
+    trace_user = user;
+}
+
+static efw_status_t platform_init_nested_prepare(void)
+{
+    efw_status_t s = efw_platform_host_init();
+    if (s != EFW_OK) return s;
+    memset(&nested_app, 0, sizeof(nested_app));
+    nested_prepare_status = efw_app_prepare(&nested_app, efw_platform_host_init);
+    return EFW_OK;
+}
+
+static int test_observability(void)
+{
+    CHECK(reset() == 0);
+    CHECK(efw_platform_host_init() == EFW_OK);
+
+    /* 未安装时钟时读数为 0 */
+    CHECK(efw_app_current_time_ms() == 0u);
+    efw_app_set_time_provider(observation_clock, &clock_marker);
+    CHECK(efw_app_current_time_ms() == OBS_CLOCK_MS);
+
+    /* 未安装回调时发送事件是空操作 */
+    efw_app_trace_event("app.obs", "noop", EFW_OK);
+    CHECK(trace_calls == 0u);
+
+    /* trace_event 使用当前时钟，并把耗时标为 UNKNOWN */
+    trace_calls = 0u;
+    efw_app_set_trace_callback(observation_trace, &clock_marker);
+    efw_app_trace_event("app.obs", "demo", EFW_ERR_IO);
+    CHECK(trace_calls == 1u);
+    CHECK(strcmp(trace_event_buf, "app.obs") == 0);
+    CHECK(strcmp(trace_name_buf, "demo") == 0);
+    CHECK(trace_status == EFW_ERR_IO);
+    CHECK(trace_time == OBS_CLOCK_MS);
+    CHECK(trace_duration == EFW_APP_TRACE_DURATION_UNKNOWN);
+    CHECK(trace_user == &clock_marker);
+
+    /* trace_event_ex 原样透传显式时间与耗时 */
+    efw_app_trace_event_ex("app.obs", "explicit", EFW_OK, 7u, 9u);
+    CHECK(trace_calls == 2u);
+    CHECK(strcmp(trace_name_buf, "explicit") == 0);
+    CHECK(trace_time == 7u && trace_duration == 9u);
+
+    /* 清除回调和时钟后不再触发 */
+    efw_app_set_trace_callback(0, 0);
+    efw_app_trace_event("app.obs", "cleared", EFW_OK);
+    CHECK(trace_calls == 2u);
+    efw_app_set_time_provider(0, 0);
+    CHECK(efw_app_current_time_ms() == 0u);
+
+    /* platform_init 内嵌套 prepare 必须返回 BUSY，外层不受影响 */
+    nested_prepare_status = EFW_OK;
+    CHECK(efw_app_prepare(&app, platform_init_nested_prepare) == EFW_OK);
+    CHECK(nested_prepare_status == EFW_ERR_BUSY);
+    CHECK(efw_app_stop(&app) == EFW_OK);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) return 1;
@@ -300,5 +389,6 @@ int main(int argc, char **argv)
     if (strcmp(argv[1], "configuration") == 0) return test_configuration();
     if (strcmp(argv[1], "failures") == 0) return test_failures();
     if (strcmp(argv[1], "ownership") == 0) return test_ownership();
+    if (strcmp(argv[1], "observability") == 0) return test_observability();
     return 1;
 }

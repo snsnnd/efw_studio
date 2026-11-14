@@ -470,7 +470,7 @@ if(EFW_BUILD_TESTS)
     else()
         target_compile_options(efw_functional_app_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
-    foreach(scenario lifecycle configuration failures ownership)
+    foreach(scenario lifecycle configuration failures ownership observability)
         add_test(NAME efw_functional_app_${scenario}
                  COMMAND efw_functional_app_test ${scenario})
     endforeach()
