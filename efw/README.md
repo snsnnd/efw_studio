@@ -1,0 +1,138 @@
+# EFW
+
+嵌入式固件框架：C11、静态分配、无动态内存。按能力分层，层与层之间只通过 handle 与 ops 表交互。
+
+```
+core       生命周期、注册表、模块、调度器、事件、通道、依赖
+io         HAL / COMM 注册表、STM32 HAL 适配、异步 IO
+devices    Sensor / Actuator 注册表与内置驱动
+compute    算法注册表与 PID / 滤波 / 估计器
+logic      状态机
+tools      命令台、调试与 LiteTune
+platform_host  宿主仿真（仅测试/PC 使用，不进固件）
+```
+
+## 构建与测试（宿主）
+
+```bash
+cmake -S efw -B build/efw
+cmake --build build/efw -j4
+ctest --test-dir build/efw --output-on-failure
+```
+
+所有层以 `-Wall -Wextra -Wpedantic -Werror` 编译，告警即失败。
+
+## 两种使用方式
+
+### 1. 应用模式（推荐）
+
+`efw_app_*` 负责生命周期推进，用户只写模块 `poll`。
+
+```c
+static efw_app_t app;
+static efw_module_handle_t control_handle;
+
+static efw_status_t app_setup(void)
+{
+    /* prepare 内部会 efw_init()：必须最先调用，此后才允许注册对象 */
+    efw_status_t s = efw_app_prepare(&app, efw_platform_host_init);
+    if (s != EFW_OK) return s;
+
+    s = efw_hal_registry_init();
+    if (s != EFW_OK) return s;
+    s = efw_comm_registry_init();
+    if (s != EFW_OK) return s;
+    s = efw_sensor_registry_init();
+    if (s != EFW_OK) return s;
+    s = efw_actuator_registry_init();
+    if (s != EFW_OK) return s;
+
+    /* 这里是唯一允许 register / get_handle / bind 的窗口 */
+    s = efw_app_add_module(&app, &control_module, &control_handle);
+    return s;
+}
+
+int main(void)
+{
+    if (app_setup() != EFW_OK) return 1;
+    if (efw_app_start(&app) != EFW_OK) return 1;
+    for (;;) {
+        if (efw_app_step(&app) != EFW_OK) break;  /* 硬件上由定时器/主循环驱动 */
+    }
+    return efw_app_stop(&app) == EFW_OK ? 0 : 1;
+}
+```
+
+### 2. 纯库模式
+
+不使用 app 时，自己调用 `efw_init()` 和需要的层 `*_registry_init()`，然后注册并取 handle。此时生命周期停在 `CONFIGURING`，业务读写仍然可用。
+
+## 必须遵守的顺序
+
+```
+efw_app_prepare / efw_init
+  -> 各层 registry_init
+    -> register
+      -> get_handle
+        -> add_module
+          -> app_start
+            -> app_step ...
+              -> app_stop
+```
+
+`efw_app_prepare()` 会重置 core 注册表，**必须先 prepare 再注册**；反过来注册会丢。
+
+## handle 生命周期
+
+- 只在配置期用 `*_get_handle(name, &handle)` 取 handle。
+- 运行期只使用 `*_handle(...)` API；库内已无常驻的按名称读写入口。
+- `efw_init()` / `efw_app_prepare()` 会使 epoch 自增，**此前取得的 handle 全部失效**，缓存了 handle 的应用应重新取。
+
+## 设备绑定与多 IO
+
+`efw_device_base_t` 提供一个主 IO 和若干附加 IO：
+
+```c
+static const efw_sensor_ops_t encoder = {
+    .base = {
+        .name = "encoder",
+        .kind = EFW_DEVICE_KIND_SENSOR,
+        .io = 0u,               /* 主 IO：配置期填入 HAL/COMM handle */
+        .extra_io_count = 1u,   /* 附加 IO 个数，上限 EFW_MAX_DEVICE_EXTRA_IO */
+        .extra_io = { 0u },     /* B 相、中断脚等 */
+        .ctx = &encoder_ctx,
+        .init = encoder_init,
+    },
+    .type = EFW_SENSOR_ENCODER,
+    .read = encoder_read,
+};
+```
+
+注册时会依次校验主 IO 与 `extra_io` 的数量、非零、句柄 tag，并为每个 IO 建立 HAL/COMM 依赖边；任一失败则整台设备注册失败、依赖回滚。纯软件设备把 `io` 和 `extra_io_count` 留零即可。
+
+附加 IO 数量可在编译期覆盖：
+
+```c
+-DEFW_MAX_DEVICE_EXTRA_IO=3
+```
+
+## 状态门禁
+
+哪些操作在哪个生命周期状态下允许、失败返回什么错误码，见
+[`include/efw/core/lifecycle.h`](include/efw/core/lifecycle.h) 顶部的操作 × 状态矩阵。最常踩的两条：
+
+- `SAFE_STOP` 是终态，只允许停机类操作（stop / disable / reset / close）；恢复运行要重新 `efw_app_prepare()`。
+- 配置期之外调用 `register` / `get_handle` / `bind` 返回 `EFW_ERR_FROZEN`，运行期业务读写返回 `EFW_ERR_NOT_READY` 则说明还没初始化。
+
+## Keil / 裸机
+
+只把 `src/efw_all.c` 加进工程，用 `EFW_ENABLE_*` 宏裁剪模块；未启用的模块不会进入编译单元。CMake 工程不走这条路径。
+
+## 目录
+
+```
+include/efw   公共头文件（应用只包含这里）
+src           实现与 internal 头
+tests         宿主契约/边界/聚合测试
+examples      宿主示例
+```
