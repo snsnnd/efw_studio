@@ -1,5 +1,7 @@
 #include "efw/efw.h"
 #include "internal/app_runtime.h"
+#include "internal/scheduler.h"
+#include "internal/io_internal.h"
 #include "efw/io.h"
 
 static int test_failed;
@@ -25,12 +27,38 @@ static void topic_callback(uint16_t topic_id, const void *data, uint16_t size, v
 
 int main(void)
 {
-    static const efw_hal_ops_t hal = { "lifecycle_hal", EFW_HAL_GPIO, 0u, 0, 0, 0, 0, 0, 0 };
-    static const efw_hal_ops_t second_hal = { "second_hal", EFW_HAL_GPIO, 1u, 0, 0, 0, 0, 0, 0 };
-    static const efw_scheduler_task_def_t task = {
-        "lifecycle_task", 10u, task_callback, 0, 0u, 0u,
-        EFW_MODULE_CRITICALITY_BEST_EFFORT, EFW_MODULE_OVERRUN_RECORD,
-        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+    static const efw_hal_ops_t hal = {
+    { "lifecycle_hal", EFW_IO_KIND_HAL, 0 },
+    EFW_HAL_GPIO,
+    0u,
+    0,
+    0,
+    0,
+    0,
+    0
+};
+    static const efw_hal_ops_t second_hal = {
+    { "second_hal", EFW_IO_KIND_HAL, 0 },
+    EFW_HAL_GPIO,
+    1u,
+    0,
+    0,
+    0,
+    0,
+    0
+};
+    static const efw_scheduler_task_descriptor_t task = {
+        .name = "lifecycle_task",
+        .fn = task_callback,
+        .ctx = 0,
+        .config = {
+            .period_ms = 10u,
+            .deadline_ms = 0u,
+            .budget_us = 0u,
+            .criticality = EFW_MODULE_CRITICALITY_BEST_EFFORT,
+            .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+            .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+        }
     };
     static uint32_t channel_storage[2];
     static uint8_t storage_owner;
@@ -77,14 +105,14 @@ int main(void)
     CHECK(efw_mailbox_publish_owned(&mailbox, &mailbox_publisher_owner,
                                     &mailbox_value, sizeof(mailbox_value), 1u) == EFW_ERR_INVALID_STATE);
     CHECK(efw_hal_register(&hal) == EFW_OK);
-    CHECK(efw_scheduler_register(&task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&task) == EFW_OK);
     CHECK(efw_topic_subscribe(1u, topic_callback, 0) == EFW_OK);
 
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) == EFW_OK);
     CHECK(efw_lifecycle_require_configuring() == EFW_ERR_FROZEN);
     CHECK(efw_hal_register(&second_hal) == EFW_ERR_FROZEN);
     CHECK(efw_hal_unregister("lifecycle_hal") == EFW_ERR_FROZEN);
-    CHECK(efw_scheduler_register_at(&task, 10u) == EFW_ERR_FROZEN);
+    CHECK(efw_scheduler_register_descriptor_at(&task, 10u) == EFW_ERR_FROZEN);
     CHECK(efw_topic_subscribe(2u, topic_callback, 0) == EFW_ERR_FROZEN);
     CHECK(efw_topic_unsubscribe(1u, topic_callback) == EFW_ERR_FROZEN);
     CHECK(efw_spsc_channel_init(&channel, channel_storage, sizeof(channel_value), 2u) == EFW_ERR_FROZEN);

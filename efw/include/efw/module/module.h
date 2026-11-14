@@ -21,7 +21,7 @@
  *   ③ poll  : 模块轮询（在主循环中周期性调用，处理数据、更新状态）
  *             → 它是框架的核心运行机制：main 循环中反复调用 efw_module_poll_all()
  *   ④ stop  : 模块停止（关闭中断、释放资源、安全停机）
- *             → 逐个调用 efw_module_stop("name")
+ *             → 框架提供 efw_module_stop_handle() 按 numeric handle 停止
  *
  * 注意：
  *   所有回调都是可空的——如果某个模块不需要 start 阶段，将其设为 NULL 即可，
@@ -159,9 +159,6 @@ typedef enum {
 
 /* ====== 只读状态与统计查询 ====== */
 
-/** @brief 按名称获取模块运行阶段。 */
-efw_status_t efw_module_get_state(const char *name,
-                                  efw_module_lifecycle_state_t *out_state);
 /** @brief 按 numeric handle 获取模块描述，不执行字符串查找。 */
 efw_status_t efw_module_get_by_handle(efw_module_handle_t handle,
                                       const efw_module_ops_t **out_ops);

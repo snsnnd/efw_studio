@@ -50,35 +50,13 @@ typedef uint32_t (*efw_scheduler_time_ms_fn_t)(void *user);
 typedef uint32_t (*efw_scheduler_time_us_fn_t)(void *user);
 
 /**
- * @brief 兼容旧版的 flat 任务定义。
- *
- * 注册时会按值拷贝一份进调度槽位，因此允许传入栈局部定义（函数返回后依然安全）。
- * name 仍是借用指针：须指向静态/常量字符串，且在任务注销前保持有效。
- * period_ms 是调度周期；deadline_ms/budget_us 为 0 时分别回退到 period_ms
- * 和 period_ms 转换后的微秒值，保持旧版四字段初始化语义。
- * callback_failure_policy 追加在定义末尾，零值保持旧行为：callback
- * 返回错误时当前 tick 失败。
- */
-typedef struct {
-    const char *name;
-    uint32_t period_ms;
-    efw_task_fn_t fn;
-    void *ctx;
-    uint32_t deadline_ms;
-    uint32_t budget_us;
-    uint8_t criticality;
-    uint8_t overrun_policy;
-    uint8_t callback_failure_policy;
-} efw_scheduler_task_def_t;
-
-/**
  * @brief 任务运行时槽位和统计信息。
  *
  * next_release_ms 使用无符号时间差比较；release_pending 用于 resume 后
  * 让任务在下一次 tick 立即获得一次释放，而不是补跑暂停期间的历史周期。
  */
 typedef struct {
-    efw_scheduler_task_def_t def;         /* 按值内嵌的任务定义（注册时拷贝） */
+    efw_scheduler_task_descriptor_t def;  /* 按值内嵌的 descriptor（注册时拷贝） */
     uint32_t next_release_ms;             // 下一次任务释放(触发)的系统时间戳(ms)
     uint32_t last_exec_ms;                // 上一次开始执行的时间戳
 
@@ -183,12 +161,6 @@ efw_status_t efw_scheduler_register_descriptor(
 efw_status_t efw_scheduler_register_descriptor_at(
     const efw_scheduler_task_descriptor_t *task,
     uint32_t first_release_ms);
-
-/** @brief 注册任务；默认首次释放时间为当前基准时间加一个周期。 */
-efw_status_t efw_scheduler_register(const efw_scheduler_task_def_t *task);
-
-/** @brief 注册任务并显式指定首次释放的绝对毫秒时间。 */
-efw_status_t efw_scheduler_register_at(const efw_scheduler_task_def_t *task, uint32_t first_release_ms);
 
 /**
  * @brief 注销任务；与所有任务表写操作一样，tick/enumerate 期间不可调用。

@@ -26,6 +26,7 @@
 
 #include "efw/core/config.h"
 #include "efw/core/lifecycle.h"
+#include "internal/device_internal.h"
 #include "efw/device/actuator/motor.h"
 
 #include <math.h>

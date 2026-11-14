@@ -401,7 +401,14 @@ static const efw_hal_async_ops_t uart3_async_ops = {
     efw_hal_uart_async_cancel
 };
 static const efw_hal_ops_t uart3_ops = {
-    "uart3", EFW_HAL_UART, 3u, &uart3, 0, 0, 0, 0, &uart3_async_ops
+    { "uart3", EFW_IO_KIND_HAL, &uart3 },
+    EFW_HAL_UART,
+    3u,
+    0,
+    0,
+    0,
+    0,
+    &uart3_async_ops
 };
 
 static efw_hal_i2c_t i2c1;
@@ -425,16 +432,44 @@ static const efw_hal_async_ops_t timer2_async_ops = {
     efw_hal_timer_async_cancel
 };
 static const efw_hal_ops_t i2c1_ops = {
-    "i2c1", EFW_HAL_I2C, 1u, &i2c1, 0, 0, 0, 0, &i2c1_async_ops
+    { "i2c1", EFW_IO_KIND_HAL, &i2c1 },
+    EFW_HAL_I2C,
+    1u,
+    0,
+    0,
+    0,
+    0,
+    &i2c1_async_ops
 };
 static const efw_hal_ops_t spi1_ops = {
-    "spi1", EFW_HAL_SPI, 1u, &spi1, 0, 0, 0, 0, &spi1_async_ops
+    { "spi1", EFW_IO_KIND_HAL, &spi1 },
+    EFW_HAL_SPI,
+    1u,
+    0,
+    0,
+    0,
+    0,
+    &spi1_async_ops
 };
 static const efw_hal_ops_t adc1_ops = {
-    "adc1", EFW_HAL_ADC, 1u, &adc1, 0, 0, 0, 0, &adc1_async_ops
+    { "adc1", EFW_IO_KIND_HAL, &adc1 },
+    EFW_HAL_ADC,
+    1u,
+    0,
+    0,
+    0,
+    0,
+    &adc1_async_ops
 };
 static const efw_hal_ops_t timer2_ops = {
-    "timer2", EFW_HAL_TIMER, 2u, &timer2, 0, 0, 0, 0, &timer2_async_ops
+    { "timer2", EFW_IO_KIND_HAL, &timer2 },
+    EFW_HAL_TIMER,
+    2u,
+    0,
+    0,
+    0,
+    0,
+    &timer2_async_ops
 };
 
 int main(void)

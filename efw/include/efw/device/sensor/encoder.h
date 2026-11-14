@@ -75,7 +75,7 @@ typedef struct {
 /**
  * @brief 读取编码器传感器数据
  *
- * 内部委托给通用 efw_sensor_read()。
+ * 内部委托给通用 efw_sensor_read_handle()。
  * 用户需要在注册的编码器传感器的 read 回调中填充 count/position/speed。
  *
  * @param name 传感器注册名称 (如 "enc_left", "enc_right")

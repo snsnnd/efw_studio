@@ -60,6 +60,8 @@
 
 #include "efw/core/config.h"
 #include "efw/device/sensor.h"
+#include "internal/device_internal.h"
+#include "internal/compute_internal.h"
 #include "efw/device/sensor/line_tracking.h"
 #include "efw/algorithm/control/pid.h"
 #include "efw/algorithm/registry.h"
@@ -328,7 +330,7 @@ efw_status_t efw_line_follower_bind_config(efw_line_follower_t *follower,
     s = efw_actuator_get_by_handle(right_motor_handle, &right_motor);
     if (s != EFW_OK) return s;
     if (sensor->type != EFW_SENSOR_LINE_TRACKING || !sensor->read ||
-        pid->type != EFW_ALGO_CONTROL || !pid->run ||
+        pid->type != EFW_ALGO_CONTROL || !pid->base.run ||
         left_motor->type != EFW_ACTUATOR_MOTOR || !left_motor->write ||
         right_motor->type != EFW_ACTUATOR_MOTOR || !right_motor->write) {
         return EFW_ERR_INVALID;

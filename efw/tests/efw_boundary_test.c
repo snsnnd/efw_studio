@@ -2,6 +2,9 @@
 #include "internal/app_runtime.h"
 #include "internal/module_registry.h"
 #include "internal/registry.h"
+#include "internal/io_internal.h"
+#include "internal/device_internal.h"
+#include "internal/compute_internal.h"
 #include "efw/compute.h"
 #include "internal/scheduler.h"
 #include "efw/devices.h"
@@ -225,58 +228,124 @@ static void dispatch_event(const char *event_name, uint16_t topic_id,
 
 int main(void)
 {
-    static const efw_scheduler_task_def_t init_order_task = {
-        "init_order_task", 10u, count_task, &task_runs, 0u, 0u,
-        EFW_MODULE_CRITICALITY_BEST_EFFORT, EFW_MODULE_OVERRUN_RECORD,
-        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+    static const efw_scheduler_task_descriptor_t init_order_task = {
+        .name = "init_order_task",
+        .fn = count_task,
+        .ctx = &task_runs,
+        .config = {
+            .period_ms = 10u,
+            .deadline_ms = 0u,
+            .budget_us = 0u,
+            .criticality = EFW_MODULE_CRITICALITY_BEST_EFFORT,
+            .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+            .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+        }
     };
-    static const efw_scheduler_task_def_t wrap_task = {
-        "wrap_task", 10u, count_task, &task_runs, 0u, 0u,
-        EFW_MODULE_CRITICALITY_BEST_EFFORT, EFW_MODULE_OVERRUN_RECORD,
-        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+    static const efw_scheduler_task_descriptor_t wrap_task = {
+        .name = "wrap_task",
+        .fn = count_task,
+        .ctx = &task_runs,
+        .config = {
+            .period_ms = 10u,
+            .deadline_ms = 0u,
+            .budget_us = 0u,
+            .criticality = EFW_MODULE_CRITICALITY_BEST_EFFORT,
+            .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+            .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+        }
     };
     static const efw_hal_ops_t first_hal = {
-        "first_hal", EFW_HAL_GPIO, 0u, 0, io_init, io_read, io_write, io_ioctl, 0
-    };
+    { "first_hal", EFW_IO_KIND_HAL, 0 },
+    EFW_HAL_GPIO,
+    0u,
+    io_init,
+    io_read,
+    io_write,
+    io_ioctl,
+    0
+};
     static const efw_hal_ops_t second_hal = {
-        "second_hal", EFW_HAL_GPIO, 1u, 0, 0, 0, 0, 0, 0
-    };
+    { "second_hal", EFW_IO_KIND_HAL, 0 },
+    EFW_HAL_GPIO,
+    1u,
+    0,
+    0,
+    0,
+    0,
+    0
+};
     static const efw_hal_ops_t invalid_hal = {
-        "invalid_hal", (efw_hal_type_t)-1, 0u, 0, 0, 0, 0, 0, 0
+    { "invalid_hal", EFW_IO_KIND_HAL, 0 },
+    (efw_hal_type_t)-1,
+    0u,
+    0,
+    0,
+    0,
+    0,
+    0
+};
+    static const efw_scheduler_task_descriptor_t empty_name_task = {
+        .name = "",
+        .fn = count_task,
+        .ctx = &task_runs,
+        .config = {
+            .period_ms = 10u,
+            .deadline_ms = 0u,
+            .budget_us = 0u,
+            .criticality = EFW_MODULE_CRITICALITY_BEST_EFFORT,
+            .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+            .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+        }
     };
-    static const efw_scheduler_task_def_t empty_name_task = {
-        "", 10u, count_task, &task_runs, 0u, 0u,
-        EFW_MODULE_CRITICALITY_BEST_EFFORT, EFW_MODULE_OVERRUN_RECORD,
-        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
-    };
-    static const efw_scheduler_task_def_t invalid_callback_policy_task = {
-        "invalid_callback_policy", 10u, count_task, &task_runs, 0u, 0u,
-        EFW_MODULE_CRITICALITY_NORMAL, EFW_MODULE_OVERRUN_RECORD, 3u
+    static const efw_scheduler_task_descriptor_t invalid_callback_policy_task = {
+        .name = "invalid_callback_policy",
+        .fn = count_task,
+        .ctx = &task_runs,
+        .config = {
+            .period_ms = 10u,
+            .deadline_ms = 0u,
+            .budget_us = 0u,
+            .criticality = EFW_MODULE_CRITICALITY_NORMAL,
+            .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+            .callback_failure_policy = 3u
+        }
     };
     static const efw_hal_ops_t *hal_pool[1];
     static const efw_comm_ops_t comm = {
-        "comm", EFW_COMM_UART, "first_hal", 0, 0, comm_close,
-        comm_send, comm_recv
-    };
+    { "comm", EFW_IO_KIND_COMM, 0 },
+    EFW_COMM_UART,
+    "first_hal",
+    0,
+    comm_close,
+    comm_send,
+    comm_recv
+};
     static const efw_comm_ops_t invalid_comm = {
-        "invalid_comm", (efw_comm_type_t)-1, 0, 0, 0, 0,
-        comm_send, comm_recv
-    };
-    static const efw_sensor_ops_t sensor = {
-        "sensor", EFW_SENSOR_CUSTOM, 1u, "first_hal", "comm", 0, io_init, sensor_read
+    { "invalid_comm", EFW_IO_KIND_COMM, 0 },
+    (efw_comm_type_t)-1,
+    0,
+    0,
+    0,
+    comm_send,
+    comm_recv
+};
+    static efw_sensor_ops_t sensor = {
+        { "sensor", EFW_DEVICE_KIND_SENSOR, 0, 0, io_init, 0 },
+        EFW_SENSOR_CUSTOM, 1u, sensor_read
     };
     static const efw_sensor_ops_t invalid_sensor = {
-        "invalid_sensor", (efw_sensor_type_t)-1, 1u, 0, 0, 0, 0, sensor_read
+        { "invalid_sensor", EFW_DEVICE_KIND_SENSOR, 0, 0, 0, 0 },
+        (efw_sensor_type_t)-1, 1u, sensor_read
     };
     static const efw_actuator_ops_t invalid_actuator = {
-        .name = "invalid_actuator",
+        .base = { .name = "invalid_actuator", .kind = EFW_DEVICE_KIND_ACTUATOR },
         .type = (efw_actuator_type_t)-1,
         .write = actuator_write
     };
     static const efw_algo_ops_t invalid_algo = {
-        .name = "invalid_algo",
-        .type = (efw_algo_type_t)-1,
-        .run = algorithm_run
+        .base = { .name = "invalid_algo", .kind = EFW_COMPUTE_KIND_ALGORITHM,
+                  .run = algorithm_run },
+        .type = (efw_algo_type_t)-1
     };
     static const efw_module_ops_t invalid_module = {
         .name = "invalid_module",
@@ -285,6 +354,8 @@ int main(void)
     static const efw_hal_ops_t *oversized_hal_pool[EFW_MAX_HALS + 1u];
     const efw_scheduler_slot_t *slot;
     efw_scheduler_handle_t wrap_handle;
+    efw_hal_handle_t hal_handle;
+    efw_comm_handle_t comm_handle;
     uint8_t event_value = 7u;
     uint8_t wrong_event_consumer_owner;
     char invalid_event_name[EFW_EVENT_NAME_MAX_LEN];
@@ -296,12 +367,12 @@ int main(void)
     /* A time provider installed before first registration must survive init. */
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_CONFIGURING) == EFW_OK);
     CHECK(efw_scheduler_set_time_providers(fake_time, 0, 0) == EFW_OK);
-    CHECK(efw_scheduler_register(&empty_name_task) == EFW_ERR_RANGE);
-    CHECK(efw_scheduler_register(&invalid_callback_policy_task) == EFW_ERR_RANGE);
+    CHECK(efw_scheduler_register_descriptor(&empty_name_task) == EFW_ERR_RANGE);
+    CHECK(efw_scheduler_register_descriptor(&invalid_callback_policy_task) == EFW_ERR_RANGE);
     fake_time_ms = 100u;
     fake_time_reads = 0u;
     task_runs = 0u;
-    CHECK(efw_scheduler_register(&init_order_task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&init_order_task) == EFW_OK);
     CHECK(efw_scheduler_get("init_order_task", &slot) == EFW_OK);
     CHECK(slot->next_release_ms == 110u);
     fake_time_ms = 110u;
@@ -322,13 +393,13 @@ int main(void)
     CHECK(efw_module_register(&invalid_module) == EFW_ERR_INVALID);
     CHECK(efw_platform_host_init() == EFW_OK);
     efw_platform_host_set_isr(true);
-    CHECK(efw_scheduler_register(&wrap_task) == EFW_ERR_INVALID_STATE);
+    CHECK(efw_scheduler_register_descriptor(&wrap_task) == EFW_ERR_INVALID_STATE);
     CHECK(efw_scheduler_set_time_providers(fake_time, 0, 0) == EFW_ERR_INVALID_STATE);
     efw_platform_host_set_isr(false);
     CHECK(efw_scheduler_set_time_providers(fake_time, 0, 0) == EFW_OK);
     fake_time_ms = UINT32_MAX - 5u;
     task_runs = 0u;
-    CHECK(efw_scheduler_register(&wrap_task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&wrap_task) == EFW_OK);
     CHECK(efw_scheduler_get("wrap_task", &slot) == EFW_OK);
     CHECK(efw_scheduler_get_handle("wrap_task", &wrap_handle) == EFW_OK);
     CHECK(slot->next_release_ms == 4u);
@@ -379,7 +450,7 @@ int main(void)
     trace_runs = 0u;
     efw_scheduler_set_trace_callback(0, 0);
     fake_time_ms = 14u;
-    CHECK(efw_scheduler_register(&wrap_task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&wrap_task) == EFW_OK);
     CHECK(efw_scheduler_get_handle("wrap_task", &wrap_handle) == EFW_OK);
     scheduler_enumerate_runs = 0u;
     enumerate_pause_status = EFW_OK;
@@ -417,9 +488,12 @@ int main(void)
     CHECK(efw_hal_registry_init_pool(oversized_hal_pool, EFW_MAX_HALS + 1u) == EFW_ERR_RANGE);
     CHECK(efw_hal_registry_init_pool(hal_pool, 1u) == EFW_OK);
     CHECK(efw_hal_register(&first_hal) == EFW_OK);
+    CHECK(efw_hal_get_handle(first_hal.base.name, &hal_handle) == EFW_OK);
     CHECK(efw_hal_register(&first_hal) == EFW_ERR_ALREADY_EXISTS);
     CHECK(efw_hal_register(&second_hal) == EFW_ERR_FULL);
     CHECK(efw_comm_register(&comm) == EFW_OK);
+    CHECK(efw_comm_get_handle(comm.base.name, &comm_handle) == EFW_OK);
+    sensor.base.io = efw_io_handle_from_comm(comm_handle);
     CHECK(efw_sensor_register(&sensor) == EFW_OK);
     CHECK(efw_comm_unregister("comm") == EFW_ERR_BUSY);
     CHECK(efw_hal_unregister("first_hal") == EFW_ERR_BUSY);
@@ -496,14 +570,14 @@ int main(void)
     CHECK(efw_scheduler_resume_handle(wrap_handle) == EFW_ERR_INVALID_STATE);
     CHECK(efw_event_queue_post(1u, &event_value, sizeof(event_value)) == EFW_ERR_INVALID_STATE);
     CHECK(efw_event_queue_process_owned(&event_consumer_owner) == EFW_ERR_INVALID_STATE);
-    CHECK(efw_hal_init_device("first_hal") == EFW_ERR_INVALID_STATE);
-    CHECK(efw_hal_read("first_hal", &event_value, sizeof(event_value), 0) == EFW_ERR_INVALID_STATE);
-    CHECK(efw_hal_write("first_hal", &event_value, sizeof(event_value), 0) == EFW_ERR_INVALID_STATE);
-    CHECK(efw_hal_ioctl("first_hal", 0u, 0) == EFW_ERR_INVALID_STATE);
-    CHECK(efw_comm_open("comm") == EFW_ERR_INVALID_STATE);
-    CHECK(efw_comm_send("comm", &event_value, sizeof(event_value), 0) == EFW_ERR_INVALID_STATE);
-    CHECK(efw_comm_recv("comm", &event_value, sizeof(event_value), 0) == EFW_ERR_INVALID_STATE);
-    CHECK(efw_comm_close("comm") == EFW_OK);
+    CHECK(efw_hal_init_device_handle(hal_handle) == EFW_ERR_INVALID_STATE);
+    CHECK(efw_hal_read_handle(hal_handle, &event_value, sizeof(event_value), 0) == EFW_ERR_INVALID_STATE);
+    CHECK(efw_hal_write_handle(hal_handle, &event_value, sizeof(event_value), 0) == EFW_ERR_INVALID_STATE);
+    CHECK(efw_hal_ioctl_handle(hal_handle, 0u, 0) == EFW_ERR_INVALID_STATE);
+    CHECK(efw_comm_open_handle(comm_handle) == EFW_ERR_INVALID_STATE);
+    CHECK(efw_comm_send_handle(comm_handle, &event_value, sizeof(event_value), 0) == EFW_ERR_INVALID_STATE);
+    CHECK(efw_comm_recv_handle(comm_handle, &event_value, sizeof(event_value), 0) == EFW_ERR_INVALID_STATE);
+    CHECK(efw_comm_close_handle(comm_handle) == EFW_OK);
     CHECK(comm_close_runs == 1u);
     CHECK(efw_sensor_init_device("sensor") == EFW_ERR_INVALID_STATE);
     CHECK(efw_sensor_read("sensor", &event_value, sizeof(event_value)) == EFW_ERR_INVALID_STATE);

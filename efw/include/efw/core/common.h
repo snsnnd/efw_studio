@@ -23,7 +23,7 @@
  * 正值保留未用，负值表示各类错误。
  *
  * 使用示例：
- *   efw_status_t s = efw_sensor_read("imu0", &data);
+ *   efw_status_t s = efw_sensor_read_handle(handle, &data);
  *   if (s != EFW_OK) { 错误处理 }
  */
 typedef enum {

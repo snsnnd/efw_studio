@@ -9,7 +9,7 @@
 #include "efw/hal/hal.h"
 #include "efw/device/sensor.h"
 #include "efw/algorithm/registry.h"
-#include "efw/state/state_machine.h"
+#include "efw/logic.h"
 #include "efw/platform/platform.h"
 #if EFW_ENABLE_SCHEDULER
 #include "internal/scheduler.h"
@@ -79,17 +79,6 @@ typedef struct {
 
 static efw_debug_algo_snapshot_t g_algo_debug[EFW_MAX_ALGOS];
 static uint16_t g_algo_debug_count;
-#endif
-
-#if EFW_ENABLE_STATE_MACHINE
-typedef struct {
-    efw_sm_context_t *ctx;
-    uint32_t state_hash;
-    uint32_t time_ms;
-} efw_debug_sm_snapshot_t;
-
-static efw_debug_sm_snapshot_t g_sm_debug[EFW_MAX_STATE_MACHINES];
-static uint16_t g_sm_debug_count;
 #endif
 
 /* ==================================================================
@@ -314,16 +303,6 @@ static uint32_t debug_ptr_to_u32(const void *ptr)
 
 static void update_dynamic_debug_points(void)
 {
-#if EFW_ENABLE_STATE_MACHINE
-    for (uint16_t i = 0; i < g_sm_debug_count; ++i) {
-        efw_sm_context_t *ctx = g_sm_debug[i].ctx;
-        if (!ctx) {
-            continue;
-        }
-        g_sm_debug[i].state_hash = debug_hash_string(efw_sm_current_state(ctx));
-        g_sm_debug[i].time_ms = efw_sm_time_in_state(ctx);
-    }
-#endif
 }
 
 static void debug_app_trace_callback(const char *event,
@@ -365,27 +344,6 @@ static void debug_scheduler_trace_callback(const char *event,
 }
 #endif
 
-#if EFW_ENABLE_STATE_MACHINE
-static void debug_sm_trace_callback(const efw_sm_context_t *ctx,
-                                    const char *from_state,
-                                    const char *to_state,
-                                    uint32_t time_in_state_ms,
-                                    void *user)
-{
-    char name[EFW_DEBUG_NAME_MAX_LEN];
-    char detail[96];
-    (void)user;
-    snprintf(name, sizeof(name), "sm.%s", (ctx && ctx->name) ? ctx->name : "unknown");
-    snprintf(detail, sizeof(detail), "from=%s to=%s mcu_time_ms=%lu duration_ms=%lu time_in_state_ms=%lu",
-             from_state ? from_state : "",
-             to_state ? to_state : "",
-             ctx ? (unsigned long)ctx->elapsed_ms : 0ul,
-             (unsigned long)time_in_state_ms,
-             (unsigned long)time_in_state_ms);
-    efw_debug_emit_event("sm.transition", name, detail);
-}
-#endif
-
 /* ==================================================================
  *  HAL 层数据采集回调
  * ================================================================== */
@@ -398,7 +356,7 @@ static void hal_register_callback(const efw_hal_ops_t *ops, void *user)
     int written;
 
     /* 生成名称: "hal.{name}" */
-    written = snprintf(name, sizeof(name), "hal.%s", ops->name);
+    written = snprintf(name, sizeof(name), "hal.%s", ops->base.name);
     if (written < 0 || (size_t)written >= sizeof(name)) return;
 
     /* 对于 HAL，我们监控其类型和总线 ID */
@@ -457,43 +415,6 @@ static void algo_register_callback(const efw_algo_ops_t *ops, void *user)
 /* ==================================================================
  *  状态机数据采集
  * ================================================================== */
-
-#if EFW_ENABLE_STATE_MACHINE
-static void sm_register_callback(efw_sm_context_t *ctx, void *user)
-{
-    int *count = (int *)user;
-    char name[EFW_DEBUG_NAME_MAX_LEN];
-    efw_status_t ret;
-    int written;
-
-    if (!ctx || !ctx->name || ctx->name[0] == '\0' ||
-        g_sm_debug_count >= EFW_MAX_STATE_MACHINES) {
-        return;
-    }
-
-    g_sm_debug[g_sm_debug_count].ctx = ctx;
-    g_sm_debug[g_sm_debug_count].state_hash = debug_hash_string(efw_sm_current_state(ctx));
-    g_sm_debug[g_sm_debug_count].time_ms = efw_sm_time_in_state(ctx);
-
-    written = snprintf(name, sizeof(name), "sm.%s.state_hash", ctx->name);
-    if (written < 0 || (size_t)written >= sizeof(name)) return;
-    ret = register_point(name, EFW_DEBUG_SOURCE_STATE_MACHINE,
-                         EFW_DEBUG_TYPE_U32, &g_sm_debug[g_sm_debug_count].state_hash);
-    if (ret == EFW_OK) {
-        (*count)++;
-    }
-
-    written = snprintf(name, sizeof(name), "sm.%s.time_ms", ctx->name);
-    if (written < 0 || (size_t)written >= sizeof(name)) return;
-    ret = register_point(name, EFW_DEBUG_SOURCE_STATE_MACHINE,
-                         EFW_DEBUG_TYPE_U32, &g_sm_debug[g_sm_debug_count].time_ms);
-    if (ret == EFW_OK) {
-        (*count)++;
-    }
-
-    g_sm_debug_count++;
-}
-#endif /* EFW_ENABLE_STATE_MACHINE */
 
 /* ==================================================================
  *  公共 API 实现
@@ -630,9 +551,6 @@ void efw_debug_attach_runtime_trace(void)
 #if EFW_ENABLE_SCHEDULER
     efw_scheduler_set_trace_callback(debug_scheduler_trace_callback, NULL);
 #endif
-#if EFW_ENABLE_STATE_MACHINE
-    efw_sm_set_trace_callback(debug_sm_trace_callback, NULL);
-#endif
 }
 
 uint16_t efw_debug_point_count(void)
@@ -709,14 +627,7 @@ int efw_debug_register_efw_algorithms(void)
 
 int efw_debug_register_efw_state_machines(void)
 {
-#if EFW_ENABLE_STATE_MACHINE
-    int count = 0;
-    if (!debug_require_task_context()) return 0;
-    efw_sm_enumerate(sm_register_callback, &count);
-    return count;
-#else
     return 0;
-#endif
 }
 
 int efw_debug_register_all_efw(void)

@@ -287,17 +287,31 @@ int main(void)
 
     /* A running callback owns the Scheduler writer boundary. */
     {
-        static const efw_scheduler_task_def_t blocking_task = {
-            "concurrent_blocking_task", 10u, blocking_scheduler_task, 0,
-            0u, 0u, EFW_MODULE_CRITICALITY_NORMAL,
-            EFW_MODULE_OVERRUN_RECORD,
-            EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+        static const efw_scheduler_task_descriptor_t blocking_task = {
+            .name = "concurrent_blocking_task",
+            .fn = blocking_scheduler_task,
+            .ctx = 0,
+            .config = {
+                .period_ms = 10u,
+                .deadline_ms = 0u,
+                .budget_us = 0u,
+                .criticality = EFW_MODULE_CRITICALITY_NORMAL,
+                .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+                .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+            }
         };
-        static const efw_scheduler_task_def_t probe_task = {
-            "concurrent_probe_task", 10u, blocking_scheduler_task, 0,
-            0u, 0u, EFW_MODULE_CRITICALITY_NORMAL,
-            EFW_MODULE_OVERRUN_RECORD,
-            EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+        static const efw_scheduler_task_descriptor_t probe_task = {
+            .name = "concurrent_probe_task",
+            .fn = blocking_scheduler_task,
+            .ctx = 0,
+            .config = {
+                .period_ms = 10u,
+                .deadline_ms = 0u,
+                .budget_us = 0u,
+                .criticality = EFW_MODULE_CRITICALITY_NORMAL,
+                .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+                .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+            }
         };
         efw_scheduler_handle_t blocking_handle;
         thrd_t tick_thread;
@@ -310,7 +324,7 @@ int main(void)
         atomic_init(&scheduler_callback_entered, false);
         atomic_init(&scheduler_callback_release, false);
         scheduler_callback_runs = 0u;
-        CHECK(efw_scheduler_register(&blocking_task) == EFW_OK);
+        CHECK(efw_scheduler_register_descriptor(&blocking_task) == EFW_OK);
         CHECK(efw_scheduler_get_handle(blocking_task.name, &blocking_handle) == EFW_OK);
         CHECK(thrd_create(&tick_thread, scheduler_tick_worker, 0) == thrd_success);
         for (uint32_t i = 0u; i < 1000000u; ++i) {
@@ -326,7 +340,7 @@ int main(void)
             return 1;
         }
 
-        if (efw_scheduler_register(&probe_task) != EFW_ERR_NOT_READY) failure = 1;
+        if (efw_scheduler_register_descriptor(&probe_task) != EFW_ERR_NOT_READY) failure = 1;
         if (efw_scheduler_pause(blocking_task.name) != EFW_ERR_NOT_READY) failure = 1;
         if (efw_scheduler_resume(blocking_task.name) != EFW_ERR_NOT_READY) failure = 1;
         if (efw_scheduler_unregister(blocking_task.name) != EFW_ERR_NOT_READY) failure = 1;
@@ -336,7 +350,7 @@ int main(void)
         if (thrd_join(tick_thread, &tick_result) != thrd_success || tick_result != 0) {
             failure = 1;
         }
-        if (efw_scheduler_register(&probe_task) != EFW_OK) failure = 1;
+        if (efw_scheduler_register_descriptor(&probe_task) != EFW_OK) failure = 1;
         if (efw_scheduler_tick(0u) != EFW_OK) failure = 1;
         if (scheduler_callback_runs != 2u) failure = 1;
         CHECK(failure == 0);
@@ -352,6 +366,7 @@ int main(void)
         const efw_scheduler_slot_t *module_task_slot;
         efw_module_lifecycle_state_t module_state;
         thrd_t tick_thread;
+        efw_module_handle_t module_handle;
         int tick_result = 1;
         int failure = 0;
         bool entered = false;
@@ -359,6 +374,7 @@ int main(void)
         CHECK(efw_init() == EFW_OK);
         CHECK(efw_platform_host_init() == EFW_OK);
         CHECK(efw_module_register(&module) == EFW_OK);
+        CHECK(efw_module_get_handle(module.name, &module_handle) == EFW_OK);
         CHECK(efw_module_init(module.name) == EFW_OK);
         CHECK(efw_module_register_scheduler_task(module.name, 0,
                                                   &module_task_handle) == EFW_OK);
@@ -383,7 +399,7 @@ int main(void)
 
         if (efw_module_stop(module.name) != EFW_ERR_NOT_READY) failure = 1;
         if (module_stop_calls != 0u) failure = 1;
-        if (efw_module_get_state(module.name, &module_state) != EFW_OK ||
+        if (efw_module_get_state_handle(module_handle, &module_state) != EFW_OK ||
             module_state != EFW_MODULE_STATE_STARTED) failure = 1;
 
         atomic_store_explicit(&scheduler_callback_release, true, memory_order_release);
@@ -399,11 +415,18 @@ int main(void)
 
     /* Interleave tick, release, pause/resume, and unregister on one handle. */
     {
-        static const efw_scheduler_task_def_t stress_task = {
-            "concurrent_stress_task", 1u, stress_scheduler_task, 0,
-            0u, 0u, EFW_MODULE_CRITICALITY_NORMAL,
-            EFW_MODULE_OVERRUN_RECORD,
-            EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+        static const efw_scheduler_task_descriptor_t stress_task = {
+            .name = "concurrent_stress_task",
+            .fn = stress_scheduler_task,
+            .ctx = 0,
+            .config = {
+                .period_ms = 1u,
+                .deadline_ms = 0u,
+                .budget_us = 0u,
+                .criticality = EFW_MODULE_CRITICALITY_NORMAL,
+                .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+                .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+            }
         };
         scheduler_stress_context_t context;
         thrd_t tick_thread;
@@ -417,7 +440,7 @@ int main(void)
         CHECK(efw_platform_host_init() == EFW_OK);
         atomic_init(&scheduler_stress_failed, false);
         atomic_init(&scheduler_stress_callback_runs, 0u);
-        CHECK(efw_scheduler_register(&stress_task) == EFW_OK);
+        CHECK(efw_scheduler_register_descriptor(&stress_task) == EFW_OK);
         CHECK(efw_scheduler_get_handle(stress_task.name, &context.handle) == EFW_OK);
         context.name = stress_task.name;
         CHECK(efw_scheduler_tick(1u) == EFW_OK);

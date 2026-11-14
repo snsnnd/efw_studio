@@ -9,6 +9,7 @@
  */
 
 #include "efw/core/config.h"
+#include "efw/compute_base.h"
 
 #if EFW_ENABLE_ALGORITHM
 #include "efw/algorithm/registry.h"

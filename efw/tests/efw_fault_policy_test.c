@@ -108,21 +108,17 @@ static void module_fault_observer(const char *phase, efw_status_t status, void *
     observer_sequence = ++callback_sequence;
 }
 
-static efw_status_t app_register_platform(void)
-{
-    return efw_platform_init(&fake_ops);
-}
-
 static efw_status_t app_failing_step(void)
 {
-    return EFW_ERR_IO;
+    efw_status_t s = efw_platform_init(&fake_ops);
+    return s == EFW_OK ? EFW_ERR_IO : s;
 }
 
 static void app_fault_observer(const char *phase, efw_status_t status, void *user)
 {
     (void)status;
     (void)user;
-    if (phase && strcmp(phase, "register_components") == 0) {
+    if (phase && strcmp(phase, "app.prepare") == 0) {
         ++app_observer_calls;
     }
     observer_sequence = ++callback_sequence;
@@ -144,11 +140,18 @@ static void reset_fault_counters(void)
 
 int main(void)
 {
-    static const efw_scheduler_task_def_t failing_scheduler_task = {
-        "fault_policy_task", 10u, failing_task, 0, 0u, 0u,
-        EFW_MODULE_CRITICALITY_NORMAL,
-        EFW_MODULE_OVERRUN_RECORD,
-        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+    static const efw_scheduler_task_descriptor_t failing_scheduler_task = {
+        .name = "fault_policy_task",
+        .fn = failing_task,
+        .ctx = 0,
+        .config = {
+            .period_ms = 10u,
+            .deadline_ms = 0u,
+            .budget_us = 0u,
+            .criticality = EFW_MODULE_CRITICALITY_NORMAL,
+            .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+            .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+        }
     };
     static const efw_module_ops_t failing_module = {
         .name = "fault_policy_module",
@@ -158,13 +161,7 @@ int main(void)
         .init = failing_module_init,
         .fault = module_fault_observer
     };
-    static const efw_app_manifest_t failing_manifest = {
-        .init_pools = 0,
-        .register_platform = app_register_platform,
-        .register_components = app_failing_step,
-        .bind_handles = 0,
-        .update_1ms = 0
-    };
+    static efw_app_t failing_app;
     static const efw_platform_fault_policy_t watchdog_policy = {
         EFW_PLATFORM_FAULT_WATCHDOG_TRIP, 1u
     };
@@ -208,7 +205,7 @@ int main(void)
     CHECK(efw_scheduler_set_fault_policy(&invalid_scheduler_policy) == EFW_ERR_RANGE);
     CHECK(efw_scheduler_set_fault_policy(&scheduler_policy) == EFW_OK);
     CHECK(efw_scheduler_set_fault_handler(scheduler_fault_observer, 0) == EFW_OK);
-    CHECK(efw_scheduler_register(&failing_scheduler_task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&failing_scheduler_task) == EFW_OK);
     fake_time_ms_value = 10u;
     CHECK(efw_scheduler_tick(0u) == EFW_ERR_IO);
     CHECK(fake_action_calls == 1u);
@@ -245,7 +242,7 @@ int main(void)
     fake_action_status = EFW_OK;
     efw_app_set_fault_callback(app_fault_observer, 0);
     CHECK(efw_app_set_fault_policy(&safe_state_policy) == EFW_OK);
-    CHECK(efw_app_init(&failing_manifest) == EFW_ERR_IO);
+    CHECK(efw_app_prepare(&failing_app, app_failing_step) == EFW_ERR_IO);
     CHECK(fake_action_calls == 1u);
     CHECK(fake_last_action == EFW_PLATFORM_FAULT_SAFE_STATE);
     CHECK(app_observer_calls == 1u);

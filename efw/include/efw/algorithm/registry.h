@@ -23,7 +23,7 @@
  *   例如 PID 要求 in 指向 efw_pid_input_t，out 指向 efw_pid_output_t。
  *
  * 调用方式：
- *   efw_algo_run("motor_pid", &input, &output);  // 按名称查找并执行
+ *   efw_algo_run_handle(handle, &input, &output);  // 按 handle 执行
  *   或先 get 拿到 ops 再直接调用 run 回调（省去一次查找开销）
  */
 
@@ -33,6 +33,8 @@
 #include "efw/core/common.h"
 #include "efw/core/execution_guard.h"
 #include "efw/core/handle.h"
+#include "efw/compute_base.h"
+#include <stddef.h>
 
 /**
  * @brief 算法类型枚举
@@ -60,11 +62,12 @@ typedef enum {
  *              in 和 out 是 void* 类型，调用方需确保类型匹配
  */
 typedef struct {
-    const char *name;
-    efw_algo_type_t type;
-    void *ctx;
-    efw_status_t (*run)(void *ctx, const void *in, uint16_t in_size, void *out, uint16_t out_size);
+    efw_compute_base_t base;  /**< 层身份、ctx 与 run 入口 */
+    efw_algo_type_t type;     /**< 算法类型 */
 } efw_algo_ops_t;
+
+_Static_assert(offsetof(efw_algo_ops_t, base) == 0,
+               "efw_algo_ops_t must begin with efw_compute_base_t");
 
 /** @brief Numeric algorithm handle; zero is invalid. */
 typedef efw_handle_t efw_algo_handle_t;
@@ -78,22 +81,10 @@ efw_status_t efw_algo_registry_init(void);
 efw_status_t efw_algo_registry_init_pool(const efw_algo_ops_t **pool, size_t capacity);
 /** @brief 注册算法；name 和 ctx 的生命周期由调用方管理。 */
 efw_status_t efw_algo_register(const efw_algo_ops_t *ops);
-/** @brief 按名称查找算法。 */
-efw_status_t efw_algo_get(const char *name, const efw_algo_ops_t **out_ops);
 /** @brief 在配置阶段把算法名称解析为 numeric handle。 */
 efw_status_t efw_algo_get_handle(const char *name, efw_algo_handle_t *out_handle);
 /** @brief 按 numeric handle 获取算法描述，不执行字符串查找。 */
 efw_status_t efw_algo_get_by_handle(efw_algo_handle_t handle, const efw_algo_ops_t **out_ops);
-/** @brief 移除算法，不释放 ctx。 */
-efw_status_t efw_algo_unregister(const char *name);
-/**
- * @brief 按名称查找并调用算法 run 回调。
- *
- * Registered algorithms are stateful objects by default. Each registered
- * object has one non-blocking execution guard; recursive or concurrent calls
- * return EFW_ERR_BUSY instead of racing the algorithm context.
- */
-efw_status_t efw_algo_run(const char *name, const void *in, uint16_t in_size, void *out, uint16_t out_size);
 /** @brief 按 numeric handle 调用算法 run 回调。 */
 efw_status_t efw_algo_run_handle(efw_algo_handle_t handle, const void *in, uint16_t in_size, void *out, uint16_t out_size);
 /** @brief 返回已注册算法数量。 */

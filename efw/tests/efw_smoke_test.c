@@ -108,50 +108,122 @@ static void consume_event(uint16_t topic_id, const void *data, uint16_t size, vo
 
 int main(void)
 {
-    static const efw_scheduler_task_def_t task = {
-        "smoke_task", 10u, count_task, &task_runs, 0u, 0u,
-        EFW_MODULE_CRITICALITY_BEST_EFFORT, EFW_MODULE_OVERRUN_RECORD,
-        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+    static const efw_scheduler_task_descriptor_t task = {
+        .name = "smoke_task",
+        .fn = count_task,
+        .ctx = &task_runs,
+        .config = {
+            .period_ms = 10u,
+            .deadline_ms = 0u,
+            .budget_us = 0u,
+            .criticality = EFW_MODULE_CRITICALITY_BEST_EFFORT,
+            .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+            .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+        }
     };
-    static const efw_scheduler_task_def_t fallback_task = {
-        "fallback_task", 10u, count_task, &task_runs, 0u, 0u,
-        EFW_MODULE_CRITICALITY_BEST_EFFORT, EFW_MODULE_OVERRUN_RECORD,
-        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+    static const efw_scheduler_task_descriptor_t fallback_task = {
+        .name = "fallback_task",
+        .fn = count_task,
+        .ctx = &task_runs,
+        .config = {
+            .period_ms = 10u,
+            .deadline_ms = 0u,
+            .budget_us = 0u,
+            .criticality = EFW_MODULE_CRITICALITY_BEST_EFFORT,
+            .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+            .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+        }
     };
-    static const efw_scheduler_task_def_t budgeted_task = {
-        "budgeted_task", 10u, budget_task, &task_runs, 5u, 100u,
-        EFW_MODULE_CRITICALITY_NORMAL, EFW_MODULE_OVERRUN_RECORD,
-        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+    static const efw_scheduler_task_descriptor_t budgeted_task = {
+        .name = "budgeted_task",
+        .fn = budget_task,
+        .ctx = &task_runs,
+        .config = {
+            .period_ms = 10u,
+            .deadline_ms = 5u,
+            .budget_us = 100u,
+            .criticality = EFW_MODULE_CRITICALITY_NORMAL,
+            .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+            .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+        }
     };
-    static const efw_scheduler_task_def_t skip_task = {
-        "skip_task", 10u, budget_task, &task_runs, 0u, 100u,
-        EFW_MODULE_CRITICALITY_NORMAL, EFW_MODULE_OVERRUN_SKIP_NEXT,
-        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+    static const efw_scheduler_task_descriptor_t skip_task = {
+        .name = "skip_task",
+        .fn = budget_task,
+        .ctx = &task_runs,
+        .config = {
+            .period_ms = 10u,
+            .deadline_ms = 0u,
+            .budget_us = 100u,
+            .criticality = EFW_MODULE_CRITICALITY_NORMAL,
+            .overrun_policy = EFW_MODULE_OVERRUN_SKIP_NEXT,
+            .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+        }
     };
-    static const efw_scheduler_task_def_t fail_task = {
-        "fail_task", 10u, budget_task, &task_runs, 0u, 100u,
-        EFW_MODULE_CRITICALITY_SAFETY, EFW_MODULE_OVERRUN_FAIL_TICK,
-        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+    static const efw_scheduler_task_descriptor_t fail_task = {
+        .name = "fail_task",
+        .fn = budget_task,
+        .ctx = &task_runs,
+        .config = {
+            .period_ms = 10u,
+            .deadline_ms = 0u,
+            .budget_us = 100u,
+            .criticality = EFW_MODULE_CRITICALITY_SAFETY,
+            .overrun_policy = EFW_MODULE_OVERRUN_FAIL_TICK,
+            .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+        }
     };
-    static const efw_scheduler_task_def_t record_failure_task = {
-        "record_failure_task", 10u, failing_task, &task_runs, 0u, 0u,
-        EFW_MODULE_CRITICALITY_NORMAL, EFW_MODULE_OVERRUN_RECORD,
-        EFW_MODULE_CALLBACK_FAILURE_RECORD
+    static const efw_scheduler_task_descriptor_t record_failure_task = {
+        .name = "record_failure_task",
+        .fn = failing_task,
+        .ctx = &task_runs,
+        .config = {
+            .period_ms = 10u,
+            .deadline_ms = 0u,
+            .budget_us = 0u,
+            .criticality = EFW_MODULE_CRITICALITY_NORMAL,
+            .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+            .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_RECORD
+        }
     };
-    static const efw_scheduler_task_def_t pause_failure_task = {
-        "pause_failure_task", 10u, failing_task, &task_runs, 0u, 0u,
-        EFW_MODULE_CRITICALITY_NORMAL, EFW_MODULE_OVERRUN_RECORD,
-        EFW_MODULE_CALLBACK_FAILURE_PAUSE_TASK
+    static const efw_scheduler_task_descriptor_t pause_failure_task = {
+        .name = "pause_failure_task",
+        .fn = failing_task,
+        .ctx = &task_runs,
+        .config = {
+            .period_ms = 10u,
+            .deadline_ms = 0u,
+            .budget_us = 0u,
+            .criticality = EFW_MODULE_CRITICALITY_NORMAL,
+            .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+            .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_PAUSE_TASK
+        }
     };
-    static const efw_scheduler_task_def_t safety_escalation_task = {
-        "safety_escalation_task", 10u, budget_task, &task_runs, 0u, 100u,
-        EFW_MODULE_CRITICALITY_SAFETY, EFW_MODULE_OVERRUN_RECORD,
-        EFW_MODULE_CALLBACK_FAILURE_RECORD
+    static const efw_scheduler_task_descriptor_t safety_escalation_task = {
+        .name = "safety_escalation_task",
+        .fn = budget_task,
+        .ctx = &task_runs,
+        .config = {
+            .period_ms = 10u,
+            .deadline_ms = 0u,
+            .budget_us = 100u,
+            .criticality = EFW_MODULE_CRITICALITY_SAFETY,
+            .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+            .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_RECORD
+        }
     };
-    static const efw_scheduler_task_def_t deadline_only_task = {
-        "deadline_only_task", 10u, budget_task, &task_runs, 5u, 1000u,
-        EFW_MODULE_CRITICALITY_NORMAL, EFW_MODULE_OVERRUN_RECORD,
-        EFW_MODULE_CALLBACK_FAILURE_RECORD
+    static const efw_scheduler_task_descriptor_t deadline_only_task = {
+        .name = "deadline_only_task",
+        .fn = budget_task,
+        .ctx = &task_runs,
+        .config = {
+            .period_ms = 10u,
+            .deadline_ms = 5u,
+            .budget_us = 1000u,
+            .criticality = EFW_MODULE_CRITICALITY_NORMAL,
+            .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+            .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_RECORD
+        }
     };
     static const efw_scheduler_task_descriptor_t canonical_task = {
         .name = "canonical_task",
@@ -185,13 +257,13 @@ int main(void)
 
     CHECK(efw_lifecycle_init() == EFW_OK);
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_CONFIGURING) == EFW_OK);
-    CHECK(efw_scheduler_register(&fallback_task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&fallback_task) == EFW_OK);
     CHECK(efw_scheduler_task_count() == 1u);
 
     CHECK(efw_init() == EFW_OK);
     CHECK(efw_scheduler_register_descriptor(&canonical_task) == EFW_OK);
     CHECK(efw_scheduler_get("canonical_task", &descriptor_slot) == EFW_OK);
-    CHECK(descriptor_slot->def.period_ms == canonical_task.config.period_ms);
+    CHECK(descriptor_slot->def.config.period_ms == canonical_task.config.period_ms);
     CHECK(descriptor_slot->def.fn == canonical_task.fn);
     CHECK(descriptor_slot->def.ctx == canonical_task.ctx);
     CHECK(efw_scheduler_register_descriptor_at(&canonical_at_task, 123u) == EFW_OK);
@@ -205,7 +277,7 @@ int main(void)
     CHECK(efw_scheduler_tick(7u) == EFW_OK);
     CHECK(descriptor_lifetime_runs == 1u);
     CHECK(efw_init() == EFW_OK);
-    CHECK(efw_scheduler_register(&fallback_task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&fallback_task) == EFW_OK);
     CHECK(efw_scheduler_tick(9u) == EFW_OK);
     CHECK(task_runs == 0u);
     CHECK(efw_scheduler_tick(1u) == EFW_OK);
@@ -213,7 +285,7 @@ int main(void)
     CHECK(efw_init() == EFW_OK);
     task_runs = 0u;
     CHECK(efw_scheduler_set_time_providers(fake_time, NULL, NULL) == EFW_OK);
-    CHECK(efw_scheduler_register(&task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&task) == EFW_OK);
 
     fake_time_ms = 9u;
     CHECK(efw_scheduler_tick(0u) == EFW_OK);
@@ -227,7 +299,7 @@ int main(void)
     fake_time_ms = 0u;
     fake_time_us = 0u;
     CHECK(efw_scheduler_set_time_providers(fake_time, fake_time_microseconds, NULL) == EFW_OK);
-    CHECK(efw_scheduler_register(&budgeted_task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&budgeted_task) == EFW_OK);
     fake_time_ms = 15u;
     fake_time_us = 15000u;
     CHECK(efw_scheduler_tick(0u) == EFW_OK);
@@ -243,7 +315,7 @@ int main(void)
     fake_time_us = 0u;
     budget_task_increment_us = 100u;
     CHECK(efw_scheduler_set_time_providers(fake_time, fake_time_microseconds, NULL) == EFW_OK);
-    CHECK(efw_scheduler_register(&budgeted_task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&budgeted_task) == EFW_OK);
     fake_time_ms = 10u;
     fake_time_us = 10000u - budget_task_increment_us;
     CHECK(efw_scheduler_tick(0u) == EFW_OK);
@@ -257,7 +329,7 @@ int main(void)
     fake_time_ms = 0u;
     fake_time_us = 0u;
     CHECK(efw_scheduler_set_time_providers(fake_time, fake_time_microseconds, NULL) == EFW_OK);
-    CHECK(efw_scheduler_register(&skip_task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&skip_task) == EFW_OK);
     fake_time_ms = 10u;
     fake_time_us = 10000u;
     CHECK(efw_scheduler_tick(0u) == EFW_OK);
@@ -269,7 +341,7 @@ int main(void)
     fake_time_ms = 0u;
     fake_time_us = 0u;
     CHECK(efw_scheduler_set_time_providers(fake_time, fake_time_microseconds, NULL) == EFW_OK);
-    CHECK(efw_scheduler_register(&fail_task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&fail_task) == EFW_OK);
     fake_time_ms = 10u;
     fake_time_us = 10000u;
     CHECK(efw_scheduler_tick(0u) == EFW_ERR_DEADLINE);
@@ -286,8 +358,8 @@ int main(void)
     scheduler_fault_name = NULL;
     scheduler_fault_reentrant_status = EFW_OK;
     CHECK(efw_scheduler_set_fault_handler(capture_scheduler_fault, NULL) == EFW_OK);
-    CHECK(efw_scheduler_register(&record_failure_task) == EFW_OK);
-    CHECK(efw_scheduler_register(&pause_failure_task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&record_failure_task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&pause_failure_task) == EFW_OK);
     fake_time_ms = 10u;
     fake_time_us = 10000u;
     CHECK(efw_scheduler_tick(0u) == EFW_OK);
@@ -318,7 +390,7 @@ int main(void)
     scheduler_fault_name = NULL;
     scheduler_fault_reentrant_status = EFW_OK;
     CHECK(efw_scheduler_set_fault_handler(capture_scheduler_fault, NULL) == EFW_OK);
-    CHECK(efw_scheduler_register(&deadline_only_task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&deadline_only_task) == EFW_OK);
     fake_time_ms = 16u;
     fake_time_us = 16000u;
     CHECK(efw_scheduler_tick(0u) == EFW_OK);
@@ -338,7 +410,7 @@ int main(void)
     scheduler_fault_name = NULL;
     scheduler_fault_reentrant_status = EFW_OK;
     CHECK(efw_scheduler_set_fault_handler(capture_scheduler_fault, NULL) == EFW_OK);
-    CHECK(efw_scheduler_register(&safety_escalation_task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&safety_escalation_task) == EFW_OK);
     fake_time_ms = 10u;
     fake_time_us = 10000u;
     CHECK(efw_scheduler_tick(0u) == EFW_ERR_DEADLINE);

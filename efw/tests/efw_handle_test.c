@@ -1,6 +1,7 @@
 #include "efw/efw.h"
 #include "internal/app_runtime.h"
 #include "internal/module_registry.h"
+#include "internal/io_internal.h"
 #include "efw/compute.h"
 #include "internal/scheduler.h"
 #include "efw/devices.h"
@@ -155,57 +156,115 @@ static efw_status_t task_run(void *ctx)
 int main(void)
 {
     static const efw_hal_ops_t hal = {
-        "handle_hal", EFW_HAL_GPIO, 0u, 0, hal_init, hal_read, hal_write, hal_ioctl, 0
-    };
+    { "handle_hal", EFW_IO_KIND_HAL, 0 },
+    EFW_HAL_GPIO,
+    0u,
+    hal_init,
+    hal_read,
+    hal_write,
+    hal_ioctl,
+    0
+};
     static const efw_hal_ops_t middle_hal = {
-        "middle_hal", EFW_HAL_GPIO, 1u, 0, 0, 0, 0, 0, 0
-    };
+    { "middle_hal", EFW_IO_KIND_HAL, 0 },
+    EFW_HAL_GPIO,
+    1u,
+    0,
+    0,
+    0,
+    0,
+    0
+};
     static const efw_hal_ops_t last_hal = {
-        "last_hal", EFW_HAL_GPIO, 2u, 0, 0, 0, 0, 0, 0
-    };
+    { "last_hal", EFW_IO_KIND_HAL, 0 },
+    EFW_HAL_GPIO,
+    2u,
+    0,
+    0,
+    0,
+    0,
+    0
+};
     static const efw_comm_ops_t comm = {
-        "handle_comm", EFW_COMM_UART, "handle_hal", 0,
-        comm_open, comm_close, comm_send, comm_recv
+    { "handle_comm", EFW_IO_KIND_COMM, 0 },
+    EFW_COMM_UART,
+    "handle_hal",
+    comm_open,
+    comm_close,
+    comm_send,
+    comm_recv
+};
+    static efw_sensor_ops_t sensor = {
+        { "handle_sensor", EFW_DEVICE_KIND_SENSOR, 0, 0, sensor_init, 0 },
+        EFW_SENSOR_CUSTOM, 1u, sensor_read
     };
-    static const efw_sensor_ops_t sensor = {
-        "handle_sensor", EFW_SENSOR_CUSTOM, 1u, "handle_hal", "handle_comm",
-        0, sensor_init, sensor_read
-    };
-    static const efw_actuator_ops_t actuator = {
-        "handle_actuator", EFW_ACTUATOR_CUSTOM, "handle_hal", "handle_comm",
-        0, actuator_init, actuator_enable, actuator_disable, actuator_write
+    static efw_actuator_ops_t actuator = {
+        { "handle_actuator", EFW_DEVICE_KIND_ACTUATOR, 0, 0, actuator_init, 0 },
+        EFW_ACTUATOR_CUSTOM, actuator_enable, actuator_disable, actuator_write
     };
     static const efw_algo_ops_t algo = {
-        "handle_algo", EFW_ALGO_CUSTOM, 0, algo_run
+        { "handle_algo", EFW_COMPUTE_KIND_ALGORITHM, 0, 0, algo_run },
+    EFW_ALGO_CUSTOM
     };
-    static const efw_scheduler_task_def_t task = {
-        "handle_task", 10u, task_run, 0, 0u, 0u,
-        EFW_MODULE_CRITICALITY_BEST_EFFORT, EFW_MODULE_OVERRUN_RECORD,
-        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+    static const efw_scheduler_task_descriptor_t task = {
+        .name = "handle_task",
+        .fn = task_run,
+        .ctx = 0,
+        .config = {
+            .period_ms = 10u,
+            .deadline_ms = 0u,
+            .budget_us = 0u,
+            .criticality = EFW_MODULE_CRITICALITY_BEST_EFFORT,
+            .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+            .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+        }
     };
     static const efw_hal_ops_t empty_hal = {
-        "", EFW_HAL_GPIO, 0u, 0, 0, 0, 0, 0, 0
-    };
+    { "", EFW_IO_KIND_HAL, 0 },
+    EFW_HAL_GPIO,
+    0u,
+    0,
+    0,
+    0,
+    0,
+    0
+};
     static const efw_comm_ops_t empty_comm = {
-        "", EFW_COMM_UART, 0, 0, comm_open, comm_close, comm_send, comm_recv
-    };
+    { "", EFW_IO_KIND_COMM, 0 },
+    EFW_COMM_UART,
+    0,
+    comm_open,
+    comm_close,
+    comm_send,
+    comm_recv
+};
     static const efw_sensor_ops_t empty_sensor = {
-        "", EFW_SENSOR_CUSTOM, 0u, 0, 0, 0, sensor_init, sensor_read
+        { "", EFW_DEVICE_KIND_SENSOR, 0, 0, sensor_init, 0 },
+        EFW_SENSOR_CUSTOM, 0u, sensor_read
     };
     static const efw_actuator_ops_t empty_actuator = {
-        "", EFW_ACTUATOR_CUSTOM, 0, 0, 0, actuator_init,
-        actuator_enable, actuator_disable, actuator_write
+        { "", EFW_DEVICE_KIND_ACTUATOR, 0, 0, actuator_init, 0 },
+        EFW_ACTUATOR_CUSTOM, 0, 0, actuator_write
     };
     static const efw_algo_ops_t empty_algo = {
-        "", EFW_ALGO_CUSTOM, 0, algo_run
+        { "", EFW_COMPUTE_KIND_ALGORITHM, 0, 0, algo_run },
+    EFW_ALGO_CUSTOM
     };
     static const efw_module_ops_t empty_module = {
         "", EFW_MODULE_APP, 0u, 0, hal_init, hal_init, hal_init, hal_init, { 0 }, 0
     };
-    static const efw_scheduler_task_def_t empty_task = {
-        "", 10u, task_run, 0, 0u, 0u,
-        EFW_MODULE_CRITICALITY_BEST_EFFORT, EFW_MODULE_OVERRUN_RECORD,
-        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+    static const efw_scheduler_task_descriptor_t empty_task = {
+        .name = "",
+        .fn = task_run,
+        .ctx = 0,
+        .config = {
+            .period_ms = 10u,
+            .deadline_ms = 0u,
+            .budget_us = 0u,
+            .criticality = EFW_MODULE_CRITICALITY_BEST_EFFORT,
+            .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+            .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+        }
     };
     efw_hal_handle_t hal_handle;
     efw_hal_handle_t middle_handle;
@@ -255,7 +314,7 @@ int main(void)
     CHECK(efw_actuator_register(&empty_actuator) == EFW_ERR_INVALID);
     CHECK(efw_algo_register(&empty_algo) == EFW_ERR_INVALID);
     CHECK(efw_module_register(&empty_module) == EFW_ERR_INVALID);
-    CHECK(efw_scheduler_register(&empty_task) == EFW_ERR_RANGE);
+    CHECK(efw_scheduler_register_descriptor(&empty_task) == EFW_ERR_RANGE);
     {
         static efw_sm_context_t empty_sm;
         CHECK(efw_sm_init(&empty_sm, "", 0, 0, 0u) == EFW_ERR_INVALID);
@@ -291,16 +350,18 @@ int main(void)
     CHECK(efw_hal_register(&middle_hal) == EFW_OK);
     CHECK(efw_hal_register(&last_hal) == EFW_OK);
     CHECK(efw_comm_register(&comm) == EFW_OK);
+    CHECK(efw_hal_get_handle("handle_hal", &hal_handle) == EFW_OK);
+    CHECK(efw_comm_get_handle("handle_comm", &comm_handle) == EFW_OK);
+    sensor.base.io = efw_io_handle_from_hal(hal_handle);
+    actuator.base.io = efw_io_handle_from_comm(comm_handle);
     CHECK(efw_sensor_register(&sensor) == EFW_OK);
     CHECK(efw_actuator_register(&actuator) == EFW_OK);
     CHECK(efw_algo_register(&algo) == EFW_OK);
-    CHECK(efw_scheduler_register(&task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&task) == EFW_OK);
 
-    CHECK(efw_hal_get_handle("handle_hal", &hal_handle) == EFW_OK);
     epoch_handle = hal_handle;
     CHECK(efw_hal_get_handle("middle_hal", &middle_handle) == EFW_OK);
     CHECK(efw_hal_get_handle("last_hal", &last_handle) == EFW_OK);
-    CHECK(efw_comm_get_handle("handle_comm", &comm_handle) == EFW_OK);
     CHECK(efw_sensor_get_handle("handle_sensor", &sensor_handle) == EFW_OK);
     CHECK(efw_actuator_get_handle("handle_actuator", &actuator_handle) == EFW_OK);
     CHECK(efw_algo_get_handle("handle_algo", &algo_handle) == EFW_OK);
@@ -324,10 +385,8 @@ int main(void)
     CHECK(bound_hal_handle == hal_handle);
     CHECK(efw_sensor_bind_hal_handle(sensor_handle, &bound_hal_handle) == EFW_OK);
     CHECK(bound_hal_handle == hal_handle);
-    CHECK(efw_sensor_bind_comm_handle(sensor_handle, &bound_comm_handle) == EFW_OK);
-    CHECK(bound_comm_handle == comm_handle);
-    CHECK(efw_actuator_bind_hal_handle(actuator_handle, &bound_hal_handle) == EFW_OK);
-    CHECK(bound_hal_handle == hal_handle);
+    CHECK(efw_sensor_bind_comm_handle(sensor_handle, &bound_comm_handle) == EFW_ERR_NOT_FOUND);
+    CHECK(efw_actuator_bind_hal_handle(actuator_handle, &bound_hal_handle) == EFW_ERR_NOT_FOUND);
     CHECK(efw_actuator_bind_comm_handle(actuator_handle, &bound_comm_handle) == EFW_OK);
     CHECK(bound_comm_handle == comm_handle);
 

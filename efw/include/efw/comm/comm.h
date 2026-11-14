@@ -33,6 +33,8 @@
 #include "efw/core/common.h"
 #include "efw/core/handle.h"
 #include "efw/hal/hal.h"
+#include "efw/io_base.h"
+#include <stddef.h>
 #include <stdint.h>
 
 /**
@@ -69,15 +71,17 @@ typedef enum {
  *                 可以返回 len < 期望值表示非阻塞读到部分数据
  */
 typedef struct {
-    const char *name;       /**< 全局唯一名称 */
+    efw_io_base_t base;     /**< 层身份：name/kind/ctx */
     efw_comm_type_t type;   /**< 通信类型 */
     const char *hal_name;   /**< 绑定的 HAL 名称 (注册时做存在性校验) */
-    void *ctx;              /**< 用户私有上下文 */
     efw_status_t (*open)(void *ctx);   /**< 打开通道回调 */
     efw_status_t (*close)(void *ctx);  /**< 关闭通道回调 */
     efw_status_t (*send)(void *ctx, const uint8_t *data, uint16_t len, uint16_t *actual);  /**< 发送回调 */
     efw_status_t (*recv)(void *ctx, uint8_t *data, uint16_t len, uint16_t *actual);        /**< 接收回调 */
 } efw_comm_ops_t;
+
+_Static_assert(offsetof(efw_comm_ops_t, base) == 0,
+               "efw_comm_ops_t must begin with efw_io_base_t");
 
 /** @brief Numeric COMM handle; zero is invalid. */
 typedef efw_handle_t efw_comm_handle_t;
@@ -90,40 +94,23 @@ efw_status_t efw_comm_registry_init(void);
 efw_status_t efw_comm_registry_init_pool(const efw_comm_ops_t **pool, size_t capacity);
 /** @brief 注册通信实例，并校验其 hal_name 引用。 */
 efw_status_t efw_comm_register(const efw_comm_ops_t *ops);
-/** @brief 按名称获取通信实例描述。 */
-efw_status_t efw_comm_get(const char *name, const efw_comm_ops_t **out_ops);
 /** @brief 在配置阶段把 COMM 名称解析为 numeric handle。 */
 efw_status_t efw_comm_get_handle(const char *name, efw_comm_handle_t *out_handle);
 /** @brief 按 numeric handle 获取 COMM 描述，不执行字符串查找。 */
 efw_status_t efw_comm_get_by_handle(efw_comm_handle_t handle, const efw_comm_ops_t **out_ops);
-/**
- * @brief 从注册表移除 COMM，不调用释放回调。
- * @return EFW_ERR_BUSY if Sensor/Actuator still reference this COMM.
- */
-efw_status_t efw_comm_unregister(const char *name);
 /** @brief 统计指定通信类型的实例数量。 */
 size_t efw_comm_count_by_type(efw_comm_type_t type);
 /** @brief 遍历当前 COMM；回调不应修改注册表。 */
 typedef void (*efw_comm_enumerate_fn)(const efw_comm_ops_t *ops, void *user);
 void efw_comm_enumerate(efw_comm_enumerate_fn fn, void *user);
-/** @brief 解析 COMM 的 hal_name 并返回对应 HAL。 */
-efw_status_t efw_comm_bind_hal(const char *comm_name, const efw_hal_ops_t **out_hal);
 /** @brief 在配置阶段解析 COMM 的 HAL 绑定句柄。 */
 efw_status_t efw_comm_bind_hal_handle(efw_comm_handle_t comm_handle, efw_hal_handle_t *out_hal_handle);
-/** @brief 调用可选 open 回调。 */
-efw_status_t efw_comm_open(const char *name);
 /** @brief 按 numeric handle 调用可选 open 回调。 */
 efw_status_t efw_comm_open_handle(efw_comm_handle_t handle);
-/** @brief 调用可选 close 回调。 */
-efw_status_t efw_comm_close(const char *name);
 /** @brief 按 numeric handle 调用可选 close 回调。 */
 efw_status_t efw_comm_close_handle(efw_comm_handle_t handle);
-/** @brief 调用 send 回调。 */
-efw_status_t efw_comm_send(const char *name, const uint8_t *data, uint16_t len, uint16_t *actual);
 /** @brief 按 numeric handle 调用 send 回调。 */
 efw_status_t efw_comm_send_handle(efw_comm_handle_t handle, const uint8_t *data, uint16_t len, uint16_t *actual);
-/** @brief 调用 recv 回调。 */
-efw_status_t efw_comm_recv(const char *name, uint8_t *data, uint16_t len, uint16_t *actual);
 /** @brief 按 numeric handle 调用 recv 回调。 */
 efw_status_t efw_comm_recv_handle(efw_comm_handle_t handle, uint8_t *data, uint16_t len, uint16_t *actual);
 

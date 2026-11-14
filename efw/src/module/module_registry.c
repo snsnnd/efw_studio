@@ -731,26 +731,6 @@ efw_status_t efw_module_get_by_handle(efw_module_handle_t handle,
     return EFW_OK;
 }
 
-efw_status_t efw_module_get_state(const char *name,
-                                  efw_module_lifecycle_state_t *out_state)
-{
-    const efw_module_ops_t *ops;
-    size_t index;
-    efw_status_t s;
-    if (!out_state) return EFW_ERR_INVALID;
-    *out_state = EFW_MODULE_STATE_REGISTERED;
-    if (module_registry_require_task_context() != EFW_OK) {
-        return efw_platform_require_task_context() != EFW_OK
-            ? EFW_ERR_INVALID_STATE : EFW_ERR_BUSY;
-    }
-    s = efw_module_get(name, &ops);
-    if (s != EFW_OK) return s;
-    s = module_index_for_ops(ops, &index);
-    if (s != EFW_OK) return s;
-    *out_state = g_module_states[index];
-    return EFW_OK;
-}
-
 efw_status_t efw_module_get_state_handle(efw_module_handle_t handle,
                                          efw_module_lifecycle_state_t *out_state)
 {

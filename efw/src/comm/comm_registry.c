@@ -30,6 +30,7 @@
 #include "efw/comm/comm.h"
 #include "efw/platform/platform.h"
 #include "internal/registry.h"
+#include "internal/io_internal.h"
 #include <stdatomic.h>
 
 #if EFW_ENABLE_COMM  /**< 编译开关：0 时整个文件被跳过 */
@@ -106,7 +107,7 @@ efw_status_t efw_comm_register(const efw_comm_ops_t *ops) {
     lifecycle_status = efw_registry_require_current(&g_comm_registry);
     if (lifecycle_status != EFW_OK) return lifecycle_status;
     /* send/recv 是协议层不可缺少的两个方向；open/close 则允许为空。 */
-    if (!ops || !efw_name_valid(ops->name) || !ops->send || !ops->recv ||
+    if (!ops || !efw_name_valid(ops->base.name) || !ops->send || !ops->recv ||
         (uint32_t)ops->type > (uint32_t)EFW_COMM_CUSTOM) {
         return EFW_ERR_INVALID;
     }
@@ -122,14 +123,14 @@ efw_status_t efw_comm_register(const efw_comm_ops_t *ops) {
 #endif
     }
 
-    efw_status_t s = efw_registry_add(&g_comm_registry, ops->name,
+    efw_status_t s = efw_registry_add(&g_comm_registry, ops->base.name,
                                       (uint32_t)ops->type, ops);
     if (s != EFW_OK) return s;
     if (ops->hal_name) {
         efw_status_t dependency_status = efw_dependency_add(
-            EFW_DEPENDENCY_COMM, ops->name, EFW_DEPENDENCY_HAL, ops->hal_name);
+            EFW_DEPENDENCY_COMM, ops->base.name, EFW_DEPENDENCY_HAL, ops->hal_name);
         if (dependency_status != EFW_OK) {
-            (void)efw_registry_remove(&g_comm_registry, ops->name);
+            (void)efw_registry_remove(&g_comm_registry, ops->base.name);
             return dependency_status;
         }
     }
@@ -239,31 +240,13 @@ efw_status_t efw_comm_bind_hal_handle(efw_comm_handle_t comm_handle,
 
 /* ====== 便捷操作 ====== */
 
-efw_status_t efw_comm_open(const char *name) {
-    const efw_comm_ops_t *ops;
-    efw_status_t lifecycle_status = comm_require_io(false);
-    if (lifecycle_status != EFW_OK) return lifecycle_status;
-    efw_status_t s = efw_comm_get(name, &ops);
-    if (s != EFW_OK) return s;
-    return ops->open ? ops->open(ops->ctx) : EFW_OK;  /* open 可空 */
-}
-
 efw_status_t efw_comm_open_handle(efw_comm_handle_t handle) {
     const efw_comm_ops_t *ops;
     efw_status_t lifecycle_status = comm_require_io(false);
     if (lifecycle_status != EFW_OK) return lifecycle_status;
     efw_status_t s = efw_comm_get_by_handle(handle, &ops);
     if (s != EFW_OK) return s;
-    return ops->open ? ops->open(ops->ctx) : EFW_OK;
-}
-
-efw_status_t efw_comm_close(const char *name) {
-    const efw_comm_ops_t *ops;
-    efw_status_t lifecycle_status = comm_require_io(true);
-    if (lifecycle_status != EFW_OK) return lifecycle_status;
-    efw_status_t s = efw_comm_get(name, &ops);
-    if (s != EFW_OK) return s;
-    return ops->close ? ops->close(ops->ctx) : EFW_OK;  /* close 可空 */
+    return ops->open ? ops->open(ops->base.ctx) : EFW_OK;
 }
 
 efw_status_t efw_comm_close_handle(efw_comm_handle_t handle) {
@@ -272,22 +255,13 @@ efw_status_t efw_comm_close_handle(efw_comm_handle_t handle) {
     if (lifecycle_status != EFW_OK) return lifecycle_status;
     efw_status_t s = efw_comm_get_by_handle(handle, &ops);
     if (s != EFW_OK) return s;
-    return ops->close ? ops->close(ops->ctx) : EFW_OK;
+    return ops->close ? ops->close(ops->base.ctx) : EFW_OK;
 }
 
 /**
  * @brief 发送数据——send 必填 (注册时已校验)
  * actual 输出参数告知实际发送字节数；非阻塞模式下 len > actual 是正常的。
  */
-efw_status_t efw_comm_send(const char *name, const uint8_t *data, uint16_t len, uint16_t *actual) {
-    const efw_comm_ops_t *ops;
-    efw_status_t lifecycle_status = comm_require_io(false);
-    if (lifecycle_status != EFW_OK) return lifecycle_status;
-    efw_status_t s = efw_comm_get(name, &ops);
-    if (s != EFW_OK) return s;
-    return ops->send(ops->ctx, data, len, actual);
-}
-
 efw_status_t efw_comm_send_handle(efw_comm_handle_t handle, const uint8_t *data,
                                   uint16_t len, uint16_t *actual) {
     const efw_comm_ops_t *ops;
@@ -295,21 +269,12 @@ efw_status_t efw_comm_send_handle(efw_comm_handle_t handle, const uint8_t *data,
     if (lifecycle_status != EFW_OK) return lifecycle_status;
     efw_status_t s = efw_comm_get_by_handle(handle, &ops);
     if (s != EFW_OK) return s;
-    return ops->send(ops->ctx, data, len, actual);
+    return ops->send(ops->base.ctx, data, len, actual);
 }
 
 /**
  * @brief 接收数据——recv 必填 (注册时已校验)
  */
-efw_status_t efw_comm_recv(const char *name, uint8_t *data, uint16_t len, uint16_t *actual) {
-    const efw_comm_ops_t *ops;
-    efw_status_t lifecycle_status = comm_require_io(false);
-    if (lifecycle_status != EFW_OK) return lifecycle_status;
-    efw_status_t s = efw_comm_get(name, &ops);
-    if (s != EFW_OK) return s;
-    return ops->recv(ops->ctx, data, len, actual);
-}
-
 efw_status_t efw_comm_recv_handle(efw_comm_handle_t handle, uint8_t *data,
                                   uint16_t len, uint16_t *actual) {
     const efw_comm_ops_t *ops;
@@ -317,7 +282,7 @@ efw_status_t efw_comm_recv_handle(efw_comm_handle_t handle, uint8_t *data,
     if (lifecycle_status != EFW_OK) return lifecycle_status;
     efw_status_t s = efw_comm_get_by_handle(handle, &ops);
     if (s != EFW_OK) return s;
-    return ops->recv(ops->ctx, data, len, actual);
+    return ops->recv(ops->base.ctx, data, len, actual);
 }
 
 #endif /* EFW_ENABLE_COMM */

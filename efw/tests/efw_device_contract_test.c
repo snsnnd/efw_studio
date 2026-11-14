@@ -81,19 +81,20 @@ static efw_status_t follower_right_write(void *ctx, const void *command, uint16_
 int main(void)
 {
     static const efw_sensor_ops_t sensor = {
-        "contract.line", EFW_SENSOR_LINE_TRACKING, 2u, 0, 0, 0, 0,
-        follower_sensor_read
+        { "contract.line", EFW_DEVICE_KIND_SENSOR, 0, 0, 0, 0 },
+        EFW_SENSOR_LINE_TRACKING, 2u, follower_sensor_read
     };
     static const efw_actuator_ops_t left_motor = {
-        "contract.left", EFW_ACTUATOR_MOTOR, 0, 0, 0, 0, 0, 0,
-        follower_left_write
+        { "contract.left", EFW_DEVICE_KIND_ACTUATOR, 0, 0, 0, 0 },
+        EFW_ACTUATOR_MOTOR, 0, 0, follower_left_write
     };
     static const efw_actuator_ops_t right_motor = {
-        "contract.right", EFW_ACTUATOR_MOTOR, 0, 0, 0, 0, 0, 0,
-        follower_right_write
+        { "contract.right", EFW_DEVICE_KIND_ACTUATOR, 0, 0, 0, 0 },
+        EFW_ACTUATOR_MOTOR, 0, 0, follower_right_write
     };
     static const efw_algo_ops_t pid = {
-        "contract.pid", EFW_ALGO_CONTROL, 0, follower_pid_run
+        { "contract.pid", EFW_COMPUTE_KIND_ALGORITHM, 0, 0, follower_pid_run },
+    EFW_ALGO_CONTROL
     };
     static float weights[2] = { -1.0f, 1.0f };
     efw_line_follower_t follower = { 0 };

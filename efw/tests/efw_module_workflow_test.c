@@ -84,18 +84,20 @@ static int test_schedule(void)
     };
     efw_scheduler_handle_t handle;
     efw_scheduler_handle_t duplicate;
+    efw_module_handle_t module_handle;
     const efw_scheduler_slot_t *slot;
     efw_module_lifecycle_state_t state;
 
     CHECK(reset() == 0);
     CHECK(efw_module_register(&scheduled) == EFW_OK);
+    CHECK(efw_module_get_handle(scheduled.name, &module_handle) == EFW_OK);
     CHECK(efw_scheduler_task_count() == 0u);
     CHECK(efw_module_init_all() == EFW_OK);
     CHECK(efw_module_start_all() == EFW_OK);
     CHECK(efw_scheduler_task_count() == 1u);
     CHECK(efw_module_get_scheduler_task_handle(scheduled.name, &handle) == EFW_OK);
     CHECK(efw_scheduler_get_by_handle(handle, &slot) == EFW_OK);
-    CHECK(slot->active && slot->def.period_ms == 10u);
+    CHECK(slot->active && slot->def.config.period_ms == 10u);
     CHECK(efw_module_start_all() == EFW_OK);
     CHECK(start_calls[0] == 1u);
     CHECK(efw_module_register_scheduler_task(scheduled.name, 0, &duplicate) == EFW_ERR_ALREADY_EXISTS);
@@ -109,18 +111,20 @@ static int test_schedule(void)
 
     CHECK(reset() == 0);
     CHECK(efw_module_register(&scheduled) == EFW_OK);
+    CHECK(efw_module_get_handle(scheduled.name, &module_handle) == EFW_OK);
     CHECK(efw_module_register_scheduler_task(scheduled.name, &slower_schedule, &handle) == EFW_OK);
     CHECK(efw_module_init_all() == EFW_OK);
     CHECK(efw_module_start_all() == EFW_OK);
     CHECK(efw_scheduler_get_by_handle(handle, &slot) == EFW_OK);
-    CHECK(slot->def.period_ms == 20u);
+    CHECK(slot->def.config.period_ms == 20u);
 
     CHECK(reset() == 0);
     CHECK(efw_module_register(&scheduled) == EFW_OK);
+    CHECK(efw_module_get_handle(scheduled.name, &module_handle) == EFW_OK);
     CHECK(efw_module_init_all() == EFW_OK);
     start_result = EFW_ERR_IO;
     CHECK(efw_module_start_all() == EFW_ERR_IO);
-    CHECK(efw_module_get_state(scheduled.name, &state) == EFW_OK);
+    CHECK(efw_module_get_state_handle(module_handle, &state) == EFW_OK);
     CHECK(state == EFW_MODULE_STATE_INITIALIZED);
     CHECK(efw_module_get_scheduler_task_handle(scheduled.name, &handle) == EFW_OK);
     CHECK(efw_scheduler_get_by_handle(handle, &slot) == EFW_OK);
@@ -134,10 +138,11 @@ static int test_schedule(void)
     CHECK(reset() == 0);
     CHECK(efw_scheduler_register_descriptor(&conflicting_task) == EFW_OK);
     CHECK(efw_module_register(&scheduled) == EFW_OK);
+    CHECK(efw_module_get_handle(scheduled.name, &module_handle) == EFW_OK);
     CHECK(efw_module_init_all() == EFW_OK);
     CHECK(efw_module_start_all() == EFW_ERR_ALREADY_EXISTS);
     CHECK(start_calls[0] == 0u);
-    CHECK(efw_module_get_state(scheduled.name, &state) == EFW_OK);
+    CHECK(efw_module_get_state_handle(module_handle, &state) == EFW_OK);
     CHECK(state == EFW_MODULE_STATE_INITIALIZED);
     CHECK(efw_dependency_count() == 0u);
     CHECK(efw_scheduler_unregister(scheduled.name) == EFW_OK);
@@ -147,6 +152,7 @@ static int test_schedule(void)
     /* Frozen startup is supported when the bridge was configured explicitly. */
     CHECK(reset() == 0);
     CHECK(efw_module_register(&scheduled) == EFW_OK);
+    CHECK(efw_module_get_handle(scheduled.name, &module_handle) == EFW_OK);
     CHECK(efw_module_init_all() == EFW_OK);
     CHECK(efw_module_register_scheduler_task(scheduled.name, 0, &handle) == EFW_OK);
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) == EFW_OK);
@@ -176,7 +182,7 @@ static int test_failures(void)
     CHECK(efw_module_init_all() == EFW_ERR_IO);
     CHECK(init_calls[0] == 1u && init_calls[1] == 0u && init_calls[2] == 0u);
     CHECK(init_calls[3] == 1u);
-    CHECK(efw_module_get_state(consumer.name, &state) == EFW_OK);
+    CHECK(efw_module_get_state_handle(handle, &state) == EFW_OK);
     CHECK(state == EFW_MODULE_STATE_REGISTERED);
     init_result = EFW_OK;
     CHECK(efw_module_init_all() == EFW_OK);
@@ -187,7 +193,7 @@ static int test_failures(void)
     CHECK(efw_module_start_all() == EFW_ERR_IO);
     CHECK(start_calls[0] == 1u && start_calls[1] == 0u && start_calls[2] == 0u);
     CHECK(start_calls[3] == 1u);
-    CHECK(efw_module_get_state(consumer.name, &state) == EFW_OK);
+    CHECK(efw_module_get_state_handle(handle, &state) == EFW_OK);
     CHECK(state == EFW_MODULE_STATE_INITIALIZED);
     start_result = EFW_OK;
     CHECK(efw_module_start_all() == EFW_OK);

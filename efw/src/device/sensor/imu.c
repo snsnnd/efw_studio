@@ -8,6 +8,7 @@
 
 #include "efw/core/config.h"
 #include "efw/device/sensor.h"
+#include "internal/device_internal.h"
 #include "efw/device/sensor/imu.h"
 
 #if EFW_ENABLE_SENSOR && EFW_ENABLE_SENSOR_IMU  /**< 双开关 */

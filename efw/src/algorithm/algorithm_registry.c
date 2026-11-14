@@ -58,7 +58,7 @@ static efw_status_t algorithm_run_ops(const efw_algo_ops_t *ops,
     if (index >= efw_registry_count(&g_algo_registry)) return EFW_ERR_INVALID_HANDLE;
     status = efw_execution_guard_try_acquire(&g_algo_execution_guards[index], ops);
     if (status != EFW_OK) return status;
-    status = ops->run(ops->ctx, in, in_size, out, out_size);
+    status = ops->base.run(ops->base.ctx, in, in_size, out, out_size);
     release_status = efw_execution_guard_release(&g_algo_execution_guards[index], ops);
     return release_status == EFW_OK ? status : release_status;
 }
@@ -100,26 +100,27 @@ efw_status_t efw_algo_register(const efw_algo_ops_t *ops) {
     if (lifecycle_status != EFW_OK) return lifecycle_status;
     lifecycle_status = efw_registry_require_current(&g_algo_registry);
     if (lifecycle_status != EFW_OK) return lifecycle_status;
-    if (!ops || !efw_name_valid(ops->name) || !ops->run ||
+    if (!ops || ops->base.kind != EFW_COMPUTE_KIND_ALGORITHM ||
+        !efw_name_valid(ops->base.name) || !ops->base.run ||
         (uint32_t)ops->type > (uint32_t)EFW_ALGO_CUSTOM) {
         efw_diag_set(EFW_ERR_INVALID, "algo", 0, "invalid ops");
         return EFW_ERR_INVALID;
     }
-    lifecycle_status = efw_registry_add(&g_algo_registry, ops->name,
+    lifecycle_status = efw_registry_add(&g_algo_registry, ops->base.name,
                                         (uint32_t)ops->type, ops);
     if (lifecycle_status == EFW_ERR_ALREADY_EXISTS) {
-        efw_diag_set(EFW_ERR_ALREADY_EXISTS, "algo", ops->name, "duplicate name");
+        efw_diag_set(EFW_ERR_ALREADY_EXISTS, "algo", ops->base.name, "duplicate name");
         return lifecycle_status;
     }
     if (lifecycle_status == EFW_ERR_FULL) {
-        efw_diag_set(EFW_ERR_FULL, "algo", ops->name, "pool full");
+        efw_diag_set(EFW_ERR_FULL, "algo", ops->base.name, "pool full");
         return lifecycle_status;
     }
     if (lifecycle_status != EFW_OK) return lifecycle_status;
     lifecycle_status = efw_execution_guard_init(
         &g_algo_execution_guards[efw_registry_count(&g_algo_registry) - 1u], ops);
     if (lifecycle_status != EFW_OK) {
-        (void)efw_registry_remove(&g_algo_registry, ops->name);
+        (void)efw_registry_remove(&g_algo_registry, ops->base.name);
         return lifecycle_status;
     }
     return EFW_OK;

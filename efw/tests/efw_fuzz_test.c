@@ -1,6 +1,7 @@
 #include "efw/efw.h"
 #include "internal/app_runtime.h"
 #include "internal/module_registry.h"
+#include "internal/io_internal.h"
 #include "internal/scheduler.h"
 #include "efw/io.h"
 #include "efw/platform/host.h"
@@ -103,8 +104,13 @@ static const efw_hal_async_ops_t fuzz_async_ops = {
 };
 
 static const efw_hal_ops_t fuzz_hal = {
-    "fuzz_hal", EFW_HAL_CUSTOM, 0u, 0,
-    fuzz_hal_init, fuzz_hal_read, fuzz_hal_write, fuzz_hal_ioctl,
+    { "fuzz_hal", EFW_IO_KIND_HAL, 0 },
+    EFW_HAL_CUSTOM,
+    0u,
+    fuzz_hal_init,
+    fuzz_hal_read,
+    fuzz_hal_write,
+    fuzz_hal_ioctl,
     &fuzz_async_ops
 };
 
@@ -114,12 +120,18 @@ static const efw_module_ops_t fuzz_module = {
     fuzz_module_callback, fuzz_module_callback, { 0 }, 0
 };
 
-static const efw_scheduler_task_def_t fuzz_task = {
-    "fuzz_task", 1u, fuzz_task_callback, 0,
-    0u, 0u,
-    EFW_MODULE_CRITICALITY_BEST_EFFORT,
-    EFW_MODULE_OVERRUN_RECORD,
-    EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+static const efw_scheduler_task_descriptor_t fuzz_task = {
+    .name = "fuzz_task",
+    .fn = fuzz_task_callback,
+    .ctx = 0,
+    .config = {
+        .period_ms = 1u,
+        .deadline_ms = 0u,
+        .budget_us = 0u,
+        .criticality = EFW_MODULE_CRITICALITY_BEST_EFFORT,
+        .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+        .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+    }
 };
 
 static const efw_module_config_t fuzz_module_schedule = {
@@ -172,28 +184,6 @@ static void fuzz_reset(uint32_t seed)
                                      g_async_buffer,
                                      sizeof(g_async_buffer),
                                      seed);
-}
-
-static void fuzz_io_step(uint32_t value)
-{
-    uint8_t data[8] = { 0 };
-    uint16_t actual = 0u;
-    const char *name = fuzz_name(value);
-
-    switch (value % 4u) {
-    case 0u:
-        (void)efw_hal_init_device(name);
-        break;
-    case 1u:
-        (void)efw_hal_read(name, data, sizeof(data), &actual);
-        break;
-    case 2u:
-        (void)efw_hal_write(name, data, sizeof(data), &actual);
-        break;
-    default:
-        (void)efw_hal_ioctl(name, value, data);
-        break;
-    }
 }
 
 static void fuzz_dependency_step(uint32_t value)
@@ -272,11 +262,9 @@ static void fuzz_async_step(uint32_t value)
 static void fuzz_inspect(uint32_t value)
 {
     const efw_scheduler_slot_t *scheduler_slot = 0;
-    efw_module_lifecycle_state_t module_state;
     efw_hal_async_state_t async_state;
 
     (void)efw_scheduler_get(fuzz_name(value), &scheduler_slot);
-    (void)efw_module_get_state("fuzz_module", &module_state);
     async_state = efw_hal_async_get_state(&g_async_request);
     (void)async_state;
     (void)efw_hal_async_get_result(&g_async_request);
@@ -299,7 +287,7 @@ static void fuzz_step(uint32_t *state)
         (void)efw_scheduler_tick(value & 31u);
         break;
     case 2u:
-        (void)efw_scheduler_register(&fuzz_task);
+        (void)efw_scheduler_register_descriptor(&fuzz_task);
         break;
     case 3u:
         (void)efw_scheduler_unregister(fuzz_name(value));
@@ -358,7 +346,7 @@ static void fuzz_step(uint32_t *state)
         (void)efw_hal_unregister(fuzz_name(value));
         break;
     case 20u:
-        fuzz_io_step(value);
+        (void)efw_hal_count();
         break;
     case 21u:
     case 22u:

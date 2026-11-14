@@ -56,6 +56,7 @@ endif()
 # IO: HAL registry, async HAL, STM32 adapter, COMM registry.
 if(EFW_BUILD_IO)
     add_library(efw_io STATIC
+        src/io/io_registry.c
         src/hal/hal_registry.c
         src/hal/hal_adapter_stm32.c
         src/hal/async.c
@@ -102,7 +103,7 @@ endif()
 # Logic: state machine and other control-flow helpers.
 if(EFW_BUILD_LOGIC)
     add_library(efw_logic STATIC
-        src/state/state_machine_registry.c
+        src/logic/state_machine.c
     )
     efw_apply_layer_defaults(efw_logic)
     target_link_libraries(efw_logic PUBLIC efw_core)
@@ -310,6 +311,26 @@ if(EFW_BUILD_TESTS)
     endif()
     add_test(NAME efw_algorithm_contract_test COMMAND efw_algorithm_contract_test)
 
+    add_executable(efw_io_test tests/efw_io_test.c)
+    target_link_libraries(efw_io_test PRIVATE efw)
+    target_compile_features(efw_io_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_io_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_io_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_io_test COMMAND efw_io_test)
+
+    add_executable(efw_logic_test tests/efw_logic_test.c)
+    target_link_libraries(efw_logic_test PRIVATE efw)
+    target_compile_features(efw_logic_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_logic_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_logic_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_logic_test COMMAND efw_logic_test)
+
     add_executable(efw_app_execution_test tests/efw_app_execution_test.c)
     target_link_libraries(efw_app_execution_test PRIVATE efw Threads::Threads)
     target_compile_features(efw_app_execution_test PRIVATE c_std_11)
@@ -379,26 +400,6 @@ if(EFW_BUILD_TESTS)
         target_compile_options(efw_command_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
     add_test(NAME efw_command_test COMMAND efw_command_test)
-
-    add_executable(efw_app_runtime_test tests/efw_app_runtime_test.c)
-    target_link_libraries(efw_app_runtime_test PRIVATE efw)
-    target_compile_features(efw_app_runtime_test PRIVATE c_std_11)
-    if(MSVC)
-        target_compile_options(efw_app_runtime_test PRIVATE /W4 /WX)
-    else()
-        target_compile_options(efw_app_runtime_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    endif()
-    add_test(NAME efw_app_runtime_test COMMAND efw_app_runtime_test)
-
-    add_executable(efw_generated_runtime_test tests/efw_generated_runtime_test.c)
-    target_link_libraries(efw_generated_runtime_test PRIVATE efw)
-    target_compile_features(efw_generated_runtime_test PRIVATE c_std_11)
-    if(MSVC)
-        target_compile_options(efw_generated_runtime_test PRIVATE /W4 /WX)
-    else()
-        target_compile_options(efw_generated_runtime_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    endif()
-    add_test(NAME efw_generated_runtime_test COMMAND efw_generated_runtime_test)
 
     add_executable(efw_host_concurrency_test tests/efw_host_concurrency_test.c)
     target_link_libraries(efw_host_concurrency_test PRIVATE efw Threads::Threads)

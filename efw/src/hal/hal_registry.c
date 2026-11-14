@@ -16,6 +16,7 @@
 #include "efw/hal/hal.h"
 #include "efw/platform/platform.h"
 #include "internal/registry.h"
+#include "internal/io_internal.h"
 #include <stdatomic.h>
 
 #if EFW_ENABLE_HAL  /**< 编译开关：0 时整个文件被跳过 */
@@ -93,17 +94,17 @@ efw_status_t efw_hal_register(const efw_hal_ops_t *ops) {
     lifecycle_status = efw_registry_require_current(&g_hal_registry);
     if (lifecycle_status != EFW_OK) return lifecycle_status;
     /* 注册是“验证 -> 查重 -> 容量检查 -> 保存指针”的原子逻辑序列。 */
-    if (!ops || !efw_name_valid(ops->name) ||
+    if (!ops || !efw_name_valid(ops->base.name) ||
         (uint32_t)ops->type > (uint32_t)EFW_HAL_CUSTOM) {
         efw_diag_set(EFW_ERR_INVALID, "hal", 0, "invalid ops");
         return EFW_ERR_INVALID;
     }
-    efw_status_t s = efw_registry_add(&g_hal_registry, ops->name,
+    efw_status_t s = efw_registry_add(&g_hal_registry, ops->base.name,
                                       (uint32_t)ops->type, ops);
     if (s == EFW_ERR_ALREADY_EXISTS) {
-        efw_diag_set(EFW_ERR_ALREADY_EXISTS, "hal", ops->name, "duplicate name");
+        efw_diag_set(EFW_ERR_ALREADY_EXISTS, "hal", ops->base.name, "duplicate name");
     } else if (s == EFW_ERR_FULL) {
-        efw_diag_set(EFW_ERR_FULL, "hal", ops->name, "pool full");
+        efw_diag_set(EFW_ERR_FULL, "hal", ops->base.name, "pool full");
     }
     return s;
 }
@@ -183,22 +184,13 @@ void efw_hal_enumerate(efw_hal_enumerate_fn fn, void *user) {
 
 /* ====== 便捷操作：查找 + 调用回调 ====== */
 
-efw_status_t efw_hal_init_device(const char *name) {
-    const efw_hal_ops_t *ops;
-    efw_status_t lifecycle_status = hal_require_io(false);
-    if (lifecycle_status != EFW_OK) return lifecycle_status;
-    efw_status_t s = efw_hal_get(name, &ops);
-    if (s != EFW_OK) return s;
-    return ops->init ? ops->init(ops->ctx) : EFW_OK;  /* init 可空 */
-}
-
 efw_status_t efw_hal_init_device_handle(efw_hal_handle_t handle) {
     const efw_hal_ops_t *ops;
     efw_status_t lifecycle_status = hal_require_io(false);
     if (lifecycle_status != EFW_OK) return lifecycle_status;
     efw_status_t s = efw_hal_get_by_handle(handle, &ops);
     if (s != EFW_OK) return s;
-    return ops->init ? ops->init(ops->ctx) : EFW_OK;
+    return ops->init ? ops->init(ops->base.ctx) : EFW_OK;
 }
 
 /**
@@ -207,16 +199,6 @@ efw_status_t efw_hal_init_device_handle(efw_hal_handle_t handle) {
  * read 接收 buf(缓冲区)、len(期望)、actual(实际读取字节数，输出参数)。
  * actual 让调用方知道实际读了多少——对 UART/SPI 等流式接口很重要。
  */
-efw_status_t efw_hal_read(const char *name, void *buf, uint16_t len, uint16_t *actual) {
-    const efw_hal_ops_t *ops;
-    efw_status_t lifecycle_status = hal_require_io(false);
-    if (lifecycle_status != EFW_OK) return lifecycle_status;
-    efw_status_t s = efw_hal_get(name, &ops);
-    if (s != EFW_OK) return s;
-    if (!ops->read) return EFW_ERR_INVALID;  /* read 是核心功能，不能为空 */
-    return ops->read(ops->ctx, buf, len, actual);
-}
-
 efw_status_t efw_hal_read_handle(efw_hal_handle_t handle, void *buf, uint16_t len, uint16_t *actual) {
     const efw_hal_ops_t *ops;
     efw_status_t lifecycle_status = hal_require_io(false);
@@ -224,22 +206,12 @@ efw_status_t efw_hal_read_handle(efw_hal_handle_t handle, void *buf, uint16_t le
     efw_status_t s = efw_hal_get_by_handle(handle, &ops);
     if (s != EFW_OK) return s;
     if (!ops->read) return EFW_ERR_INVALID;
-    return ops->read(ops->ctx, buf, len, actual);
+    return ops->read(ops->base.ctx, buf, len, actual);
 }
 
 /**
  * @brief 通过 HAL 写入数据
  */
-efw_status_t efw_hal_write(const char *name, const void *buf, uint16_t len, uint16_t *actual) {
-    const efw_hal_ops_t *ops;
-    efw_status_t lifecycle_status = hal_require_io(false);
-    if (lifecycle_status != EFW_OK) return lifecycle_status;
-    efw_status_t s = efw_hal_get(name, &ops);
-    if (s != EFW_OK) return s;
-    if (!ops->write) return EFW_ERR_INVALID;
-    return ops->write(ops->ctx, buf, len, actual);
-}
-
 efw_status_t efw_hal_write_handle(efw_hal_handle_t handle, const void *buf, uint16_t len, uint16_t *actual) {
     const efw_hal_ops_t *ops;
     efw_status_t lifecycle_status = hal_require_io(false);
@@ -247,7 +219,7 @@ efw_status_t efw_hal_write_handle(efw_hal_handle_t handle, const void *buf, uint
     efw_status_t s = efw_hal_get_by_handle(handle, &ops);
     if (s != EFW_OK) return s;
     if (!ops->write) return EFW_ERR_INVALID;
-    return ops->write(ops->ctx, buf, len, actual);
+    return ops->write(ops->base.ctx, buf, len, actual);
 }
 
 /**
@@ -256,16 +228,6 @@ efw_status_t efw_hal_write_handle(efw_hal_handle_t handle, const void *buf, uint
  * cmd=命令码 (用户自定义)，arg=参数指针。
  * 万能控制接口——避免了为每个配置项（波特率、通道、模式）定义专用 API。
  */
-efw_status_t efw_hal_ioctl(const char *name, uint32_t cmd, void *arg) {
-    const efw_hal_ops_t *ops;
-    efw_status_t lifecycle_status = hal_require_io(false);
-    if (lifecycle_status != EFW_OK) return lifecycle_status;
-    efw_status_t s = efw_hal_get(name, &ops);
-    if (s != EFW_OK) return s;
-    if (!ops->ioctl) return EFW_ERR_INVALID;
-    return ops->ioctl(ops->ctx, cmd, arg);
-}
-
 efw_status_t efw_hal_ioctl_handle(efw_hal_handle_t handle, uint32_t cmd, void *arg) {
     const efw_hal_ops_t *ops;
     efw_status_t lifecycle_status = hal_require_io(false);
@@ -273,7 +235,7 @@ efw_status_t efw_hal_ioctl_handle(efw_hal_handle_t handle, uint32_t cmd, void *a
     efw_status_t s = efw_hal_get_by_handle(handle, &ops);
     if (s != EFW_OK) return s;
     if (!ops->ioctl) return EFW_ERR_INVALID;
-    return ops->ioctl(ops->ctx, cmd, arg);
+    return ops->ioctl(ops->base.ctx, cmd, arg);
 }
 
 #endif /* EFW_ENABLE_HAL */

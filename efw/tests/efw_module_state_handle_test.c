@@ -28,9 +28,7 @@ static efw_status_t lifecycle_guard_init_nested_status;
 static efw_status_t lifecycle_guard_start_nested_status;
 static efw_status_t lifecycle_guard_bridge_status;
 static uint32_t module_enumerate_runs;
-static uint32_t sm_enumerate_runs;
 static efw_status_t module_enumerate_unregister_status;
-static efw_status_t sm_enumerate_unregister_status;
 
 static efw_status_t module_count(void *ctx)
 {
@@ -112,13 +110,6 @@ static void module_enumerate_callback(const efw_module_ops_t *ops, void *user)
     (void)user;
     ++module_enumerate_runs;
     module_enumerate_unregister_status = efw_module_unregister(ops->name);
-}
-
-static void sm_enumerate_callback(efw_sm_context_t *ctx, void *user)
-{
-    (void)user;
-    ++sm_enumerate_runs;
-    sm_enumerate_unregister_status = efw_sm_unregister(ctx->name);
 }
 
 static const efw_module_ops_t fault_module = {
@@ -261,28 +252,17 @@ int main(void)
     efw_scheduler_handle_t bound_task_handle;
     efw_scheduler_handle_t missing_policy_handle;
     efw_module_handle_t stale_module_handle;
-    efw_sm_handle_t primary_handle;
-    efw_sm_handle_t secondary_handle;
-    efw_sm_handle_t stale_sm_handle;
-    efw_sm_handle_t forbidden_sm_handle;
     const efw_module_ops_t *module_out;
     efw_module_lifecycle_state_t module_state;
     const efw_scheduler_slot_t *scheduler_out;
-    efw_sm_context_t *sm_out;
-    const efw_state_def_t *state_out;
-    const char *state_name;
-    uint32_t elapsed;
 
     CHECK(efw_init() == EFW_OK);
     CHECK(efw_platform_host_init() == EFW_OK);
     uninitialized_sm.name = "uninitialized";
     efw_platform_host_set_isr(true);
     CHECK(efw_module_register(&module_low) == EFW_ERR_INVALID_STATE);
-    CHECK(efw_sm_register(&uninitialized_sm) == EFW_ERR_INVALID_STATE);
     CHECK(efw_module_get(module_low.name, &module_out) == EFW_ERR_INVALID_STATE);
     CHECK(module_out == 0);
-    CHECK(efw_sm_get(uninitialized_sm.name, &sm_out) == EFW_ERR_INVALID_STATE);
-    CHECK(sm_out == 0);
     efw_platform_host_set_isr(false);
     module_fault_calls = 0u;
     module_fault_status = EFW_OK;
@@ -309,22 +289,26 @@ int main(void)
     lifecycle_guard_init_nested_status = EFW_OK;
     lifecycle_guard_start_nested_status = EFW_OK;
     lifecycle_guard_bridge_status = EFW_OK;
+    efw_module_handle_t guard_handle;
     CHECK(efw_module_register(&lifecycle_guard_module) == EFW_OK);
+    CHECK(efw_module_get_handle(lifecycle_guard_module.name, &guard_handle) == EFW_OK);
     CHECK(efw_module_init(lifecycle_guard_module.name) == EFW_OK);
     CHECK(lifecycle_guard_init_nested_status == EFW_ERR_BUSY);
 #if EFW_ENABLE_SCHEDULER
     CHECK(lifecycle_guard_bridge_status == EFW_ERR_BUSY);
 #endif
-    CHECK(efw_module_get_state(lifecycle_guard_module.name, &module_state) == EFW_OK);
+    CHECK(efw_module_get_state_handle(guard_handle, &module_state) == EFW_OK);
     CHECK(module_state == EFW_MODULE_STATE_INITIALIZED);
     CHECK(efw_module_start(lifecycle_guard_module.name) == EFW_OK);
     CHECK(lifecycle_guard_start_nested_status == EFW_ERR_BUSY);
-    CHECK(efw_module_get_state(lifecycle_guard_module.name, &module_state) == EFW_OK);
+    CHECK(efw_module_get_state_handle(guard_handle, &module_state) == EFW_OK);
     CHECK(module_state == EFW_MODULE_STATE_STARTED);
     CHECK(efw_module_stop(lifecycle_guard_module.name) == EFW_OK);
     CHECK(efw_module_unregister(lifecycle_guard_module.name) == EFW_OK);
     stop_failure_calls = 0u;
+    efw_module_handle_t stop_failure_module_handle;
     CHECK(efw_module_register(&stop_failure_module) == EFW_OK);
+    CHECK(efw_module_get_handle(stop_failure_module.name, &stop_failure_module_handle) == EFW_OK);
 #if EFW_ENABLE_SCHEDULER
     {
         efw_scheduler_handle_t stop_failure_handle;
@@ -338,7 +322,7 @@ int main(void)
         CHECK(stop_failure_calls == 1u);
         CHECK(efw_scheduler_get_by_handle(stop_failure_handle, &stop_failure_slot) == EFW_OK);
         CHECK(stop_failure_slot->active == 1u);
-        CHECK(efw_module_get_state(stop_failure_module.name, &module_state) == EFW_OK);
+        CHECK(efw_module_get_state_handle(stop_failure_module_handle, &module_state) == EFW_OK);
         CHECK(module_state == EFW_MODULE_STATE_STARTED);
         CHECK(efw_scheduler_pause_handle(stop_failure_handle) == EFW_OK);
         CHECK(efw_module_stop(stop_failure_module.name) == EFW_ERR_IO);
@@ -369,11 +353,8 @@ int main(void)
         CHECK(efw_module_unregister(scheduler_reset_module.name) == EFW_OK);
     }
 #endif
-    CHECK(efw_sm_register(&uninitialized_sm) == EFW_ERR_INVALID);
     CHECK(efw_sm_init(&uninitialized_sm, "invalid", &state_idle,
                      invalid_transitions, 1u) == EFW_ERR_INVALID);
-    CHECK(efw_sm_get(0, &sm_out) == EFW_ERR_INVALID);
-    CHECK(efw_sm_get("missing", 0) == EFW_ERR_INVALID);
     CHECK(efw_module_register(&module_low) == EFW_OK);
     CHECK(efw_module_register(&module_high) == EFW_OK);
     CHECK(efw_module_register_scheduler_task(module_low.name, 0,
@@ -387,8 +368,8 @@ int main(void)
     CHECK(module_out == &module_high);
     CHECK(efw_module_start_handle(high_handle) == EFW_ERR_NOT_READY);
     CHECK(efw_module_poll_handle(low_handle) == EFW_ERR_NOT_READY);
-    CHECK(efw_module_get_state(module_low.name, 0) == EFW_ERR_INVALID);
-    CHECK(efw_module_get_state(module_low.name, &module_state) == EFW_OK);
+    CHECK(efw_module_get_state_handle(low_handle, 0) == EFW_ERR_INVALID);
+    CHECK(efw_module_get_state_handle(low_handle, &module_state) == EFW_OK);
     CHECK(module_state == EFW_MODULE_STATE_REGISTERED);
     CHECK(efw_module_init_handle(low_handle) == EFW_OK);
     CHECK(efw_module_init_handle(low_handle) == EFW_OK);
@@ -409,8 +390,8 @@ int main(void)
     CHECK(bound_task_handle == high_task_handle);
     CHECK(efw_scheduler_get_by_handle(high_task_handle, &scheduler_out) == EFW_OK);
     CHECK(scheduler_out->active == 0u);
-    CHECK(scheduler_out->def.period_ms == module_high_schedule.period_ms);
-    CHECK(scheduler_out->def.criticality == module_high_schedule.criticality);
+    CHECK(scheduler_out->def.config.period_ms == module_high_schedule.period_ms);
+    CHECK(scheduler_out->def.config.criticality == module_high_schedule.criticality);
     CHECK(efw_module_poll_handle(high_handle) == EFW_ERR_NOT_READY);
     CHECK(efw_module_register_scheduler_task(module_high.name, 0,
                                               &missing_policy_handle) == EFW_ERR_ALREADY_EXISTS);
@@ -459,20 +440,12 @@ int main(void)
     CHECK(efw_module_register_scheduler_task(module_high.name, 0,
                                               &high_task_handle) == EFW_OK);
     CHECK(efw_scheduler_get_by_handle(high_task_handle, &scheduler_out) == EFW_OK);
-    CHECK(scheduler_out->def.period_ms == module_high_schedule.period_ms);
+    CHECK(scheduler_out->def.config.period_ms == module_high_schedule.period_ms);
 
     CHECK(efw_sm_init(&primary_sm, "handle_sm_primary", &state_idle,
                       transitions, 1u) == EFW_OK);
     CHECK(efw_sm_init(&secondary_sm, "handle_sm_secondary", &state_idle,
                       0, 0u) == EFW_OK);
-    CHECK(efw_sm_register(&primary_sm) == EFW_OK);
-    CHECK(efw_sm_register(&secondary_sm) == EFW_OK);
-    CHECK(efw_sm_get_handle(primary_sm.name, &primary_handle) == EFW_OK);
-    CHECK(efw_sm_get_handle(secondary_sm.name, &secondary_handle) == EFW_OK);
-    CHECK(efw_sm_get_by_handle(primary_handle, &sm_out) == EFW_OK);
-    CHECK(sm_out == &primary_sm);
-    CHECK(efw_sm_get_by_handle(secondary_handle, &sm_out) == EFW_OK);
-    CHECK(sm_out == &secondary_sm);
 
     module_enumerate_runs = 0u;
     module_enumerate_unregister_status = EFW_OK;
@@ -480,36 +453,19 @@ int main(void)
     CHECK(module_enumerate_runs == 3u);
     CHECK(module_enumerate_unregister_status == EFW_ERR_BUSY);
     CHECK(efw_module_count() == 3u);
-    sm_enumerate_runs = 0u;
-    sm_enumerate_unregister_status = EFW_OK;
-    efw_sm_enumerate(sm_enumerate_callback, 0);
-    CHECK(sm_enumerate_runs == 2u);
-    CHECK(sm_enumerate_unregister_status == EFW_ERR_BUSY);
-    CHECK(efw_sm_count() == 2u);
-    CHECK(efw_sm_get_by_handle(low_handle, &sm_out) == EFW_ERR_INVALID_HANDLE);
-    CHECK(efw_module_get_by_handle(primary_handle, &module_out) == EFW_ERR_INVALID_HANDLE);
+    CHECK(efw_module_get_by_handle(low_handle, &module_out) == EFW_OK);
 
-    CHECK(efw_sm_set_transitions_handle(primary_handle, transitions, 1u) == EFW_OK);
-    CHECK(efw_sm_set_transitions_handle(primary_handle, invalid_transitions, 1u) == EFW_ERR_INVALID);
-    CHECK(efw_sm_set_elapsed_handle(primary_handle, 100u) == EFW_OK);
-    CHECK(efw_sm_time_in_state_handle(primary_handle, &elapsed) == EFW_OK);
-    CHECK(elapsed == 100u);
-    CHECK(efw_sm_transition_to_handle(primary_handle, &state_run) == EFW_OK);
-    CHECK(efw_sm_transition_to_handle(primary_handle, &state_fail) == EFW_ERR_IO);
-    CHECK(efw_sm_current_state_handle(primary_handle, &state_name) == EFW_OK);
-    CHECK(efw_name_eq(state_name, "run"));
-    CHECK(efw_sm_current_def_handle(primary_handle, &state_out) == EFW_OK);
-    CHECK(state_out == &state_run);
-    CHECK(efw_sm_set_elapsed_handle(primary_handle, 150u) == EFW_OK);
-    CHECK(efw_sm_time_in_state_handle(primary_handle, &elapsed) == EFW_OK);
-    CHECK(elapsed == 50u);
-    CHECK(efw_sm_tick_handle(primary_handle) == EFW_OK);
-
-    CHECK(efw_sm_unregister(secondary_sm.name) == EFW_OK);
-    stale_sm_handle = secondary_handle;
-    CHECK(efw_sm_get_by_handle(stale_sm_handle, &sm_out) == EFW_ERR_INVALID_HANDLE);
-    CHECK(efw_sm_get_by_handle(primary_handle, &sm_out) == EFW_OK);
-    CHECK(sm_out == &primary_sm);
+    CHECK(efw_sm_set_transitions(&primary_sm, transitions, 1u) == EFW_OK);
+    CHECK(efw_sm_set_transitions(&primary_sm, invalid_transitions, 1u) == EFW_ERR_INVALID);
+    efw_sm_set_elapsed(&primary_sm, 100u);
+    CHECK(efw_sm_time_in_state(&primary_sm) == 100u);
+    CHECK(efw_sm_transition_to(&primary_sm, &state_run) == EFW_OK);
+    CHECK(efw_sm_transition_to(&primary_sm, &state_fail) == EFW_ERR_IO);
+    CHECK(efw_name_eq(efw_sm_current_state(&primary_sm), "run"));
+    CHECK(efw_sm_current_def(&primary_sm) == &state_run);
+    efw_sm_set_elapsed(&primary_sm, 150u);
+    CHECK(efw_sm_time_in_state(&primary_sm) == 50u);
+    CHECK(efw_sm_tick(&primary_sm) == EFW_OK);
 
     CHECK(efw_module_unregister(module_low.name) == EFW_OK);
     stale_module_handle = low_handle;
@@ -519,17 +475,16 @@ int main(void)
 
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) == EFW_OK);
     CHECK(efw_module_get_handle(module_high.name, &low_handle) == EFW_ERR_FROZEN);
-    CHECK(efw_sm_get_handle(primary_sm.name, &forbidden_sm_handle) == EFW_ERR_FROZEN);
-    CHECK(efw_sm_set_transitions_handle(primary_handle, transitions, 1u) == EFW_ERR_FROZEN);
+    CHECK(efw_sm_set_transitions(&primary_sm, transitions, 1u) == EFW_ERR_FROZEN);
     CHECK(efw_module_poll_handle(high_handle) == EFW_ERR_BUSY);
-    CHECK(efw_sm_set_elapsed_handle(primary_handle, 200u) == EFW_OK);
-    CHECK(efw_sm_tick_handle(primary_handle) == EFW_OK);
+    efw_sm_set_elapsed(&primary_sm, 200u);
+    CHECK(efw_sm_tick(&primary_sm) == EFW_OK);
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING) == EFW_OK);
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_MAINTENANCE) == EFW_OK);
     CHECK(efw_module_stop_handle(high_handle) == EFW_OK);
     CHECK(efw_scheduler_get_by_handle(high_task_handle, &scheduler_out) == EFW_OK);
     CHECK(scheduler_out->active == 0u);
-    CHECK(efw_sm_set_elapsed_handle(primary_handle, 250u) == EFW_OK);
+    efw_sm_set_elapsed(&primary_sm, 250u);
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_SAFE_STOP) == EFW_OK);
     CHECK(efw_module_init_handle(high_handle) == EFW_ERR_INVALID_STATE);
     CHECK(efw_module_start_handle(high_handle) == EFW_ERR_INVALID_STATE);
@@ -538,13 +493,13 @@ int main(void)
     CHECK(efw_module_get_state_handle(high_handle, &module_state) == EFW_OK);
     CHECK(module_state == EFW_MODULE_STATE_STOPPED);
     CHECK(efw_module_stop_handle(high_handle) == EFW_OK);
-    CHECK(efw_sm_tick_handle(primary_handle) == EFW_ERR_INVALID_STATE);
-    CHECK(efw_sm_transition_to_handle(primary_handle, &state_idle) == EFW_ERR_INVALID_STATE);
-    CHECK(efw_sm_set_elapsed_handle(primary_handle, 300u) == EFW_ERR_INVALID_STATE);
+    CHECK(efw_sm_tick(&primary_sm) == EFW_ERR_INVALID_STATE);
+    CHECK(efw_sm_transition_to(&primary_sm, &state_idle) == EFW_ERR_INVALID_STATE);
+    efw_sm_set_elapsed(&primary_sm, 300u);
+    CHECK(efw_sm_time_in_state(&primary_sm) == 150u);
 
     CHECK(efw_init() == EFW_OK);
     CHECK(efw_module_get_by_handle(high_handle, &module_out) == EFW_ERR_INVALID_HANDLE);
-    CHECK(efw_sm_get_by_handle(primary_handle, &sm_out) == EFW_ERR_INVALID_HANDLE);
     CHECK(efw_scheduler_get_by_handle(high_task_handle, &scheduler_out) == EFW_ERR_INVALID_HANDLE);
     CHECK(module_low_calls > 0u && module_high_calls > 0u);
     CHECK(state_tick_calls > 0u);

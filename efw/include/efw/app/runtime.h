@@ -9,9 +9,6 @@
 #include "efw/core/common.h"
 #include "efw/core/config.h"
 #include "efw/platform/platform.h"
-#if EFW_ENABLE_SCHEDULER
-#include "internal/scheduler.h"
-#endif
 #if EFW_ENABLE_MODULE && EFW_ENABLE_SCHEDULER
 #include "efw/module/module.h"
 #endif
@@ -57,7 +54,7 @@ static inline const efw_app_input_view_t *efw_app_multi_input_get(const efw_app_
     return 0;
 }
 
-/** @brief manifest 各阶段的无参数执行函数；返回错误会中止后续阶段。 */
+/** @brief 应用准备阶段的无参数执行函数；返回错误会中止准备。 */
 typedef efw_status_t (*efw_app_step_fn_t)(void);
 
 #if EFW_ENABLE_MODULE && EFW_ENABLE_SCHEDULER
@@ -130,133 +127,6 @@ typedef void (*efw_app_fault_fn_t)(const char *phase,
 
 /** @brief 表示本次追踪事件没有可用的耗时值。 */
 #define EFW_APP_TRACE_DURATION_UNKNOWN 0xFFFFFFFFu
-
-/** @brief Studio 生成运行时的初始化入口；没有初始化链时可以为空。 */
-typedef void (*efw_app_generated_init_fn_t)(void);
-
-/** @brief Studio 生成运行时的周期入口。 */
-typedef void (*efw_app_generated_tick_fn_t)(void);
-
-/**
- * @brief One generated topic exposed through the EFW Event boundary.
- *
- * The descriptor and name are borrowed. `payload_size == 0` denotes a void
- * topic; otherwise topic publish requires the exact configured payload size.
- */
-typedef struct {
-    uint16_t topic_id;
-    const char *name;
-    uint16_t payload_size;
-} efw_app_generated_topic_descriptor_t;
-
-/**
- * @brief Borrowed generated task/topic descriptors for the EFW boundary.
- *
- * The manifest and descriptor-array pointers are borrowed for the registration
- * call only; the runtime never frees or retains those wrapper objects. After
- * successful task registration, Scheduler has copied each descriptor/config,
- * but the `runtime` object and each task's `name`, `fn`, and `ctx` remain
- * borrowed until the generated tasks are unregistered. Topic metadata is
- * borrowed only for a publish call.
- */
-typedef struct {
-#if EFW_ENABLE_SCHEDULER
-    const efw_scheduler_task_descriptor_t *scheduler_tasks;
-#else
-    const void *scheduler_tasks;
-#endif
-    uint16_t scheduler_task_count;
-    const efw_app_generated_topic_descriptor_t *topics;
-    uint16_t topic_count;
-} efw_app_generated_manifest_t;
-
-/**
- * @brief 生成运行时与 EFW 应用边界的最小适配描述。
- *
- * 该适配器负责调用入口和接入应用追踪。旧的单 task API 保留兼容；生成代码
- * 可通过独立 manifest 提供 canonical Scheduler task/topic 描述，并由批量 API
- * 接入 EFW Scheduler/Event。`tick` 仍可作为未绑定 Scheduler 时的兼容入口。
- */
-typedef struct {
-    efw_app_generated_init_fn_t init;
-    efw_app_generated_tick_fn_t tick;
-} efw_app_generated_runtime_t;
-
-/**
- * @brief 应用启动阶段清单。
- *
- * 固定顺序为：初始化池 -> 注册平台 HAL -> 注册组件 -> 绑定句柄。所有
- * 指针均可为空；空步骤视为成功跳过。update_1ms 由应用周期性主动调用。
- */
-typedef struct {
-    efw_app_step_fn_t init_pools;
-    efw_app_step_fn_t register_platform;
-    efw_app_step_fn_t register_components;
-    efw_app_step_fn_t bind_handles;
-    efw_app_step_fn_t update_1ms;
-} efw_app_manifest_t;
-
-/**
- * @brief 执行 EFW 初始化和 manifest 启动阶段。
- *
- * The whole initialization transaction owns the App Runtime execution guard;
- * recursive or concurrent App Runtime entry returns EFW_ERR_BUSY.
- */
-efw_status_t efw_app_init(const efw_app_manifest_t *manifest);
-
-/** @brief 执行 manifest 的 1ms 更新步骤。 */
-efw_status_t efw_app_update_1ms(const efw_app_manifest_t *manifest);
-
-/**
- * @brief 调用生成运行时的可选初始化入口。
- *
- * The init callback is non-reentrant with generated tick/update/init entry
- * points and requires a non-RESET runtime lifecycle.
- */
-efw_status_t efw_app_generated_init(const efw_app_generated_runtime_t *runtime);
-
-/** @brief 调用生成运行时的周期入口；tick 入口不能为空。 */
-efw_status_t efw_app_generated_tick(const efw_app_generated_runtime_t *runtime);
-
-#if EFW_ENABLE_SCHEDULER
-/**
- * @brief 将生成运行时作为一个 Scheduler task 注册。
- *
- * runtime 是借用指针，必须在任务注销前保持有效；这是旧兼容路径，period_ms
- * 是整个生成 runtime 的外层 pump 周期。注册后
- * `efw_app_generated_tick(runtime)` 被视为重复 pump，返回 EFW_ERR_BUSY；调用
- * 必须发生在 CONFIGURING 阶段。拥有 task manifest 的新生成代码应使用下方
- * 批量 canonical descriptor API。
- */
-efw_status_t efw_app_generated_register_scheduler_task(const efw_app_generated_runtime_t *runtime,
-                                                        const char *name,
-                                                        uint32_t period_ms,
-                                                        efw_scheduler_handle_t *out_handle);
-
-/**
- * @brief Register every borrowed canonical task descriptor owned by a generated runtime.
- *
- * Registration is CONFIGURING-only and is all-or-nothing. Each descriptor gets
- * one Scheduler slot and one binding; a runtime with a registered descriptor
- * set cannot also be directly pumped through `efw_app_generated_tick()`.
- */
-efw_status_t efw_app_generated_register_scheduler_tasks(
-    const efw_app_generated_runtime_t *runtime,
-    const efw_app_generated_manifest_t *manifest);
-
-/** @brief Unregister every Scheduler task bound to a generated runtime. */
-efw_status_t efw_app_generated_unregister_scheduler_tasks(
-    const efw_app_generated_runtime_t *runtime);
-#endif
-
-#if EFW_ENABLE_EVENT
-/** @brief Publish a generated topic through the synchronous EFW Event API. */
-efw_status_t efw_app_generated_topic_publish(
-    const efw_app_generated_manifest_t *manifest,
-    uint16_t topic_index,
-    const void *data,
-    uint16_t size);
-#endif
 
 /** @brief 安装/清除应用追踪回调。 */
 void efw_app_set_trace_callback(efw_app_trace_fn_t callback, void *user);

@@ -28,7 +28,7 @@
  *   ① 实现传感器的 init 和 read 回调（内部调用 HAL 或 COMM API 完成实际 IO）
  *   ② 填充 efw_sensor_ops_t，指定 hal_name 或 comm_name
  *   ③ 调用 efw_sensor_register() 注册
- *   ④ 运行时调用 efw_sensor_read("sensor_name", &output) 获取数据
+ *   ④ 运行时调用 efw_sensor_read_handle(handle, &output) 获取数据
  */
 
 #ifndef EFW_SENSOR_REGISTRY_H
@@ -36,8 +36,10 @@
 
 #include "efw/core/common.h"
 #include "efw/core/handle.h"
+#include "efw/device_base.h"
 #include "efw/hal/hal.h"
 #include "efw/comm/comm.h"
+#include <stddef.h>
 
 /**
  * @brief 传感器类型枚举
@@ -68,15 +70,14 @@ typedef enum {
  *                      out 的类型由用户定义（如 float* 或自定义结构体指针）
  */
 typedef struct {
-    const char *name;           /**< 全局唯一名称 */
+    efw_device_base_t base;     /**< 层身份、IO 绑定与 init/deinit */
     efw_sensor_type_t type;     /**< 传感器类型 */
     uint8_t channel_count;      /**< 通道数 (用户定义，仅作标记) */
-    const char *hal_name;       /**< 绑定的 HAL 名称 (可空) */
-    const char *comm_name;      /**< 绑定的 COMM 名称 (可空) */
-    void *ctx;                  /**< 用户私有上下文 */
-    efw_status_t (*init)(void *ctx);            /**< 初始化回调 */
     efw_status_t (*read)(void *ctx, void *out, uint16_t out_size);  /**< 读取回调 (必填, out_size=输出缓冲区字节数) */
 } efw_sensor_ops_t;
+
+_Static_assert(offsetof(efw_sensor_ops_t, base) == 0,
+               "efw_sensor_ops_t must begin with efw_device_base_t");
 
 /** @brief Numeric sensor handle; zero is invalid. */
 typedef efw_handle_t efw_sensor_handle_t;
@@ -89,14 +90,10 @@ efw_status_t efw_sensor_registry_init(void);
 efw_status_t efw_sensor_registry_init_pool(const efw_sensor_ops_t **pool, size_t capacity);
 /** @brief 注册传感器并校验其 HAL/COMM 名称引用。 */
 efw_status_t efw_sensor_register(const efw_sensor_ops_t *ops);
-/** @brief 按名称获取传感器描述。 */
-efw_status_t efw_sensor_get(const char *name, const efw_sensor_ops_t **out_ops);
 /** @brief 在配置阶段把传感器名称解析为 numeric handle。 */
 efw_status_t efw_sensor_get_handle(const char *name, efw_sensor_handle_t *out_handle);
 /** @brief 按 numeric handle 获取传感器描述，不执行字符串查找。 */
 efw_status_t efw_sensor_get_by_handle(efw_sensor_handle_t handle, const efw_sensor_ops_t **out_ops);
-/** @brief 移除传感器指针，不调用释放回调。 */
-efw_status_t efw_sensor_unregister(const char *name);
 /** @brief 返回已注册传感器数量。 */
 size_t efw_sensor_count(void);
 /** @brief 遍历传感器注册表。 */
@@ -104,20 +101,12 @@ typedef void (*efw_sensor_enumerate_fn)(const efw_sensor_ops_t *ops, void *user)
 void efw_sensor_enumerate(efw_sensor_enumerate_fn fn, void *user);
 /** @brief 统计指定传感器类型的数量。 */
 size_t efw_sensor_count_by_type(efw_sensor_type_t type);
-/** @brief 解析传感器的 hal_name 并返回对应 HAL。 */
-efw_status_t efw_sensor_bind_hal(const char *sensor_name, const efw_hal_ops_t **out_hal);
 /** @brief 在配置阶段解析传感器的 HAL 绑定句柄。 */
 efw_status_t efw_sensor_bind_hal_handle(efw_sensor_handle_t sensor_handle, efw_hal_handle_t *out_hal_handle);
-/** @brief 解析传感器的 comm_name 并返回对应 COMM。 */
-efw_status_t efw_sensor_bind_comm(const char *sensor_name, const efw_comm_ops_t **out_comm);
 /** @brief 在配置阶段解析传感器的 COMM 绑定句柄。 */
 efw_status_t efw_sensor_bind_comm_handle(efw_sensor_handle_t sensor_handle, efw_comm_handle_t *out_comm_handle);
-/** @brief 调用传感器的可选 init 回调。 */
-efw_status_t efw_sensor_init_device(const char *name);
 /** @brief 按 numeric handle 调用传感器的可选 init 回调。 */
 efw_status_t efw_sensor_init_device_handle(efw_sensor_handle_t handle);
-/** @brief 调用传感器 read 回调，将数据写入 out。 */
-efw_status_t efw_sensor_read(const char *name, void *out, uint16_t out_size);
 /** @brief 按 numeric handle 调用传感器 read 回调。 */
 efw_status_t efw_sensor_read_handle(efw_sensor_handle_t handle, void *out, uint16_t out_size);
 

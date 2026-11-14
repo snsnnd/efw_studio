@@ -30,6 +30,7 @@
 #include "efw/device/sensor.h"
 #include "efw/platform/platform.h"
 #include "internal/registry.h"
+#include "internal/io_internal.h"
 #include <stdatomic.h>
 
 #if EFW_ENABLE_SENSOR
@@ -96,58 +97,76 @@ efw_status_t efw_sensor_register(const efw_sensor_ops_t *ops) {
     if (lifecycle_status != EFW_OK) return lifecycle_status;
     lifecycle_status = efw_registry_require_current(&g_sensor_registry);
     if (lifecycle_status != EFW_OK) return lifecycle_status;
-    if (!ops || !efw_name_valid(ops->name) || !ops->read ||
+    if (!ops || ops->base.kind != EFW_DEVICE_KIND_SENSOR ||
+        !efw_name_valid(ops->base.name) || !ops->read ||
         (uint32_t)ops->type > (uint32_t)EFW_SENSOR_CUSTOM) {
         efw_diag_set(EFW_ERR_INVALID, "sensor", 0, "invalid ops");
         return EFW_ERR_INVALID;
     }
-    /* 先验证外部引用，再把传感器放入表中，保证注册成功即表示依赖可解析。 */
-    if (ops->hal_name) {
+    /* 先验证 IO 绑定，再把传感器放入表中，保证注册成功即表示依赖可解析。 */
+    if (ops->base.io != 0u) {
+        uint8_t io_tag = (uint8_t)(ops->base.io >> EFW_HANDLE_TAG_SHIFT);
+        if (io_tag == EFW_HANDLE_TAG_HAL) {
 #if EFW_ENABLE_HAL
-        const efw_hal_ops_t *hal;
-        efw_status_t s = efw_hal_get(ops->hal_name, &hal);
-        if (s != EFW_OK) return s;
+            const efw_hal_ops_t *hal;
+            efw_status_t s = efw_hal_get_by_handle(
+                efw_io_handle_to_hal(ops->base.io), &hal);
+            if (s != EFW_OK) return s;
 #else
-        return EFW_ERR_INVALID;
+            return EFW_ERR_INVALID;
 #endif
-    }
-    if (ops->comm_name) {
+        } else if (io_tag == EFW_HANDLE_TAG_COMM) {
 #if EFW_ENABLE_COMM
-        const efw_comm_ops_t *comm;
-        efw_status_t s = efw_comm_get(ops->comm_name, &comm);
-        if (s != EFW_OK) return s;
+            const efw_comm_ops_t *comm;
+            efw_status_t s = efw_comm_get_by_handle(
+                efw_io_handle_to_comm(ops->base.io), &comm);
+            if (s != EFW_OK) return s;
 #else
-        return EFW_ERR_INVALID;
+            return EFW_ERR_INVALID;
 #endif
+        } else {
+            return EFW_ERR_INVALID;
+        }
     }
-    efw_status_t s = efw_registry_add(&g_sensor_registry, ops->name,
+    efw_status_t s = efw_registry_add(&g_sensor_registry, ops->base.name,
                                       (uint32_t)ops->type, ops);
     if (s == EFW_ERR_ALREADY_EXISTS) {
-        efw_diag_set(EFW_ERR_ALREADY_EXISTS, "sensor", ops->name, "duplicate name");
+        efw_diag_set(EFW_ERR_ALREADY_EXISTS, "sensor", ops->base.name, "duplicate name");
         return s;
     }
     if (s == EFW_ERR_FULL) {
-        efw_diag_set(EFW_ERR_FULL, "sensor", ops->name, "pool full");
+        efw_diag_set(EFW_ERR_FULL, "sensor", ops->base.name, "pool full");
         return s;
     }
     if (s != EFW_OK) return s;
-    if (ops->hal_name) {
-        efw_status_t dependency_status = efw_dependency_add(
-            EFW_DEPENDENCY_SENSOR, ops->name, EFW_DEPENDENCY_HAL, ops->hal_name);
-        if (dependency_status != EFW_OK) {
-            (void)efw_registry_remove(&g_sensor_registry, ops->name);
-            return dependency_status;
-        }
-    }
-    if (ops->comm_name) {
-        efw_status_t dependency_status = efw_dependency_add(
-            EFW_DEPENDENCY_SENSOR, ops->name, EFW_DEPENDENCY_COMM, ops->comm_name);
-        if (dependency_status != EFW_OK) {
-            if (ops->hal_name) {
-                (void)efw_dependency_remove(EFW_DEPENDENCY_SENSOR, ops->name,
-                                             EFW_DEPENDENCY_HAL, ops->hal_name);
+    if (ops->base.io != 0u) {
+        uint8_t io_tag = (uint8_t)(ops->base.io >> EFW_HANDLE_TAG_SHIFT);
+        efw_status_t dependency_status = EFW_ERR_INVALID;
+        if (io_tag == EFW_HANDLE_TAG_HAL) {
+#if EFW_ENABLE_HAL
+            const efw_hal_ops_t *hal;
+            dependency_status = efw_hal_get_by_handle(
+                efw_io_handle_to_hal(ops->base.io), &hal);
+            if (dependency_status == EFW_OK) {
+                dependency_status = efw_dependency_add(
+                    EFW_DEPENDENCY_SENSOR, ops->base.name,
+                    EFW_DEPENDENCY_HAL, hal->base.name);
             }
-            (void)efw_registry_remove(&g_sensor_registry, ops->name);
+#endif
+        } else if (io_tag == EFW_HANDLE_TAG_COMM) {
+#if EFW_ENABLE_COMM
+            const efw_comm_ops_t *comm;
+            dependency_status = efw_comm_get_by_handle(
+                efw_io_handle_to_comm(ops->base.io), &comm);
+            if (dependency_status == EFW_OK) {
+                dependency_status = efw_dependency_add(
+                    EFW_DEPENDENCY_SENSOR, ops->base.name,
+                    EFW_DEPENDENCY_COMM, comm->base.name);
+            }
+#endif
+        }
+        if (dependency_status != EFW_OK) {
+            (void)efw_registry_remove(&g_sensor_registry, ops->base.name);
             return dependency_status;
         }
     }
@@ -234,8 +253,10 @@ efw_status_t efw_sensor_bind_hal(const char *sensor_name, const efw_hal_ops_t **
     const efw_sensor_ops_t *sensor;
     efw_status_t s = efw_sensor_get(sensor_name, &sensor);
     if (s != EFW_OK) return s;
-    if (!sensor->hal_name) return EFW_ERR_NOT_FOUND;
-    return efw_hal_get(sensor->hal_name, out_hal);
+    if ((uint8_t)(sensor->base.io >> EFW_HANDLE_TAG_SHIFT) != EFW_HANDLE_TAG_HAL) {
+        return EFW_ERR_NOT_FOUND;
+    }
+    return efw_hal_get_by_handle(efw_io_handle_to_hal(sensor->base.io), out_hal);
 #else
     EFW_UNUSED(sensor_name); EFW_UNUSED(out_hal);
     return EFW_ERR_INVALID;
@@ -251,8 +272,11 @@ efw_status_t efw_sensor_bind_hal_handle(efw_sensor_handle_t sensor_handle,
     *out_hal_handle = 0u;
     s = efw_sensor_get_by_handle(sensor_handle, &sensor);
     if (s != EFW_OK) return s;
-    if (!sensor->hal_name) return EFW_ERR_NOT_FOUND;
-    return efw_hal_get_handle(sensor->hal_name, out_hal_handle);
+    if ((uint8_t)(sensor->base.io >> EFW_HANDLE_TAG_SHIFT) != EFW_HANDLE_TAG_HAL) {
+        return EFW_ERR_NOT_FOUND;
+    }
+    *out_hal_handle = efw_io_handle_to_hal(sensor->base.io);
+    return EFW_OK;
 #else
     EFW_UNUSED(sensor_handle); EFW_UNUSED(out_hal_handle);
     return EFW_ERR_INVALID;
@@ -264,8 +288,10 @@ efw_status_t efw_sensor_bind_comm(const char *sensor_name, const efw_comm_ops_t 
     const efw_sensor_ops_t *sensor;
     efw_status_t s = efw_sensor_get(sensor_name, &sensor);
     if (s != EFW_OK) return s;
-    if (!sensor->comm_name) return EFW_ERR_NOT_FOUND;
-    return efw_comm_get(sensor->comm_name, out_comm);
+    if ((uint8_t)(sensor->base.io >> EFW_HANDLE_TAG_SHIFT) != EFW_HANDLE_TAG_COMM) {
+        return EFW_ERR_NOT_FOUND;
+    }
+    return efw_comm_get_by_handle(efw_io_handle_to_comm(sensor->base.io), out_comm);
 #else
     EFW_UNUSED(sensor_name); EFW_UNUSED(out_comm);
     return EFW_ERR_INVALID;
@@ -281,8 +307,11 @@ efw_status_t efw_sensor_bind_comm_handle(efw_sensor_handle_t sensor_handle,
     *out_comm_handle = 0u;
     s = efw_sensor_get_by_handle(sensor_handle, &sensor);
     if (s != EFW_OK) return s;
-    if (!sensor->comm_name) return EFW_ERR_NOT_FOUND;
-    return efw_comm_get_handle(sensor->comm_name, out_comm_handle);
+    if ((uint8_t)(sensor->base.io >> EFW_HANDLE_TAG_SHIFT) != EFW_HANDLE_TAG_COMM) {
+        return EFW_ERR_NOT_FOUND;
+    }
+    *out_comm_handle = efw_io_handle_to_comm(sensor->base.io);
+    return EFW_OK;
 #else
     EFW_UNUSED(sensor_handle); EFW_UNUSED(out_comm_handle);
     return EFW_ERR_INVALID;
@@ -298,7 +327,7 @@ efw_status_t efw_sensor_init_device(const char *name) {
     if (lifecycle_status != EFW_OK) return lifecycle_status;
     efw_status_t s = efw_sensor_get(name, &ops);
     if (s != EFW_OK) return s;
-    return ops->init ? ops->init(ops->ctx) : EFW_OK;
+    return ops->base.init ? ops->base.init(ops->base.ctx) : EFW_OK;
 }
 
 efw_status_t efw_sensor_init_device_handle(efw_sensor_handle_t handle) {
@@ -307,7 +336,7 @@ efw_status_t efw_sensor_init_device_handle(efw_sensor_handle_t handle) {
     if (lifecycle_status != EFW_OK) return lifecycle_status;
     efw_status_t s = efw_sensor_get_by_handle(handle, &ops);
     if (s != EFW_OK) return s;
-    return ops->init ? ops->init(ops->ctx) : EFW_OK;
+    return ops->base.init ? ops->base.init(ops->base.ctx) : EFW_OK;
 }
 
 /**
@@ -321,7 +350,7 @@ efw_status_t efw_sensor_read(const char *name, void *out, uint16_t out_size) {
     if (!out || out_size == 0u) return EFW_ERR_INVALID;
     efw_status_t s = efw_sensor_get(name, &ops);
     if (s != EFW_OK) return s;
-    return ops->read(ops->ctx, out, out_size);
+    return ops->read(ops->base.ctx, out, out_size);
 }
 
 efw_status_t efw_sensor_read_handle(efw_sensor_handle_t handle, void *out, uint16_t out_size) {
@@ -331,7 +360,7 @@ efw_status_t efw_sensor_read_handle(efw_sensor_handle_t handle, void *out, uint1
     if (!out || out_size == 0u) return EFW_ERR_INVALID;
     efw_status_t s = efw_sensor_get_by_handle(handle, &ops);
     if (s != EFW_OK) return s;
-    return ops->read(ops->ctx, out, out_size);
+    return ops->read(ops->base.ctx, out, out_size);
 }
 
 #endif /* EFW_ENABLE_SENSOR */

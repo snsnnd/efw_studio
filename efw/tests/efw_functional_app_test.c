@@ -160,7 +160,7 @@ static int test_configuration(void)
     CHECK(efw_app_add_dependency(&app, provider_handle, consumer_handle) == EFW_ERR_INVALID);
     CHECK(efw_app_add_module(&app, &legacy, &handle) == EFW_OK);
     CHECK(efw_scheduler_get(legacy.name, &slot) == EFW_OK);
-    CHECK(slot->def.period_ms == 5u && slot->def.budget_us == 100u);
+    CHECK(slot->def.config.period_ms == 5u && slot->def.config.budget_us == 100u);
     CHECK(efw_app_start(&app) == EFW_OK);
     CHECK(efw_app_step(&app) == EFW_OK);
     CHECK(log_count == 1u && log_ids[0] == 0u); /* zero period is lifecycle-only. */

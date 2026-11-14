@@ -59,7 +59,7 @@ typedef struct {
 /**
  * @brief 读取超声波传感器数据
  *
- * 内部委托给通用 efw_sensor_read()。
+ * 内部委托给通用 efw_sensor_read_handle()。
  * 用户需要在注册的超声波传感器的 read 回调中触发测量并填充 distance_m。
  *
  * 注意：超声波传感器通常需要数百微秒到数十毫秒才能完成一次测量

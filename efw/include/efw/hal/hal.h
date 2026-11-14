@@ -22,7 +22,7 @@
  *   ① 定义自己的 HAL 上下文结构体（如 adc_ctx_t），存放硬件基地址、DMA 句柄等
  *   ② 实现 init/read/write/ioctl 回调函数
  *   ③ 填充 efw_hal_ops_t，调用 efw_hal_register() 注册
- *   ④ 上层通过 efw_hal_read("adc1", ...) 等方式访问（名称查找）
+ *   ④ 上层通过 efw_hal_read_handle(handle, ...) 等方式访问（handle 查找）
  */
 
 #ifndef EFW_HAL_REGISTRY_H
@@ -31,6 +31,8 @@
 #include "efw/core/common.h"
 #include "efw/core/handle.h"
 #include "efw/hal/async.h"
+#include "efw/io_base.h"
+#include <stddef.h>
 #include <stdint.h>
 
 /**
@@ -74,16 +76,18 @@ typedef enum {
  * @field async    可选的 IRQ/DMA 异步 start/cancel 能力表
  */
 typedef struct {
-    const char *name;       /**< 全局唯一名称标识 */
+    efw_io_base_t base;     /**< 层身份：name/kind/ctx */
     efw_hal_type_t type;    /**< 硬件类型 */
     uint8_t bus_id;         /**< 总线编号 (如 1 表示 UART1, I2C1 等) */
-    void *ctx;              /**< 用户私有上下文 (指向芯片外设句柄等) */
     efw_status_t (*init)(void *ctx);    /**< 初始化回调 */
     efw_status_t (*read)(void *ctx, void *buf, uint16_t len, uint16_t *actual);  /**< 读取回调 */
     efw_status_t (*write)(void *ctx, const void *buf, uint16_t len, uint16_t *actual); /**< 写入回调 */
     efw_status_t (*ioctl)(void *ctx, uint32_t cmd, void *arg); /**< 通用控制回调 */
     const efw_hal_async_ops_t *async; /**< 可选异步能力 */
 } efw_hal_ops_t;
+
+_Static_assert(offsetof(efw_hal_ops_t, base) == 0,
+               "efw_hal_ops_t must begin with efw_io_base_t");
 
 /** @brief Numeric HAL handle; zero is invalid. */
 typedef efw_handle_t efw_hal_handle_t;
@@ -96,36 +100,21 @@ efw_status_t efw_hal_registry_init(void);
 efw_status_t efw_hal_registry_init_pool(const efw_hal_ops_t **pool, size_t capacity);
 /** @brief 注册 HAL；ops、name 和上下文由调用方保持有效。 */
 efw_status_t efw_hal_register(const efw_hal_ops_t *ops);
-/** @brief 按唯一名称获取 HAL 描述。 */
-efw_status_t efw_hal_get(const char *name, const efw_hal_ops_t **out_ops);
 /** @brief 在配置阶段把 HAL 名称解析为 numeric handle。 */
 efw_status_t efw_hal_get_handle(const char *name, efw_hal_handle_t *out_handle);
 /** @brief 按 numeric handle 获取 HAL 描述，不执行字符串查找。 */
 efw_status_t efw_hal_get_by_handle(efw_hal_handle_t handle, const efw_hal_ops_t **out_ops);
-/**
- * @brief 从注册表移除 HAL，不调用释放回调。
- * @return EFW_ERR_BUSY if COMM/Sensor/Actuator still reference this HAL.
- */
-efw_status_t efw_hal_unregister(const char *name);
 /** @brief 返回当前 HAL 数量。 */
 size_t efw_hal_count(void);
 /** @brief 遍历当前 HAL；回调不应修改注册表。 */
 typedef void (*efw_hal_enumerate_fn)(const efw_hal_ops_t *ops, void *user);
 void efw_hal_enumerate(efw_hal_enumerate_fn fn, void *user);
-/** @brief 按名称调用 HAL 的可选 init 回调。 */
-efw_status_t efw_hal_init_device(const char *name);
 /** @brief 按 numeric handle 调用 HAL 的可选 init 回调。 */
 efw_status_t efw_hal_init_device_handle(efw_hal_handle_t handle);
-/** @brief 按名称调用 HAL 的 read 回调。 */
-efw_status_t efw_hal_read(const char *name, void *buf, uint16_t len, uint16_t *actual);
 /** @brief 按 numeric handle 调用 HAL 的 read 回调。 */
 efw_status_t efw_hal_read_handle(efw_hal_handle_t handle, void *buf, uint16_t len, uint16_t *actual);
-/** @brief 按名称调用 HAL 的 write 回调。 */
-efw_status_t efw_hal_write(const char *name, const void *buf, uint16_t len, uint16_t *actual);
 /** @brief 按 numeric handle 调用 HAL 的 write 回调。 */
 efw_status_t efw_hal_write_handle(efw_hal_handle_t handle, const void *buf, uint16_t len, uint16_t *actual);
-/** @brief 按名称调用 HAL 的 ioctl 回调。 */
-efw_status_t efw_hal_ioctl(const char *name, uint32_t cmd, void *arg);
 /** @brief 按 numeric handle 调用 HAL 的 ioctl 回调。 */
 efw_status_t efw_hal_ioctl_handle(efw_hal_handle_t handle, uint32_t cmd, void *arg);
 

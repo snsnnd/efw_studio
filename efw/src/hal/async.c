@@ -2,6 +2,7 @@
 #include "efw/core/lifecycle.h"
 #include "efw/hal/async.h"
 #include "efw/hal/hal.h"
+#include "internal/io_internal.h"
 #include "efw/platform/platform.h"
 
 #if EFW_ENABLE_HAL
@@ -185,7 +186,7 @@ static efw_status_t async_start_ops(const efw_hal_ops_t *ops,
     if (!ops || !ops->async || !ops->async->start) return EFW_ERR_UNSUPPORTED;
     s = async_mark_pending(request);
     if (s != EFW_OK) return s;
-    s = ops->async->start(ops->ctx, request);
+    s = ops->async->start(ops->base.ctx, request);
     if (s != EFW_OK && efw_hal_async_get_state(request) == EFW_HAL_ASYNC_PENDING) {
         (void)efw_hal_async_fail(request, s);
     }
@@ -207,7 +208,7 @@ static efw_status_t async_cancel_ops(const efw_hal_ops_t *ops,
         return EFW_ERR_INVALID_STATE;
     }
 
-    s = ops->async->cancel(ops->ctx, request);
+    s = ops->async->cancel(ops->base.ctx, request);
     if (s != EFW_OK) return s;
 
     critical_state = efw_platform_critical_enter();

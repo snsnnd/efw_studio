@@ -63,11 +63,6 @@ efw_status_t efw_init(void) {
     if (s != EFW_OK) return s;
 #endif
 
-#if EFW_ENABLE_STATE_MACHINE
-    s = efw_sm_registry_init();
-    if (s != EFW_OK) return s;
-#endif
-
 #if EFW_ENABLE_EVENT
     s = efw_topic_clear();
     if (s != EFW_OK) return s;

@@ -8,6 +8,7 @@
 
 #include "efw/core/config.h"
 #include "efw/device/sensor.h"
+#include "internal/device_internal.h"
 #include "efw/device/sensor/encoder.h"
 
 #if EFW_ENABLE_SENSOR && EFW_ENABLE_SENSOR_ENCODER  /**< 双开关 */

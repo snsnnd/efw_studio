@@ -65,7 +65,7 @@ typedef struct {
 /**
  * @brief 读取自定义传感器数据 (泛型版本)
  *
- * 对 efw_sensor_read() 的直接包装，out 是 void* 类型。
+ * 对 efw_sensor_read_handle() 的直接包装，out 是 void* 类型。
  * 调用方需要确保 out 的大小和类型与传感器 read 回调匹配。
  *
  * @param name 传感器注册名称

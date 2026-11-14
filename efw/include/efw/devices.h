@@ -10,6 +10,7 @@
 
 #include "efw/core/config.h"
 #include "efw/io.h"
+#include "efw/device_base.h"
 
 #if EFW_ENABLE_SENSOR
 #include "efw/device/sensor.h"

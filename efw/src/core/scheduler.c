@@ -183,34 +183,6 @@ static void scheduler_emit_fault(const efw_scheduler_fault_event_t *event)
     g_fault_dispatching = 0u;
 }
 
-static void descriptor_from_legacy(efw_scheduler_task_descriptor_t *out,
-                                   const efw_scheduler_task_def_t *task)
-{
-    out->name = task->name;
-    out->fn = task->fn;
-    out->ctx = task->ctx;
-    out->config.period_ms = task->period_ms;
-    out->config.deadline_ms = task->deadline_ms;
-    out->config.budget_us = task->budget_us;
-    out->config.criticality = task->criticality;
-    out->config.overrun_policy = task->overrun_policy;
-    out->config.callback_failure_policy = task->callback_failure_policy;
-}
-
-static void legacy_from_descriptor(efw_scheduler_task_def_t *out,
-                                   const efw_scheduler_task_descriptor_t *task)
-{
-    out->name = task->name;
-    out->period_ms = task->config.period_ms;
-    out->fn = task->fn;
-    out->ctx = task->ctx;
-    out->deadline_ms = task->config.deadline_ms;
-    out->budget_us = task->config.budget_us;
-    out->criticality = task->config.criticality;
-    out->overrun_policy = task->config.overrun_policy;
-    out->callback_failure_policy = task->config.callback_failure_policy;
-}
-
 // 注册 canonical descriptor 前校验静态定义是否合法，拦截非法参数。
 static efw_status_t validate_descriptor(const efw_scheduler_task_descriptor_t *task) {
     if (!task || !task->fn) return EFW_ERR_INVALID;
@@ -232,14 +204,14 @@ static efw_status_t validate_descriptor(const efw_scheduler_task_descriptor_t *t
 /* 清理槽位中的运行时状态；任务定义按值内嵌，这里仅清空字段，不涉及释放。 */
 static void clear_slot(efw_scheduler_slot_t *slot) {
     slot->def.name = 0;
-    slot->def.period_ms = 0;
     slot->def.fn = 0;
     slot->def.ctx = 0;
-    slot->def.deadline_ms = 0;
-    slot->def.budget_us = 0;
-    slot->def.criticality = EFW_MODULE_CRITICALITY_BEST_EFFORT;
-    slot->def.overrun_policy = EFW_MODULE_OVERRUN_RECORD;
-    slot->def.callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK;
+    slot->def.config.period_ms = 0;
+    slot->def.config.deadline_ms = 0;
+    slot->def.config.budget_us = 0;
+    slot->def.config.criticality = EFW_MODULE_CRITICALITY_BEST_EFFORT;
+    slot->def.config.overrun_policy = EFW_MODULE_OVERRUN_RECORD;
+    slot->def.config.callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK;
     slot->next_release_ms = 0;
     slot->last_exec_ms = 0;
     slot->run_count = 0;
@@ -376,8 +348,8 @@ static efw_status_t scheduler_register_descriptor_at_impl(
         return s;
     }
     clear_slot(&g_slots[slot_index]);
-    /* 按值拷贝 canonical descriptor 的兼容视图；借用指针本身不复制对象。 */
-    legacy_from_descriptor(&g_slots[slot_index].def, task);
+    /* 按值拷贝 canonical descriptor；借用指针本身不复制对象。 */
+    g_slots[slot_index].def = *task;
     g_slots[slot_index].next_release_ms = first_release_ms;
     g_slots[slot_index].active = 1;
     g_task_order[g_task_n++] = (uint16_t)slot_index;
@@ -415,23 +387,6 @@ efw_status_t efw_scheduler_register_descriptor_at(
     s = validate_descriptor(task);
     if (s != EFW_OK) return s;
     return scheduler_register_descriptor_at_impl(task, first_release_ms);
-}
-
-efw_status_t efw_scheduler_register(const efw_scheduler_task_def_t *task)
-{
-    efw_scheduler_task_descriptor_t descriptor;
-    if (!task) return efw_scheduler_register_descriptor(NULL);
-    descriptor_from_legacy(&descriptor, task);
-    return efw_scheduler_register_descriptor(&descriptor);
-}
-
-efw_status_t efw_scheduler_register_at(const efw_scheduler_task_def_t *task,
-                                       uint32_t first_release_ms)
-{
-    efw_scheduler_task_descriptor_t descriptor;
-    if (!task) return efw_scheduler_register_descriptor_at(NULL, first_release_ms);
-    descriptor_from_legacy(&descriptor, task);
-    return efw_scheduler_register_descriptor_at(&descriptor, first_release_ms);
 }
 
 // 注销任务
@@ -687,7 +642,7 @@ efw_status_t efw_scheduler_tick(uint32_t elapsed_ms) {
         // 没到执行时间，跳过本次任务
 
         /* 如果 tick 迟到多个周期，只执行一次，把其余释放记为 skipped。 */
-        uint32_t skipped = (uint32_t)lateness / slot->def.period_ms;
+        uint32_t skipped = (uint32_t)lateness / slot->def.config.period_ms;
         slot->missed_releases = saturating_add_u32(slot->missed_releases, skipped);
 
         if (slot->run_count != 0u) {
@@ -705,7 +660,7 @@ efw_status_t efw_scheduler_tick(uint32_t elapsed_ms) {
         }
         // 记录本次任务迟到多少 ms，更新最大迟到统计
 
-        slot->next_release_ms += (skipped + 1u) * slot->def.period_ms;
+        slot->next_release_ms += (skipped + 1u) * slot->def.config.period_ms;
         // 计算下一次到期时间：跳过已经错过的skipped个周期，再前进 1 个周期
 
         slot->last_exec_ms = now_ms;
@@ -749,16 +704,16 @@ efw_status_t efw_scheduler_tick(uint32_t elapsed_ms) {
         }
         // 执行用户任务回调，测量运行耗时
 
-        uint64_t budget_us = slot->def.budget_us != 0u
-            ? (uint64_t)slot->def.budget_us
-            : (uint64_t)slot->def.period_ms * 1000u;
+        uint64_t budget_us = slot->def.config.budget_us != 0u
+            ? (uint64_t)slot->def.config.budget_us
+            : (uint64_t)slot->def.config.period_ms * 1000u;
         bool budget_overrun = (uint64_t)slot->last_runtime_us > budget_us;
         if (budget_overrun) {
             slot->overrun_count = saturating_add_u32(slot->overrun_count, 1u);
         }
 
-        uint64_t deadline_us = (uint64_t)(slot->def.deadline_ms != 0u
-            ? slot->def.deadline_ms : slot->def.period_ms) * 1000u;
+        uint64_t deadline_us = (uint64_t)(slot->def.config.deadline_ms != 0u
+            ? slot->def.config.deadline_ms : slot->def.config.period_ms) * 1000u;
         uint64_t elapsed_to_completion_us =
             (uint64_t)slot->last_start_lateness_ms * 1000u + slot->last_runtime_us;
         bool deadline_missed = elapsed_to_completion_us > deadline_us;
@@ -791,7 +746,7 @@ efw_status_t efw_scheduler_tick(uint32_t elapsed_ms) {
         }
 
         efw_status_t policy_status = EFW_OK;
-        bool safety_escalation = slot->def.criticality == EFW_MODULE_CRITICALITY_SAFETY &&
+        bool safety_escalation = slot->def.config.criticality == EFW_MODULE_CRITICALITY_SAFETY &&
             (callback_status != EFW_OK || budget_overrun || deadline_missed);
         if (safety_escalation) {
             fault_flags |= EFW_SCHEDULER_FAULT_SAFETY_ESCALATION;
@@ -799,7 +754,7 @@ efw_status_t efw_scheduler_tick(uint32_t elapsed_ms) {
             policy_status = callback_status != EFW_OK ? callback_status : EFW_ERR_DEADLINE;
             fail_tick = true;
         } else if (callback_status != EFW_OK) {
-            switch ((efw_module_callback_failure_policy_t)slot->def.callback_failure_policy) {
+            switch ((efw_module_callback_failure_policy_t)slot->def.config.callback_failure_policy) {
             case EFW_MODULE_CALLBACK_FAILURE_PAUSE_TASK:
                 slot->active = 0u;
                 break;
@@ -814,9 +769,9 @@ efw_status_t efw_scheduler_tick(uint32_t elapsed_ms) {
         }
 
         if (!safety_escalation && (budget_overrun || deadline_missed)) {
-            switch ((efw_module_overrun_policy_t)slot->def.overrun_policy) {
+            switch ((efw_module_overrun_policy_t)slot->def.config.overrun_policy) {
             case EFW_MODULE_OVERRUN_SKIP_NEXT:
-                slot->next_release_ms += slot->def.period_ms;
+                slot->next_release_ms += slot->def.config.period_ms;
                 slot->missed_releases = saturating_add_u32(slot->missed_releases, 1u);
                 break;
             case EFW_MODULE_OVERRUN_FAIL_TICK:

@@ -1,6 +1,9 @@
 #include "efw/efw.h"
 #include "internal/app_runtime.h"
 #include "internal/module_registry.h"
+#include "internal/io_internal.h"
+#include "internal/device_internal.h"
+#include "internal/compute_internal.h"
 #include "efw/compute.h"
 #include "efw/devices.h"
 #include "efw/io.h"
@@ -103,29 +106,38 @@ static efw_status_t run_algorithm(void *ctx, const void *in, uint16_t in_size,
 int main(void)
 {
     static const efw_hal_ops_t hal = {
-        "dependency_hal", EFW_HAL_GPIO, 0u, 0, 0, 0, 0, 0, 0
-    };
+    { "dependency_hal", EFW_IO_KIND_HAL, 0 },
+    EFW_HAL_GPIO,
+    0u,
+    0,
+    0,
+    0,
+    0,
+    0
+};
     static const efw_comm_ops_t comm = {
-        "dependency_comm", EFW_COMM_UART, "dependency_hal", 0,
-        0, 0, send_data, recv_data
+    { "dependency_comm", EFW_IO_KIND_COMM, 0 },
+    EFW_COMM_UART,
+    "dependency_hal",
+    0,
+    0,
+    send_data,
+    recv_data
+};
+    static efw_sensor_ops_t sensor = {
+        { "dependency_sensor", EFW_DEVICE_KIND_SENSOR, 0, 0, 0, 0 },
+        EFW_SENSOR_CUSTOM, 1u, read_sensor
     };
-    static const efw_sensor_ops_t sensor = {
-        "dependency_sensor", EFW_SENSOR_CUSTOM, 1u,
-        "dependency_hal", "dependency_comm", 0, 0, read_sensor
-    };
-    static const efw_actuator_ops_t actuator = {
-        "dependency_actuator", EFW_ACTUATOR_CUSTOM,
-        "dependency_hal", "dependency_comm", 0, 0, 0, 0, write_actuator
+    static efw_actuator_ops_t actuator = {
+        { "dependency_actuator", EFW_DEVICE_KIND_ACTUATOR, 0, 0, 0, 0 },
+        EFW_ACTUATOR_CUSTOM, 0, 0, write_actuator
     };
     static const efw_algo_ops_t algorithm = {
-        "dependency_algorithm", EFW_ALGO_CUSTOM, 0, run_algorithm
-    };
-    static const efw_state_def_t initial_state = {
-        "dependency_state", 0, 0, 0, 0
+        { "dependency_algorithm", EFW_COMPUTE_KIND_ALGORITHM, 0, 0, run_algorithm },
+    EFW_ALGO_CUSTOM
     };
     efw_hal_handle_t hal_handle;
     efw_comm_handle_t comm_handle;
-    static efw_sm_context_t state_machine;
     const efw_hal_ops_t *hal_out;
     const efw_comm_ops_t *comm_out;
 
@@ -151,33 +163,27 @@ int main(void)
                              EFW_DEPENDENCY_CUSTOM, "cycle_a") == EFW_ERR_INVALID);
     CHECK(efw_dependency_count() == 2u);
     CHECK(efw_algo_register(&algorithm) == EFW_OK);
-    CHECK(efw_sm_init(&state_machine, "dependency_state_machine", &initial_state, 0, 0u) == EFW_OK);
-    CHECK(efw_sm_register(&state_machine) == EFW_OK);
     CHECK(efw_dependency_add(EFW_DEPENDENCY_CUSTOM, "algorithm_user",
-                             EFW_DEPENDENCY_ALGORITHM, algorithm.name) == EFW_OK);
-    CHECK(efw_dependency_add(EFW_DEPENDENCY_CUSTOM, "state_user",
-                             EFW_DEPENDENCY_STATE_MACHINE, state_machine.name) == EFW_OK);
-    CHECK(efw_algo_unregister(algorithm.name) == EFW_ERR_BUSY);
-    CHECK(efw_sm_unregister(state_machine.name) == EFW_ERR_BUSY);
+                             EFW_DEPENDENCY_ALGORITHM, algorithm.base.name) == EFW_OK);
+    CHECK(efw_algo_unregister(algorithm.base.name) == EFW_ERR_BUSY);
     CHECK(efw_dependency_remove(EFW_DEPENDENCY_CUSTOM, "algorithm_user",
-                                EFW_DEPENDENCY_ALGORITHM, algorithm.name) == EFW_OK);
-    CHECK(efw_dependency_remove(EFW_DEPENDENCY_CUSTOM, "state_user",
-                                EFW_DEPENDENCY_STATE_MACHINE, state_machine.name) == EFW_OK);
-    CHECK(efw_algo_unregister(algorithm.name) == EFW_OK);
-    CHECK(efw_sm_unregister(state_machine.name) == EFW_OK);
+                                EFW_DEPENDENCY_ALGORITHM, algorithm.base.name) == EFW_OK);
+    CHECK(efw_algo_unregister(algorithm.base.name) == EFW_OK);
     CHECK(efw_hal_register(&hal) == EFW_OK);
     CHECK(efw_comm_register(&comm) == EFW_OK);
+    CHECK(efw_hal_get_handle(hal.base.name, &hal_handle) == EFW_OK);
+    CHECK(efw_comm_get_handle(comm.base.name, &comm_handle) == EFW_OK);
+    sensor.base.io = efw_io_handle_from_comm(comm_handle);
+    actuator.base.io = efw_io_handle_from_comm(comm_handle);
     CHECK(efw_sensor_register(&sensor) == EFW_OK);
     CHECK(efw_actuator_register(&actuator) == EFW_OK);
-    CHECK(efw_hal_get_handle(hal.name, &hal_handle) == EFW_OK);
-    CHECK(efw_comm_get_handle(comm.name, &comm_handle) == EFW_OK);
 
-    CHECK(efw_comm_unregister(comm.name) == EFW_ERR_BUSY);
-    CHECK(efw_hal_unregister(hal.name) == EFW_ERR_BUSY);
-    CHECK(efw_sensor_unregister(sensor.name) == EFW_OK);
-    CHECK(efw_actuator_unregister(actuator.name) == EFW_OK);
-    CHECK(efw_comm_unregister(comm.name) == EFW_OK);
-    CHECK(efw_hal_unregister(hal.name) == EFW_OK);
+    CHECK(efw_comm_unregister(comm.base.name) == EFW_ERR_BUSY);
+    CHECK(efw_hal_unregister(hal.base.name) == EFW_ERR_BUSY);
+    CHECK(efw_sensor_unregister(sensor.base.name) == EFW_OK);
+    CHECK(efw_actuator_unregister(actuator.base.name) == EFW_OK);
+    CHECK(efw_comm_unregister(comm.base.name) == EFW_OK);
+    CHECK(efw_hal_unregister(hal.base.name) == EFW_OK);
     CHECK(efw_comm_get_by_handle(comm_handle, &comm_out) == EFW_ERR_INVALID_HANDLE);
     CHECK(efw_hal_get_by_handle(hal_handle, &hal_out) == EFW_ERR_INVALID_HANDLE);
 

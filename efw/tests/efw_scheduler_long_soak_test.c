@@ -49,19 +49,31 @@ static efw_status_t configure_runtime(void)
 int main(void)
 {
     static const uint32_t steady_runtime_cycles = 100u;
-    static const efw_scheduler_task_def_t soak_task = {
-        "scheduler_soak_task", 10u, measured_task,
-        (void *)&steady_runtime_cycles, 0u, 0u,
-        EFW_MODULE_CRITICALITY_NORMAL,
-        EFW_MODULE_OVERRUN_RECORD,
-        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+    static const efw_scheduler_task_descriptor_t soak_task = {
+        .name = "scheduler_soak_task",
+        .fn = measured_task,
+        .ctx = (void *)&steady_runtime_cycles,
+        .config = {
+            .period_ms = 10u,
+            .deadline_ms = 0u,
+            .budget_us = 0u,
+            .criticality = EFW_MODULE_CRITICALITY_NORMAL,
+            .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+            .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+        }
     };
-    static const efw_scheduler_task_def_t delayed_task = {
-        "scheduler_delayed_task", 10u, measured_task,
-        (void *)&steady_runtime_cycles, 5u, 50u,
-        EFW_MODULE_CRITICALITY_NORMAL,
-        EFW_MODULE_OVERRUN_RECORD,
-        EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+    static const efw_scheduler_task_descriptor_t delayed_task = {
+        .name = "scheduler_delayed_task",
+        .fn = measured_task,
+        .ctx = (void *)&steady_runtime_cycles,
+        .config = {
+            .period_ms = 10u,
+            .deadline_ms = 5u,
+            .budget_us = 50u,
+            .criticality = EFW_MODULE_CRITICALITY_NORMAL,
+            .overrun_policy = EFW_MODULE_OVERRUN_RECORD,
+            .callback_failure_policy = EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK
+        }
     };
     const efw_scheduler_slot_t *slot;
 
@@ -69,7 +81,7 @@ int main(void)
     task_runs = 0u;
     efw_platform_host_set_time(0u, 0u);
     efw_platform_host_set_cycle_counter(0u);
-    CHECK(efw_scheduler_register(&soak_task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&soak_task) == EFW_OK);
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) == EFW_OK);
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING) == EFW_OK);
 
@@ -94,7 +106,7 @@ int main(void)
     task_runs = 0u;
     efw_platform_host_set_time(UINT32_MAX - 5u, 0u);
     efw_platform_host_set_cycle_counter(UINT32_MAX - 20u);
-    CHECK(efw_scheduler_register(&soak_task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&soak_task) == EFW_OK);
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) == EFW_OK);
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING) == EFW_OK);
     efw_platform_host_set_time(4u, 0u);
@@ -110,7 +122,7 @@ int main(void)
     task_runs = 0u;
     efw_platform_host_set_time(0u, 0u);
     efw_platform_host_set_cycle_counter(0u);
-    CHECK(efw_scheduler_register(&delayed_task) == EFW_OK);
+    CHECK(efw_scheduler_register_descriptor(&delayed_task) == EFW_OK);
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) == EFW_OK);
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING) == EFW_OK);
     efw_platform_host_set_time(10u, 0u);

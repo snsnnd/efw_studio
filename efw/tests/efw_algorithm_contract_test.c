@@ -1,5 +1,6 @@
 #include "efw/efw.h"
 #include "internal/app_runtime.h"
+#include "internal/compute_internal.h"
 #include "efw/compute.h"
 #include "efw/algorithm/control/pid.h"
 #include "efw/algorithm/control/ramp.h"
@@ -34,7 +35,8 @@ static efw_status_t recursive_algorithm(void *ctx,
 }
 
 static const efw_algo_ops_t recursive_ops = {
-    "recursive", EFW_ALGO_CUSTOM, &nested_status, recursive_algorithm
+    { "recursive", EFW_COMPUTE_KIND_ALGORITHM, &nested_status, 0, recursive_algorithm },
+    EFW_ALGO_CUSTOM
 };
 
 int main(void)
