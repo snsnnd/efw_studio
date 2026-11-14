@@ -139,6 +139,9 @@ static const efw_sensor_ops_t encoder = {
 | Cortex-M4 | 裁剪（关 COMM/ACTUATOR/ALGORITHM/STATE_MACHINE） | 编译通过，零告警 |
 
 全功能 Cortex-M4 目标产物：Code 62,784 B、RO 4,512 B、RW 292 B、ZI 8,744 B。
+裁剪配置（关 COMM/ACTUATOR/ALGORITHM/STATE_MACHINE）：Code 45,514 B、RO 3,748 B、RW 136 B、ZI 7,581 B。
+
+> 参考：STM32F103C8（64KB Flash / 20KB RAM）放不下全功能配置（约 67KB ROM），但裁剪配置约 49KB ROM、8KB RAM 可以放下。
 
 ## 目录
 
