@@ -56,21 +56,4 @@ typedef struct {
     float distance_m;       /**< 测量距离 (米) */
 } efw_ultrasonic_data_t;
 
-/**
- * @brief 读取超声波传感器数据
- *
- * 内部委托给通用 efw_sensor_read_handle()。
- * 用户需要在注册的超声波传感器的 read 回调中触发测量并填充 distance_m。
- *
- * 注意：超声波传感器通常需要数百微秒到数十毫秒才能完成一次测量
- * （声速约 340m/s，测 4m 需要约 23ms 往返时间）。
- * 如果 read 回调是阻塞等待的，注意不要在高速控制循环中调用。
- * 推荐方案：使用中断/DMA 在后台触发测量，read 仅读取已完成的结果。
- *
- * @param name 传感器注册名称 (如 "ultrasonic_front", "ultrasonic_left")
- * @param out  输出数据指针 (efw_ultrasonic_data_t*，不能为空)
- * @return EFW_OK 成功, EFW_ERR_INVALID 参数错误
- */
-efw_status_t efw_ultrasonic_read(const char *name, efw_ultrasonic_data_t *out);
-
 #endif

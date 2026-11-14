@@ -1,4 +1,5 @@
 #include "efw/efw.h"
+#include "efw_test_init.h"
 #include "internal/app_runtime.h"
 #include "internal/module_registry.h"
 #include "internal/io_internal.h"
@@ -141,7 +142,7 @@ int main(void)
     const efw_hal_ops_t *hal_out;
     const efw_comm_ops_t *comm_out;
 
-    CHECK(efw_init() == EFW_OK);
+    CHECK(efw_test_init() == EFW_OK);
     CHECK(efw_dependency_count() == 0u);
     CHECK(efw_dependency_init() == EFW_ERR_BUSY);
     CHECK(efw_dependency_add((efw_dependency_kind_t)0xFFu, "bad",
@@ -187,7 +188,7 @@ int main(void)
     CHECK(efw_comm_get_by_handle(comm_handle, &comm_out) == EFW_ERR_INVALID_HANDLE);
     CHECK(efw_hal_get_by_handle(hal_handle, &hal_out) == EFW_ERR_INVALID_HANDLE);
 
-    CHECK(efw_init() == EFW_OK);
+    CHECK(efw_test_init() == EFW_OK);
     CHECK(efw_module_register(&dependency_consumer_module) == EFW_OK);
     CHECK(efw_module_register(&dependency_provider_module) == EFW_OK);
     CHECK(efw_module_add_dependency(dependency_consumer_module.name,

@@ -63,11 +63,11 @@
  *     ① efw_line_follower_bind(&follower, ...) — 绑定所有组件 (一次性)
  *     ② efw_line_follower_update(&follower, ...) — 每周期执行 (在循环中调用)
  *
- *   这比每次都手动调用 sensor_read → error_weighted → algo_run → motor_set_diff
- *   更简洁，且通过预取 ops 指针避免每次字符串查找的开销。
+ *   这比每次都手动组合传感器读取、误差计算、PID 和电机写入更简洁，
+ *   且通过预取 ops 指针避免每次字符串查找的开销。
  *
  *   Bind 时机：在所有组件 (sensor/pid/motor) 注册完成后调用。
- *   Update 内部使用 efw_motor_set_diff_limited —— 自带速度限幅，比 follow_diff 更安全。
+ *   Update 内部使用限速差速，自带速度限幅。
  */
 
 #ifndef EFW_SENSOR_LINE_TRACKING_H
@@ -152,10 +152,6 @@ typedef struct {
     uint8_t binary_mode;
 } efw_line_follower_config_t;
 
-/* ====== 传感器读取 ====== */
-
-efw_status_t efw_line_tracking_read(const char *name, efw_line_tracking_data_t *out);
-
 /* ====== 模拟量算法 ====== */
 
 /**
@@ -197,17 +193,6 @@ float efw_line_tracking_error_binary(const efw_line_tracking_data_t *data,
                                      const float *error_table, uint16_t active_value);
 
 /* ====== 高层 API ====== */
-
-/**
- * @brief 一步循迹差速控制 (低频/简单场景 API，推荐迁移到 efw_line_follower_*)
- *
- * 内部执行：read → error_weighted → PID → motor_set_diff
- * 使用 set_diff (无速度限制)。
- */
-efw_status_t efw_line_tracking_follow_diff(const char *sensor_name, const char *pid_name,
-                                           const char *left_motor, const char *right_motor,
-                                           const float *weights, float base_speed, float dt,
-                                           float *out_error, float *out_turn);
 
 /**
  * @brief 配置式绑定巡线跟随器 ★ 推荐 API

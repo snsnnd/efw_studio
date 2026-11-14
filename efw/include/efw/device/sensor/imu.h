@@ -81,16 +81,4 @@ typedef struct {
     float yaw;       /**< 偏航角 (度) — 融合后姿态 */
 } efw_imu_data_t;
 
-/**
- * @brief 读取 IMU 传感器数据
- *
- * 内部委托给通用 efw_sensor_read_handle()。
- * 用户需要在注册的 IMU 传感器的 read 回调中填充所有 12 个字段。
- *
- * @param name 传感器注册名称 (如 "imu_head", "imu_body")
- * @param out  输出数据指针 (efw_imu_data_t*，不能为空)
- * @return EFW_OK 成功, EFW_ERR_INVALID 参数错误
- */
-efw_status_t efw_imu_read(const char *name, efw_imu_data_t *out);
-
 #endif

@@ -1,4 +1,5 @@
 #include "efw/efw.h"
+#include "efw_test_init.h"
 #include "internal/app_runtime.h"
 #include "efw/io.h"
 #include "efw/platform/host.h"
@@ -51,7 +52,7 @@ int main(void)
     efw_hal_async_request_t *slot = 0;
     uint8_t buffer[4] = { 0 };
 
-    CHECK(efw_init() == EFW_OK);
+    CHECK(efw_test_init() == EFW_OK);
     CHECK(efw_hal_async_request_init(0, EFW_HAL_ASYNC_READ,
                                      buffer, sizeof(buffer), 1u) == EFW_ERR_INVALID);
     CHECK(efw_hal_async_request_init(&request, EFW_HAL_ASYNC_READ,

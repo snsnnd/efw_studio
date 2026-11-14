@@ -1,4 +1,5 @@
 #include "efw/efw.h"
+#include "efw_test_init.h"
 #include "internal/app_runtime.h"
 #include "internal/compute_internal.h"
 #include "efw/compute.h"
@@ -103,7 +104,7 @@ int main(void)
                                          sizeof(attitude_input), &attitude_output,
                                          sizeof(attitude_output)) == EFW_ERR_INVALID);
 
-    CHECK(efw_init() == EFW_OK);
+    CHECK(efw_test_init() == EFW_OK);
     CHECK(efw_algo_register(&recursive_ops) == EFW_OK);
     CHECK(efw_algo_run("recursive", NULL, 0u, NULL, 0u) == EFW_OK);
     CHECK(nested_status == EFW_ERR_BUSY);

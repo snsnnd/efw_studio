@@ -72,16 +72,4 @@ typedef struct {
     float speed;        /**< 当前速度 (position 时间差分) */
 } efw_encoder_data_t;
 
-/**
- * @brief 读取编码器传感器数据
- *
- * 内部委托给通用 efw_sensor_read_handle()。
- * 用户需要在注册的编码器传感器的 read 回调中填充 count/position/speed。
- *
- * @param name 传感器注册名称 (如 "enc_left", "enc_right")
- * @param out  输出数据指针 (efw_encoder_data_t*，不能为空)
- * @return EFW_OK 成功, EFW_ERR_INVALID 参数错误
- */
-efw_status_t efw_encoder_read(const char *name, efw_encoder_data_t *out);
-
 #endif

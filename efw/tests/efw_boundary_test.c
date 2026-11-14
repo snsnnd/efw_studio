@@ -1,4 +1,5 @@
 #include "efw/efw.h"
+#include "efw_test_init.h"
 #include "internal/app_runtime.h"
 #include "internal/module_registry.h"
 #include "internal/registry.h"
@@ -384,7 +385,7 @@ int main(void)
     CHECK(efw_hal_register(&first_hal) == EFW_ERR_NOT_READY);
     efw_scheduler_set_trace_callback(trace_callback, 0);
     trace_runs = 0u;
-    CHECK(efw_init() == EFW_OK);
+    CHECK(efw_test_init() == EFW_OK);
     CHECK(efw_hal_register(&invalid_hal) == EFW_ERR_INVALID);
     CHECK(efw_comm_register(&invalid_comm) == EFW_ERR_INVALID);
     CHECK(efw_sensor_register(&invalid_sensor) == EFW_ERR_INVALID);

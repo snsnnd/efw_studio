@@ -1,4 +1,5 @@
 #include "efw/efw.h"
+#include "efw_test_init.h"
 #include "internal/app_runtime.h"
 #include "efw/io.h"
 #include "efw/platform/host.h"
@@ -66,7 +67,7 @@ int main(void)
     efw_hal_handle_t hal_handle;
     efw_comm_handle_t comm_handle;
 
-    CHECK(efw_init() == EFW_OK);
+    CHECK(efw_test_init() == EFW_OK);
     CHECK(efw_platform_host_init() == EFW_OK);
     CHECK(efw_hal_register(&hal) == EFW_OK);
     CHECK(efw_comm_register(&comm) == EFW_OK);

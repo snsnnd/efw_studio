@@ -1,5 +1,7 @@
 #include "efw/efw.h"
+#include "efw_test_init.h"
 #include "internal/app_runtime.h"
+#include "internal/device_internal.h"
 #include "efw/compute.h"
 #include "efw/devices.h"
 #include "efw/platform/host.h"
@@ -105,7 +107,7 @@ int main(void)
     float error = 0.0f;
     float turn = 0.0f;
 
-    CHECK(efw_init() == EFW_OK);
+    CHECK(efw_test_init() == EFW_OK);
     CHECK(efw_sensor_register(&sensor) == EFW_OK);
     CHECK(efw_actuator_register(&left_motor) == EFW_OK);
     CHECK(efw_actuator_register(&right_motor) == EFW_OK);
@@ -156,7 +158,7 @@ int main(void)
     CHECK(efw_line_follower_update(&follower, &error, &turn) == EFW_ERR_IO);
     CHECK(g_last_left.speed == 0.0f && g_last_right.speed == 0.0f);
 
-    CHECK(efw_init() == EFW_OK);
+    CHECK(efw_test_init() == EFW_OK);
     CHECK(efw_line_follower_update(&follower, 0, 0) == EFW_ERR_INVALID_HANDLE);
     return 0;
 }

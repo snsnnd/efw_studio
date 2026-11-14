@@ -1,4 +1,5 @@
 #include "efw/efw.h"
+#include "efw_test_init.h"
 #include "internal/app_runtime.h"
 #include "internal/module_registry.h"
 #include "internal/io_internal.h"
@@ -307,7 +308,7 @@ int main(void)
     CHECK(efw_handle_registry_init(&oversized_registry, &one_handle_slot,
                                    (size_t)EFW_HANDLE_INDEX_MASK + 1u,
                                    EFW_HANDLE_TAG_HAL) == EFW_ERR_RANGE);
-    CHECK(efw_init() == EFW_OK);
+    CHECK(efw_test_init() == EFW_OK);
     CHECK(efw_hal_register(&empty_hal) == EFW_ERR_INVALID);
     CHECK(efw_comm_register(&empty_comm) == EFW_ERR_INVALID);
     CHECK(efw_sensor_register(&empty_sensor) == EFW_ERR_INVALID);
@@ -441,7 +442,7 @@ int main(void)
     CHECK(efw_lifecycle_init() == EFW_OK);
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_CONFIGURING) == EFW_OK);
     CHECK(efw_hal_get_by_handle(hal_handle, &hal_out) == EFW_ERR_INVALID_HANDLE);
-    CHECK(efw_init() == EFW_OK);
+    CHECK(efw_test_init() == EFW_OK);
     CHECK(efw_lifecycle_get_epoch() != initial_epoch);
     CHECK(efw_hal_get_by_handle(hal_handle, &hal_out) == EFW_ERR_INVALID_HANDLE);
     CHECK(efw_hal_register(&hal) == EFW_OK);

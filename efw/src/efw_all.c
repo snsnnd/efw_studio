@@ -43,6 +43,10 @@
 #undef same_name
 #endif
 
+#if EFW_ENABLE_HAL && EFW_ENABLE_COMM
+#include "io/io_registry.c"
+#endif
+
 #if EFW_ENABLE_MODULE
 #define same_name efw_module_same_name
 #include "module/module_registry.c"
@@ -114,9 +118,7 @@
 #endif
 
 #if EFW_ENABLE_STATE_MACHINE
-#define same_name efw_state_machine_same_name
-#include "state/state_machine_registry.c"
-#undef same_name
+#include "logic/state_machine.c"
 #endif
 
 #if EFW_ENABLE_DEBUG

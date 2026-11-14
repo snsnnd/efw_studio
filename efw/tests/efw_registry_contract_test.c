@@ -1,4 +1,5 @@
 #include "efw/efw.h"
+#include "efw_test_init.h"
 #include "internal/app_runtime.h"
 #include "internal/module_registry.h"
 #include "internal/io_internal.h"
@@ -247,7 +248,7 @@ static void enumerate_module(const efw_module_ops_t *ops, void *user)
 
 static int init_host_framework(void)
 {
-    if (efw_init() != EFW_OK) return 0;
+    if (efw_test_init() != EFW_OK) return 0;
     return efw_platform_host_init() == EFW_OK;
 }
 
@@ -544,7 +545,7 @@ static int test_epoch_and_state_machine_rollback(void)
     CHECK(efw_scheduler_register_descriptor(&registry_task) == EFW_OK);
     CHECK(efw_scheduler_get_handle(registry_task.name, &scheduler_handle) == EFW_OK);
 
-    CHECK(efw_init() == EFW_OK);
+    CHECK(efw_test_init() == EFW_OK);
     CHECK(efw_platform_host_init() == EFW_OK);
     CHECK(efw_hal_get_by_handle(hal_handle, &hal_out) == EFW_ERR_INVALID_HANDLE);
     CHECK(efw_comm_get_by_handle(comm_handle, &comm_out) == EFW_ERR_INVALID_HANDLE);

@@ -1,4 +1,5 @@
 #include "efw/efw.h"
+#include "efw_test_init.h"
 #include "internal/app_runtime.h"
 #include "internal/scheduler.h"
 #include "internal/io_internal.h"
@@ -89,7 +90,7 @@ int main(void)
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_SAFE_STOP) == EFW_OK);
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING) == EFW_ERR_INVALID_STATE);
 
-    CHECK(efw_init() == EFW_OK);
+    CHECK(efw_test_init() == EFW_OK);
     CHECK(efw_lifecycle_get_state() == EFW_LIFECYCLE_CONFIGURING);
     CHECK(efw_lifecycle_require_configuring() == EFW_OK);
     CHECK(efw_spsc_channel_init_owned(&channel, channel_storage, sizeof(channel_value), 2u,

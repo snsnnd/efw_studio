@@ -1,4 +1,5 @@
 #include "efw/efw.h"
+#include "efw_test_init.h"
 #include "internal/app_runtime.h"
 #include "efw/io.h"
 #include "efw/platform/host.h"
@@ -497,7 +498,7 @@ int main(void)
 
     fake_reset();
     uart3.huart = &fake_uart;
-    CHECK(efw_init() == EFW_OK);
+    CHECK(efw_test_init() == EFW_OK);
     CHECK(efw_platform_host_init() == EFW_OK);
     CHECK(efw_hal_uart_init(&uart3, "uart3", 115200u) == EFW_OK);
     uart3.huart = &fake_uart;

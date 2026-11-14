@@ -62,28 +62,4 @@ typedef struct {
     uint16_t size;          /**< 数据大小 (字节) */
 } efw_custom_sensor_data_t;
 
-/**
- * @brief 读取自定义传感器数据 (泛型版本)
- *
- * 对 efw_sensor_read_handle() 的直接包装，out 是 void* 类型。
- * 调用方需要确保 out 的大小和类型与传感器 read 回调匹配。
- *
- * @param name 传感器注册名称
- * @param out  输出缓冲区 (任意类型指针)
- * @return EFW_OK 成功, EFW_ERR_INVALID out 为空
- */
-efw_status_t efw_custom_sensor_read(const char *name, void *out, uint16_t out_size);
-
-/**
- * @brief 读取自定义传感器数据 (带大小校验的版本)
- *
- * 对 efw_custom_sensor_read() 的包装，额外做 out->data 非空
- * 和 out->size>0 的校验，提供更安全的调用。
- *
- * @param name 传感器注册名称
- * @param out  输出数据描述符 (含 type_id + data + size)
- * @return EFW_OK 成功, EFW_ERR_INVALID 参数非法
- */
-efw_status_t efw_custom_sensor_read_data(const char *name, efw_custom_sensor_data_t *out);
-
 #endif

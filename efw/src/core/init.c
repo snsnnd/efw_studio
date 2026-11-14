@@ -1,19 +1,14 @@
 #include "efw/efw.h"
 
-#include "efw/compute.h"
-#include "efw/devices.h"
-#include "efw/io.h"
-#include "efw/logic.h"
 #include "internal/scheduler.h"
 #include "internal/app_runtime.h"
 #include "internal/module_registry.h"
 
 /**
- * @brief 初始化框架的所有已启用子系统。
+ * @brief 初始化核心框架（core 层）。
  *
- * 这里不负责注册具体对象，因为对象属于 BSP 或应用；它只负责把各注册表
- * 恢复到空闲初始态。每个子系统失败立即返回，因此调用方可以在启动阶段
- * 阻止应用继续运行。
+ * 组件层（IO / Device / Compute）的注册表由各自层负责初始化，core 不引用
+ * 任何组件符号。具体对象仍然属于 BSP 或应用，不在此处注册。
  */
 efw_status_t efw_init(void) {
     efw_status_t s;
@@ -31,35 +26,8 @@ efw_status_t efw_init(void) {
     s = efw_dependency_init();
     if (s != EFW_OK) return s;
 
-    /* 先初始化底层表，保证后续 COMM/SENSOR/ACTUATOR 的名称绑定有目标。 */
-
-#if EFW_ENABLE_HAL                // 判断是否启动HAL
-    s = efw_hal_registry_init();  // 初始化HAL
-    if (s != EFW_OK) return s;    // 初始化失败返回错误码
-#endif
-
-#if EFW_ENABLE_COMM
-    s = efw_comm_registry_init();
-    if (s != EFW_OK) return s;
-#endif
-
 #if EFW_ENABLE_MODULE
     s = efw_module_registry_init();
-    if (s != EFW_OK) return s;
-#endif
-
-#if EFW_ENABLE_SENSOR
-    s = efw_sensor_registry_init();
-    if (s != EFW_OK) return s;
-#endif
-
-#if EFW_ENABLE_ACTUATOR
-    s = efw_actuator_registry_init();
-    if (s != EFW_OK) return s;
-#endif
-
-#if EFW_ENABLE_ALGORITHM
-    s = efw_algo_registry_init();
     if (s != EFW_OK) return s;
 #endif
 
