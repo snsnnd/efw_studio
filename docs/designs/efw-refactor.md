@@ -283,14 +283,14 @@ typedef struct {
 
 ## 11. 验收清单
 
-- [ ] `efw/efw.h` 只聚合 core
-- [ ] core 源文件不含组件/工具 include
-- [ ] `efw_core` 独立构建通过
-- [ ] `efw_io` / `efw_devices` / `efw_compute` / `efw_logic` / `efw_tools` 独立构建通过
-- [ ] `efw_components` 聚合构建通过
-- [ ] WSL 全量 ctest 100%
-- [ ] `efw_functional_app_example` 输出 PASS
-- [ ] 无 manifest/generated/flat def/name 运行期符号
-- [ ] `nm libefw_core.a` 无组件/工具符号
-- [ ] `efw/tests` 与 `efw/examples` 全部迁移到 canonical API
-- [ ] 旧测试逐项处置表完成
+- [x] `efw/efw.h` 只聚合 core（实测只含 core / platform / app / module）
+- [x] core 源文件不含组件/工具 include（双向 grep 0 命中）
+- [x] `efw_core` 独立构建通过（干净目录单独构建）
+- [x] `efw_io` / `efw_devices` / `efw_compute` / `efw_logic` / `efw_tools` 独立构建通过（7/7 目标成功）
+- [x] `efw_components` 聚合构建通过（INTERFACE target 无产物；以消费方链接冒烟判定：`devices → compute → io → core` 链接运行 exit 0）
+- [x] WSL 全量 ctest 100%（40/40）
+- [x] `efw_functional_app_example` 输出 PASS（`PASS: sampling=11, control=6, latest=11, stopped`）
+- [x] 无 manifest/generated/flat def/name 运行期符号（`efw_app_generated_*`、`efw_app_generated_manifest_t`、`efw_scheduler_task_def_t`、name 运行期 API 定义均 0 命中）
+- [x] `nm libefw_core.a` 无组件/工具符号（`nm -g --defined-only | grep -cE " T efw_(sensor|actuator|algo|hal|comm|io)_"` = 0）
+- [x] `efw/tests` 与 `efw/examples` 全部迁移到 canonical API（`efw/` 内部完成；`efw_studio/` 生成器迁移另立任务，不在本次范围）
+- [ ] 旧测试逐项处置表完成（已由独立子代理复查：2 个被删测试均因被测功能整体下线，删除合理；新发现 app 可观测性 API 零覆盖，已在 `06fbeec` 补 `observability` 场景，ctest 40/40。ISR 上下文抑制、`last_exec_ms`、fault `status` 记为低风险已知缺口，待人工确认后打勾）

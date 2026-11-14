@@ -12,7 +12,7 @@
 
 | 层面 | 状态 | 依据 |
 |---|---|---|
-| 已证明 | 宿主 GCC 下功能与契约正确 | 39 项 CTest 全通过、`-Werror` 零告警、各层独立构建 |
+| 已证明 | 宿主 GCC 下功能与契约正确 | 40 项 CTest 全通过、`-Werror` 零告警、各层独立构建 |
 | 合理但未验证 | Keil/armcc、真实硬件时序 | 只有 GCC 下的编译链接证据 |
 | 已知未做 | 库外迁移、验收签字 | 属于范围外或人工 gate |
 
@@ -60,7 +60,7 @@ ctest --test-dir build/refactor-final --output-on-failure
 
 | 检查项 | 结果 |
 |---|---|
-| 全量测试 | 39/39 通过 |
+| 全量测试 | 40/40 通过 |
 | 编译告警 | `-Wall -Wextra -Wpedantic -Werror` 下零告警（仅 gmake 时钟偏斜提示） |
 | 各 layer target 独立构建 | 7/7 成功，`efw_core` 可最先单独构建 |
 | `libefw_core.a` 定义组件符号 | 0 个（`efw_sensor_/actuator_/algo_/hal_/comm_/io_`） |
