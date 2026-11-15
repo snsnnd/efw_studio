@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "id": "state.branch",
+  "role": "primitive",
+  "label": "状态判定",
+  "category": "状态机",
+  "inputs": [{ "name": "run", "channel": "event", "value_type": "void", "label": "判定" }],
+  "outputs": [
+    { "name": "true", "channel": "event", "value_type": "void", "label": "满足" },
+    { "name": "false", "channel": "event", "value_type": "void", "label": "不满足" }
+  ],
+  "props": [
+    { "name": "machine", "kind": "text", "label": "状态组", "default": "" },
+    { "name": "state", "kind": "text", "label": "判定状态", "default": "" }
+  ],
+  "port_policy": "fixed"
+}

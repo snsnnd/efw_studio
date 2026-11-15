@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "id": "module",
+  "role": "structural",
+  "label": "业务模块",
+  "category": "系统结构",
+  "inputs": [],
+  "outputs": [],
+  "props": [],
+  "port_policy": "fixed"
+}

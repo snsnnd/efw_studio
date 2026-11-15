@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "id": "sensor.custom",
+  "role": "adapter",
+  "label": "自定义传感器",
+  "category": "输入设备",
+  "inputs": [{ "name": "run", "channel": "event", "value_type": "void", "label": "采样" }],
+  "outputs": [
+    { "name": "done", "channel": "event", "value_type": "void", "label": "完成" },
+    { "name": "value", "channel": "data", "value_type": "f32", "label": "数据" }
+  ],
+  "props": [],
+  "port_policy": "instance_data",
+  "binding_contract": {
+    "run_required": true,
+    "init_optional": true,
+    "stop_optional": true,
+    "context_allowed": true,
+    "run_returns": ["void", "value", "status"],
+    "max_params": 16
+  }
+}

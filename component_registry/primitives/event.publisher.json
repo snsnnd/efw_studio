@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "id": "event.publisher",
+  "role": "primitive",
+  "label": "事件发布者",
+  "category": "通信",
+  "inputs": [
+    { "name": "run", "channel": "event", "value_type": "void", "label": "触发" },
+    { "name": "payload", "channel": "data", "value_type": "f32", "label": "数据载荷" }
+  ],
+  "outputs": [{ "name": "done", "channel": "event", "value_type": "void", "label": "已发布" }],
+  "props": [
+    { "name": "topic_ref", "kind": "text", "label": "话题节点", "default": "" },
+    { "name": "payload_type", "kind": "select", "label": "载荷类型", "default": "void", "options": ["void", "bool", "i8", "u8", "i16", "u16", "i32", "u32", "f32"] }
+  ],
+  "port_policy": "fixed"
+}

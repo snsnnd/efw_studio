@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "id": "processor.custom",
+  "role": "adapter",
+  "label": "自定义处理",
+  "category": "处理逻辑",
+  "inputs": [
+    { "name": "run", "channel": "event", "value_type": "void", "label": "执行" },
+    { "name": "in", "channel": "data", "value_type": "f32", "label": "输入", "required": true }
+  ],
+  "outputs": [
+    { "name": "done", "channel": "event", "value_type": "void", "label": "完成" },
+    { "name": "out", "channel": "data", "value_type": "f32", "label": "输出" }
+  ],
+  "props": [],
+  "port_policy": "instance_data",
+  "binding_contract": {
+    "run_required": true,
+    "init_optional": true,
+    "stop_optional": true,
+    "context_allowed": true,
+    "run_returns": ["void", "value", "status"],
+    "max_params": 16
+  }
+}

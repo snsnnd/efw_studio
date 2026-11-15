@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "id": "event.subscriber",
+  "role": "primitive",
+  "label": "事件订阅者",
+  "category": "通信",
+  "inputs": [{ "name": "poll", "channel": "event", "value_type": "void", "label": "轮询" }],
+  "outputs": [
+    { "name": "out", "channel": "event", "value_type": "void", "label": "收到消息" },
+    { "name": "payload", "channel": "data", "value_type": "f32", "label": "数据载荷" }
+  ],
+  "props": [
+    { "name": "topic_ref", "kind": "text", "label": "话题节点", "default": "" },
+    { "name": "payload_type", "kind": "select", "label": "载荷类型", "default": "void", "options": ["void", "bool", "i8", "u8", "i16", "u16", "i32", "u32", "f32"] }
+  ],
+  "port_policy": "fixed"
+}

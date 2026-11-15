@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "id": "task.init",
+  "role": "structural",
+  "label": "初始化入口",
+  "category": "系统结构",
+  "inputs": [],
+  "outputs": [{ "name": "init", "channel": "event", "value_type": "void", "label": "初始化" }],
+  "props": [],
+  "port_policy": "fixed"
+}

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "id": "logic.if",
+  "role": "primitive",
+  "label": "条件分支",
+  "category": "处理逻辑",
+  "inputs": [
+    { "name": "run", "channel": "event", "value_type": "void", "label": "判断" },
+    { "name": "condition", "channel": "data", "value_type": "bool", "label": "条件", "required": true }
+  ],
+  "outputs": [
+    { "name": "true", "channel": "event", "value_type": "void", "label": "是" },
+    { "name": "false", "channel": "event", "value_type": "void", "label": "否" }
+  ],
+  "props": [],
+  "port_policy": "fixed"
+}

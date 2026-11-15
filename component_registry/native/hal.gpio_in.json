@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "id": "hal.gpio_in",
+  "role": "native",
+  "label": "GPIO 输入",
+  "category": "输入设备",
+  "native": "stm32.hal.gpio_in",
+  "inputs": [],
+  "outputs": [{ "name": "value", "channel": "data", "value_type": "bool", "label": "电平" }],
+  "props": [
+    { "name": "port", "kind": "select", "label": "GPIO 端口", "default": "GPIOA", "options": ["GPIOA", "GPIOB", "GPIOC", "GPIOD", "GPIOE"] },
+    { "name": "pin", "kind": "number", "label": "引脚号", "default": 0, "min": 0, "max": 15, "step": 1 },
+    { "name": "active_state", "kind": "select", "label": "有效电平", "default": "reset", "options": ["reset", "set"] }
+  ],
+  "port_policy": "fixed"
+}

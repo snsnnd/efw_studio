@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "id": "system.action",
+  "role": "adapter",
+  "label": "系统动作",
+  "category": "系统结构",
+  "inputs": [{ "name": "run", "channel": "event", "value_type": "void", "label": "执行" }],
+  "outputs": [{ "name": "done", "channel": "event", "value_type": "void", "label": "完成" }],
+  "props": [],
+  "port_policy": "instance_data",
+  "binding_contract": {
+    "run_required": true,
+    "init_optional": true,
+    "stop_optional": true,
+    "context_allowed": false,
+    "run_returns": ["void", "status"],
+    "max_params": 16
+  }
+}

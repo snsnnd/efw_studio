@@ -1,0 +1,1116 @@
+"""图解析：把合法模型解析成 ResolvedGraphView（§5–§7、§17.3、§23.4）。
+
+边界：
+- 只读模型与注册表，不读源码、不读 efw.json、不写盘、不生成 C。
+- 端口来自注册表；通用适配件可用实例 ports 声明 data 端口，控制端口不可改写。
+- 绑定只做结构与契约校验；C 签名验证属于 M2 的源码证据阶段，本模块不伪造签名。
+- 有 error 时仍返回可用的部分图，供 UI 定位；调用方不得据此生成产物。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Mapping
+
+from efw_studio.compiler.api import (
+    EFW0101,
+    EFW0103,
+    EFW0200,
+    EFW0210,
+    EFW0211,
+    EFW0300,
+    EFW0301,
+    EFW0302,
+    EFW0310,
+    EFW0311,
+    EFW0321,
+    EFW0322,
+    EFW0330,
+    EFW0340,
+    CompileOptions,
+    Diagnostic,
+    DiagnosticLocation,
+    ProjectSnapshot,
+    ResolveResult,
+    sort_diagnostics,
+)
+from efw_studio.compiler.canonical import digest
+from efw_studio.compiler.registry import ComponentDefinition, PortDefinition, ResolvedRegistry
+
+MODEL_FILE = "efw.json"
+GRAPH_VERSION = 1
+ROOT_TYPES = frozenset({"module", "event.topic"})
+TOPIC_TYPES = frozenset({"event.topic", "event.publisher", "event.subscriber"})
+BINDING_ROLES = frozenset({"adapter", "preset"})
+DATA = "data"
+EVENT = "event"
+NUMERIC_TYPES = frozenset({"i8", "u8", "i16", "u16", "i32", "u32", "f32"})
+
+
+@dataclass(frozen=True)
+class ResolvedGraph:
+    nodes: tuple[dict, ...]
+    bindings: tuple[dict, ...] = ()
+    contexts: tuple[dict, ...] = ()
+    records: tuple[dict, ...] = ()
+    slots: tuple[dict, ...] = ()
+    topics: tuple[dict, ...] = ()
+    tasks: tuple[dict, ...] = ()
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "version": GRAPH_VERSION,
+            "nodes": list(self.nodes),
+            "bindings": list(self.bindings),
+            "contexts": list(self.contexts),
+            "records": list(self.records),
+            "slots": list(self.slots),
+            "topics": list(self.topics),
+            "tasks": list(self.tasks),
+        }
+
+
+class _Resolver:
+    def __init__(self, model: Mapping[str, object], registry: ResolvedRegistry, options: CompileOptions):
+        self.model = model
+        self.registry = registry
+        self.options = options
+        self.diagnostics: list[Diagnostic] = []
+        self.sources: dict[str, Mapping[str, object]] = {}
+        self.pointers: dict[str, str] = {}
+        self.definitions: dict[str, ComponentDefinition] = {}
+        self.nodes: dict[str, dict] = {}
+        self.inputs: dict[str, dict[str, dict]] = {}
+        self.outputs: dict[str, dict[str, dict]] = {}
+        self.consumers: dict[tuple[str, str], list[str]] = {}
+        self.owners: dict[str, str] = {}
+        self.tasks: list[dict] = []
+        self.slots: dict[tuple[str, str], dict] = {}
+        self.links: list[Mapping[str, object]] = []
+
+    # ---- 诊断 -------------------------------------------------------------
+    def error(
+        self,
+        code: str,
+        message: str,
+        hint: str,
+        reason: str,
+        *,
+        node_id: str | None = None,
+        link_id: str | None = None,
+        port: str | None = None,
+        pointer: str | None = None,
+    ) -> None:
+        if pointer is None and node_id and node_id in self.pointers:
+            pointer = self.pointers[node_id]
+        location = DiagnosticLocation(
+            file=MODEL_FILE, json_pointer=pointer, node_id=node_id, link_id=link_id, port=port
+        )
+        subject = (
+            f"component:{node_id}"
+            if node_id
+            else (f"link:{link_id}" if link_id else f"pointer:{pointer or '/'}")
+        )
+        self.diagnostics.append(
+            Diagnostic(
+                code=code,
+                level="error",
+                phase="resolve",
+                message=message,
+                hint=hint,
+                location=location,
+                subject=subject,
+                reason=reason,
+            )
+        )
+
+    # ---- 入口 -------------------------------------------------------------
+    def run(self) -> ResolvedGraph:
+        if self.options.optimize_slots:
+            self.error(
+                EFW0340,
+                "槽位优化开关当前不可用",
+                "关闭 optimize_slots；首版保留全部输出槽位",
+                "optimize-slots",
+                pointer="/",
+            )
+        self._index_components()
+        self._resolve_nodes()
+        self._project_modules()
+        self._validate_links()
+        self._assign_tasks()
+        self._build_slots()
+        self._check_records()
+        return ResolvedGraph(
+            nodes=tuple(self.nodes[key] for key in sorted(self.nodes)),
+            records=self._build_records(),
+            contexts=self._build_contexts(),
+            slots=tuple(self.slots[key] for key in sorted(self.slots)),
+            topics=self._build_topics(),
+            tasks=tuple(sorted(self.tasks, key=lambda item: item["id"])),
+        )
+
+    # ---- 组件索引 ---------------------------------------------------------
+    def _index_components(self) -> None:
+        components = self.model.get("components")
+        if not isinstance(components, list):
+            return
+        for index, component in enumerate(components):
+            if not isinstance(component, Mapping):
+                continue
+            identifier = component.get("id")
+            if not isinstance(identifier, str):
+                continue
+            self.pointers[identifier] = f"/components/{index}"
+            if identifier in self.sources:
+                self.error(
+                    EFW0103,
+                    f"组件 ID 重复：{identifier}",
+                    "改名后再检查；ID 是端口、槽位与话题引用的唯一依据",
+                    "duplicate-component-id",
+                    node_id=identifier,
+                )
+                continue
+            self.sources[identifier] = component
+
+    def module_ids(self) -> tuple[str, ...]:
+        return tuple(
+            key for key in sorted(self.sources) if self.sources[key].get("type") == "module"
+        )
+
+    def _is_module(self, identifier: object) -> bool:
+        if not isinstance(identifier, str):
+            return False
+        component = self.sources.get(identifier)
+        return bool(component) and component.get("type") == "module"
+
+    # ---- 节点与端口 -------------------------------------------------------
+    def _resolve_nodes(self) -> None:
+        for identifier in sorted(self.sources):
+            component = self.sources[identifier]
+            type_id = component.get("type")
+            definition = self.registry.get(type_id) if isinstance(type_id, str) else None
+            if definition is None:
+                self.error(
+                    EFW0200,
+                    f"未知组件类型：{type_id}",
+                    "使用注册表中的已冻结类型；未实现的预设不会被降级处理",
+                    "unknown-component-type",
+                    node_id=identifier,
+                )
+                continue
+            self.definitions[identifier] = definition
+            parent = component.get("parent")
+            if parent is None:
+                if definition.id not in ROOT_TYPES:
+                    self.error(
+                        EFW0310,
+                        f"节点 {identifier} 不在模块内",
+                        "可执行节点必须放在 module 内；根图只允许 module 与 event.topic",
+                        "node-outside-module",
+                        node_id=identifier,
+                    )
+            elif not self._is_module(parent):
+                self.error(
+                    EFW0310,
+                    f"父节点 {parent} 不是模块",
+                    "parent 必须指向本文件中的 module 节点",
+                    "parent-not-module",
+                    node_id=identifier,
+                )
+            props = self._resolve_props(identifier, definition, component)
+            inputs = self._resolve_ports(identifier, definition, component, props, "input")
+            outputs = self._resolve_ports(identifier, definition, component, props, "output")
+            node = {
+                "id": identifier,
+                "type": definition.id,
+                "role": definition.role,
+                "props": props,
+                "inputs": inputs,
+                "outputs": outputs,
+                "binding_status": "not_applicable",
+            }
+            if isinstance(parent, str):
+                node["parent"] = parent
+            self.nodes[identifier] = node
+            self.inputs[identifier] = {port["name"]: port for port in inputs}
+            self.outputs[identifier] = {port["name"]: port for port in outputs}
+            node["binding_status"] = self._binding_status(identifier, definition, component)
+
+    def _resolve_props(
+        self, identifier: str, definition: ComponentDefinition, component: Mapping[str, object]
+    ) -> dict[str, object]:
+        props: dict[str, object] = dict(definition.default_props())
+        declared = component.get("props")
+        if not isinstance(declared, Mapping):
+            return props
+        pointer = self.pointers.get(identifier, "")
+        for name, value in declared.items():
+            spec = definition.prop(name)
+            if spec is None:
+                self.error(
+                    EFW0200,
+                    f"组件 {definition.id} 不接受属性 {name}",
+                    "删除未声明属性，或改用实例 ports/bindings 表达",
+                    "unknown-prop",
+                    node_id=identifier,
+                    pointer=f"{pointer}/props/{name}",
+                )
+                continue
+            if self._check_prop_value(identifier, spec, name, value, pointer):
+                props[name] = value
+        return props
+
+    def _check_prop_value(self, identifier, spec, name, value, pointer) -> bool:
+        if spec.kind == "number":
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                reason, message = "prop-type", f"属性 {name} 必须是数字"
+            elif spec.minimum is not None and value < spec.minimum:
+                reason, message = "prop-range", f"属性 {name} 小于下限 {spec.minimum}"
+            elif spec.maximum is not None and value > spec.maximum:
+                reason, message = "prop-range", f"属性 {name} 大于上限 {spec.maximum}"
+            else:
+                return True
+        elif spec.kind == "bool":
+            if isinstance(value, bool):
+                return True
+            reason, message = "prop-type", f"属性 {name} 必须是布尔值"
+        elif spec.kind == "select":
+            if value in spec.options:
+                return True
+            reason, message = "prop-options", f"属性 {name} 不是允许的枚举值"
+        else:
+            if isinstance(value, str):
+                return True
+            reason, message = "prop-type", f"属性 {name} 必须是文本"
+        self.error(
+            EFW0101,
+            message,
+            "按注册表声明的类型与范围修正属性",
+            reason,
+            node_id=identifier,
+            pointer=f"{pointer}/props/{name}",
+        )
+        return False
+
+    def _resolve_ports(
+        self,
+        identifier: str,
+        definition: ComponentDefinition,
+        component: Mapping[str, object],
+        props: Mapping[str, object],
+        direction: str,
+    ) -> list[dict]:
+        base = list(definition.inputs if direction == "input" else definition.outputs)
+        declared = component.get("ports") if definition.port_policy == "instance_data" else None
+        if declared:
+            control = [port for port in base if port.channel == EVENT]
+            instance = self._instance_ports(identifier, definition, declared, direction)
+            base = control + instance
+        if definition.id in TOPIC_TYPES:
+            base = self._mask_payload(identifier, definition.id, base, props)
+        return [self._port_payload(port) for port in base]
+
+    def _instance_ports(
+        self, identifier: str, definition: ComponentDefinition, declared: Mapping, direction: str
+    ) -> list[PortDefinition]:
+        key = "inputs" if direction == "input" else "outputs"
+        control_names = {port.name for port in definition.inputs + definition.outputs if port.channel == EVENT}
+        ports: list[PortDefinition] = []
+        seen: set[str] = set()
+        entries = declared.get(key) or []
+        for entry in entries:
+            name = entry.get("name")
+            if not isinstance(name, str):
+                continue
+            if name in control_names or name in seen:
+                self.error(
+                    EFW0103,
+                    f"实例端口名冲突：{name}",
+                    "实例 data 端口不能与控制端口或同向端口重名",
+                    "port-name-conflict",
+                    node_id=identifier,
+                    port=name,
+                )
+                continue
+            seen.add(name)
+            ports.append(
+                PortDefinition(
+                    name=name,
+                    channel=DATA,
+                    value_type=entry["value_type"],
+                    label=entry.get("label", ""),
+                    required=direction == "input",
+                )
+            )
+        return ports
+
+    def _mask_payload(
+        self, identifier: str, type_id: str, ports: list[PortDefinition], props: Mapping[str, object]
+    ) -> list[PortDefinition]:
+        payload_type = props.get("payload_type", "void")
+        if not isinstance(payload_type, str):
+            return ports
+        if payload_type == "void":
+            return [port for port in ports if port.name != "payload"]
+        return [
+            PortDefinition(
+                name=port.name,
+                channel=port.channel,
+                value_type=payload_type if port.name == "payload" else port.value_type,
+                label=port.label,
+                required=port.required,
+            )
+            for port in ports
+        ]
+
+    @staticmethod
+    def _port_payload(port: PortDefinition) -> dict:
+        return {
+            "name": port.name,
+            "label": port.label or port.name,
+            "channel": port.channel,
+            "value_type": port.value_type,
+            "required": port.required,
+        }
+
+    # ---- 绑定 -------------------------------------------------------------
+    def _binding_status(
+        self, identifier: str, definition: ComponentDefinition, component: Mapping[str, object]
+    ) -> str:
+        if definition.role not in BINDING_ROLES:
+            return "not_applicable"
+        bindings = component.get("bindings")
+        contract = definition.binding_contract
+        if not isinstance(bindings, Mapping) or "run" not in bindings:
+            self.error(
+                EFW0210,
+                f"{definition.id} 缺少 run 绑定",
+                "为适配件的执行阶段选择 src/ 中的 C 函数",
+                "run-missing",
+                node_id=identifier,
+            )
+            return "missing"
+        valid = True
+        for phase in ("init", "run", "stop"):
+            binding = bindings.get(phase)
+            if not isinstance(binding, Mapping):
+                continue
+            if contract is not None:
+                optional = contract.init_optional if phase == "init" else contract.stop_optional
+                if phase != "run" and not optional:
+                    self.error(
+                        EFW0210,
+                        f"{definition.id} 不允许 {phase} 阶段绑定",
+                        "按注册表契约只绑定允许的阶段",
+                        f"{phase}-not-allowed",
+                        node_id=identifier,
+                    )
+                    valid = False
+            valid = self._check_binding(identifier, phase, binding, contract) and valid
+        return "valid" if valid else "invalid"
+
+    def _check_binding(
+        self, identifier: str, phase: str, binding: Mapping, contract
+    ) -> bool:
+        valid = True
+        inputs = self.inputs.get(identifier, {})
+        outputs = self.outputs.get(identifier, {})
+        props = self.nodes.get(identifier, {}).get("props", {})
+        params: set[int] = set()
+        for argument in binding.get("args") or []:
+            index = argument["param"]
+            if index in params:
+                self.error(
+                    EFW0211,
+                    f"{phase} 绑定参数 {index} 重复映射",
+                    "每个 C 参数恰好映射一次",
+                    "duplicate-param",
+                    node_id=identifier,
+                )
+                valid = False
+            params.add(index)
+            source = argument["source"]
+            kind = source["kind"]
+            if kind == "port":
+                port = inputs.get(source["name"])
+                if port is None or port["channel"] != DATA:
+                    self.error(
+                        EFW0211,
+                        f"绑定引用了不存在的 data 输入 {source['name']}",
+                        "只能把 data 输入端口映射为函数参数",
+                        "unknown-port-arg",
+                        node_id=identifier,
+                        port=source.get("name"),
+                    )
+                    valid = False
+            elif kind == "output":
+                port = outputs.get(source["port"])
+                if port is None or port["channel"] != DATA:
+                    self.error(
+                        EFW0211,
+                        f"绑定引用了不存在的 data 输出 {source['port']}",
+                        "只能把 data 输出端口作为参数来源",
+                        "unknown-output-arg",
+                        node_id=identifier,
+                        port=source.get("port"),
+                    )
+                    valid = False
+            elif kind == "prop":
+                if source["name"] not in props:
+                    self.error(
+                        EFW0211,
+                        f"绑定引用了不存在的属性 {source['name']}",
+                        "参数来源必须是该实例已声明的 prop",
+                        "unknown-prop-arg",
+                        node_id=identifier,
+                    )
+                    valid = False
+            elif kind == "context" and contract is not None and not contract.context_allowed:
+                self.error(
+                    EFW0211,
+                    f"{phase} 绑定不允许传入 context",
+                    "该组件契约不接受上下文参数",
+                    "context-not-allowed",
+                    node_id=identifier,
+                )
+                valid = False
+        returns = binding["returns"]
+        kind = returns["kind"]
+        allowed = contract.run_returns if contract is not None else ("void", "value", "status")
+        if kind not in allowed:
+            self.error(
+                EFW0211,
+                f"{phase} 返回方式 {kind} 不被该组件允许",
+                "按注册表 binding_contract 选择返回方式",
+                "returns-not-allowed",
+                node_id=identifier,
+            )
+            valid = False
+        if kind == "value":
+            port = outputs.get(returns.get("port"))
+            if port is None or port["channel"] != DATA:
+                self.error(
+                    EFW0211,
+                    f"返回值端口 {returns.get('port')} 不是 data 输出",
+                    "returns.port 必须是实例的 data 输出端口",
+                    "returns-port-invalid",
+                    node_id=identifier,
+                    port=returns.get("port"),
+                )
+                valid = False
+        return valid
+
+    # ---- 模块投影 ---------------------------------------------------------
+    def _project_modules(self) -> None:
+        for module in self.module_ids():
+            node = self.nodes.get(module)
+            if node is None:
+                continue
+            for child in sorted(self.sources):
+                component = self.sources[child]
+                if component.get("parent") != module:
+                    continue
+                type_id = component.get("type")
+                topic_id = component.get("props", {}).get("topic_ref")
+                if not isinstance(topic_id, str) or not topic_id:
+                    topic_id = None
+                if type_id == "event.publisher":
+                    payload_type = self.nodes.get(child, {}).get("props", {}).get("payload_type", "void")
+                    node["outputs"].append(
+                        self._projection(f"publish_{child}", EVENT, "void", child, topic_id)
+                    )
+                    if payload_type != "void":
+                        node["outputs"].append(
+                            self._projection(f"publish_{child}_payload", DATA, payload_type, child, topic_id)
+                        )
+                elif type_id == "event.subscriber":
+                    payload_type = self.nodes.get(child, {}).get("props", {}).get("payload_type", "void")
+                    node["inputs"].append(
+                        self._projection(f"subscribe_{child}", EVENT, "void", child, topic_id)
+                    )
+                    if payload_type != "void":
+                        node["inputs"].append(
+                            self._projection(f"subscribe_{child}_payload", DATA, payload_type, child, topic_id)
+                        )
+            self.inputs[module] = {port["name"]: port for port in node["inputs"]}
+            self.outputs[module] = {port["name"]: port for port in node["outputs"]}
+
+    @staticmethod
+    def _projection(name: str, channel: str, value_type: str, label: str, topic_id: str | None) -> dict:
+        payload = {
+            "name": name,
+            "label": f"{label}",
+            "channel": channel,
+            "value_type": value_type,
+            "required": False,
+        }
+        if topic_id:
+            payload["topic_id"] = topic_id
+        return payload
+
+    # ---- 连线 -------------------------------------------------------------
+    def _validate_links(self) -> None:
+        links = self.model.get("links")
+        if not isinstance(links, list):
+            return
+        seen: set[tuple] = set()
+        incoming: dict[tuple[str, str], list[str]] = {}
+        link_ids: set[str] = set()
+        for index, link in enumerate(links):
+            if not isinstance(link, Mapping):
+                continue
+            pointer = f"/links/{index}"
+            link_id = link.get("id")
+            if not isinstance(link_id, str):
+                continue
+            if link_id in link_ids:
+                self.error(
+                    EFW0103,
+                    f"连线 ID 重复：{link_id}",
+                    "连线 ID 必须唯一，诊断与产物都依赖它",
+                    "duplicate-link-id",
+                    link_id=link_id,
+                    pointer=pointer,
+                )
+                continue
+            link_ids.add(link_id)
+            source_ref = link.get("from") or {}
+            target_ref = link.get("to") or {}
+            source_node = source_ref.get("node")
+            target_node = target_ref.get("node")
+            source_port = self.outputs.get(source_node, {}).get(source_ref.get("port")) if isinstance(source_node, str) else None
+            target_port = self.inputs.get(target_node, {}).get(target_ref.get("port")) if isinstance(target_node, str) else None
+            if source_port is None:
+                self.error(
+                    EFW0300,
+                    f"连线起点 {source_node}.{source_ref.get('port')} 不是输出端口",
+                    "连线必须从已解析的输出端口出发",
+                    "from-not-output",
+                    link_id=link_id,
+                    pointer=pointer,
+                )
+                continue
+            if target_port is None:
+                self.error(
+                    EFW0300,
+                    f"连线终点 {target_node}.{target_ref.get('port')} 不是输入端口",
+                    "连线必须落在已解析的输入端口",
+                    "to-not-input",
+                    link_id=link_id,
+                    pointer=pointer,
+                )
+                continue
+            channel = link.get("channel")
+            if source_port["channel"] != channel or target_port["channel"] != channel:
+                self.error(
+                    EFW0300,
+                    "连线通道与端口通道不一致",
+                    "event 与 data 不可互连；按端口声明的 channel 建边",
+                    "channel-mismatch",
+                    link_id=link_id,
+                    pointer=pointer,
+                )
+                continue
+            if link.get("kind") == "transition":
+                self._validate_transition(link, source_node, target_node, link_id, pointer)
+            elif not self._same_scope(source_node, target_node, source_port, target_port, link_id, pointer):
+                continue
+            key = (source_node, source_ref.get("port"), target_node, target_ref.get("port"), channel)
+            if key in seen:
+                self.error(
+                    EFW0302,
+                    "重复连线",
+                    "同一对端口只保留一条连线",
+                    "duplicate-link",
+                    link_id=link_id,
+                    pointer=pointer,
+                )
+                continue
+            seen.add(key)
+            if channel == DATA and source_port["value_type"] != target_port["value_type"]:
+                self.error(
+                    EFW0301,
+                    f"类型不匹配：{source_port['value_type']} → {target_port['value_type']}",
+                    "需要转换时显式放置 math.convert 节点；首版禁止隐式截断",
+                    "type-mismatch",
+                    link_id=link_id,
+                    pointer=pointer,
+                )
+                continue
+            incoming.setdefault((target_node, target_ref.get("port")), []).append(link_id)
+            if channel == DATA:
+                self.consumers.setdefault((source_node, source_ref.get("port")), []).append(link_id)
+            self.links.append(link)
+        for (node_id, port), ids in sorted(incoming.items()):
+            port = self.inputs.get(node_id, {}).get(port)
+            if port is None or len(ids) < 2:
+                continue
+            transition = any(
+                link.get("kind") == "transition"
+                for link in self.links
+                if link.get("id") in ids
+            )
+            if transition and node_id in self.sources and self.sources[node_id].get("type") == "state.state":
+                continue
+            self.error(
+                EFW0302,
+                f"{node_id}.{port['name']} 存在多条入边（fan-in）",
+                "data/event 输入只允许一个来源；需要合并时使用显式节点",
+                "data-fan-in" if port["channel"] == DATA else "event-fan-in",
+                link_id=ids[0],
+                node_id=node_id,
+                port=port["name"],
+            )
+
+    def _validate_transition(self, link, source_node, target_node, link_id, pointer) -> None:
+        source_parent = self.sources.get(source_node, {}).get("parent")
+        target_parent = self.sources.get(target_node, {}).get("parent")
+        if source_parent is None or source_parent != target_parent:
+            self.error(
+                EFW0321,
+                "状态迁移必须位于同一模块",
+                "迁移边只连接同一状态组内的节点",
+                "transition-cross-module",
+                link_id=link_id,
+                pointer=pointer,
+            )
+            return
+        source_machine = self.nodes.get(source_node, {}).get("props", {}).get("machine")
+        target_machine = self.nodes.get(target_node, {}).get("props", {}).get("machine")
+        if not source_machine or source_machine != target_machine:
+            self.error(
+                EFW0321,
+                "状态迁移两端不属于同一状态组",
+                "迁移边两端的 machine 必须同名且非空",
+                "transition-machine-mismatch",
+                link_id=link_id,
+                pointer=pointer,
+            )
+
+    def _same_scope(
+        self, source_node, target_node, source_port, target_port, link_id, pointer
+    ) -> bool:
+        source_parent = self.sources.get(source_node, {}).get("parent")
+        target_parent = self.sources.get(target_node, {}).get("parent")
+        if source_parent is None and target_parent is None:
+            if self._allowed_root_pair(source_node, source_port, target_node, target_port):
+                return True
+        elif source_parent == target_parent:
+            return True
+        self.error(
+            EFW0310,
+            "跨模块/跨层级直接连接",
+            "模块之间只能经 event.topic 通信；普通连线必须在同一 parent 内",
+            "cross-scope-link",
+            link_id=link_id,
+            pointer=pointer,
+        )
+        return False
+
+    def _allowed_root_pair(self, source_node, source_port, target_node, target_port) -> bool:
+        source_type = self.nodes.get(source_node, {}).get("type")
+        target_type = self.nodes.get(target_node, {}).get("type")
+        if source_type == "module" and target_type == "event.topic":
+            return source_port["name"].startswith("publish_") and target_port["name"] in ("pub", "payload")
+        if source_type == "event.topic" and target_type == "module":
+            return target_port["name"].startswith("subscribe_") and source_port["name"] in ("sub", "payload")
+        return False
+
+    # ---- 任务 -------------------------------------------------------------
+    def _assign_tasks(self) -> None:
+        tick_ms = self.model.get("tick_ms")
+        tick_ms = tick_ms if isinstance(tick_ms, int) and not isinstance(tick_ms, bool) else 1
+        for module in self.module_ids():
+            ticks = self._children(module, "task.tick")
+            inits = self._children(module, "task.init")
+            if len(ticks) > 1:
+                self.error(
+                    EFW0322,
+                    f"模块 {module} 有多个 task.tick",
+                    "一个模块最多一个周期任务根；需要独立周期时拆模块",
+                    "multiple-tick",
+                    node_id=module,
+                )
+            if len(inits) > 1:
+                self.error(
+                    EFW0322,
+                    f"模块 {module} 有多个 task.init",
+                    "一个模块最多一个初始化入口",
+                    "multiple-init",
+                    node_id=module,
+                )
+            if ticks:
+                tick = ticks[0]
+                config = self._task_config(module, tick, tick_ms)
+                task_id = f"task/{module}/{tick}"
+                self._claim(self._reachable(tick, module), task_id, module)
+                self.tasks.append(
+                    {
+                        "id": task_id,
+                        "module": module,
+                        "config": config,
+                        "owned_nodes": sorted(
+                            key for key, owner in self.owners.items() if owner == task_id
+                        ),
+                    }
+                )
+            for init in inits:
+                task_id = f"init/{module}/{init}"
+                self._claim(self._reachable(init, module), task_id, module)
+
+    def _children(self, module: str, type_id: str) -> list[str]:
+        return [
+            key
+            for key in sorted(self.sources)
+            if self.sources[key].get("type") == type_id and self.sources[key].get("parent") == module
+        ]
+
+    def _task_config(self, module: str, tick: str, tick_ms: int) -> dict:
+        props = self.nodes.get(tick, {}).get("props", {})
+        period = props.get("period_ms", 10)
+        deadline = props.get("deadline_ms", period)
+        budget = props.get("budget_us", period * 1000)
+        if period % tick_ms != 0:
+            self.error(
+                EFW0322,
+                f"{tick} 的 period_ms={period} 不是 tick_ms={tick_ms} 的整数倍",
+                "周期必须是调度节拍的整数倍",
+                "period-not-multiple",
+                node_id=tick,
+            )
+        if budget > deadline * 1000:
+            self.error(
+                EFW0330,
+                f"{tick} 的时间预算 {budget}us 超过截止期 {deadline}ms",
+                "缩小 budget_us 或放宽 deadline_ms",
+                "budget-overrun",
+                node_id=tick,
+            )
+        return {
+            "period_ms": period,
+            "deadline_ms": deadline,
+            "budget_us": budget,
+            "criticality": props.get("criticality", "normal"),
+            "overrun_policy": props.get("overrun_policy", "record"),
+            "callback_failure_policy": props.get("callback_failure_policy", "record"),
+        }
+
+    def _reachable(self, root: str, module: str) -> set[str]:
+        visited = {root}
+        queue = [root]
+        while queue:
+            current = queue.pop()
+            for link in self.links:
+                if link.get("kind") == "transition":
+                    continue
+                if link.get("from", {}).get("node") != current:
+                    continue
+                if link.get("channel") == DATA and link.get("read") == "previous":
+                    continue
+                target = link.get("to", {}).get("node")
+                if not isinstance(target, str) or target in visited:
+                    continue
+                if self.sources.get(target, {}).get("parent") != module:
+                    continue
+                visited.add(target)
+                queue.append(target)
+        return visited
+
+    def _claim(self, nodes: set[str], task_id: str, module: str) -> None:
+        for node_id in sorted(nodes):
+            owner = self.owners.get(node_id)
+            if owner is not None and owner != task_id:
+                self.error(
+                    EFW0322,
+                    f"节点 {node_id} 同时属于 {owner} 与 {task_id}",
+                    "每个可执行节点只能有一个 init/tick 所有者；拆开执行链",
+                    "multi-task-owner",
+                    node_id=node_id,
+                )
+                continue
+            self.owners[node_id] = task_id
+            node = self.nodes.get(node_id)
+            if node is not None:
+                node["task_id"] = task_id
+
+    # ---- 槽位 -------------------------------------------------------------
+    def _build_slots(self) -> None:
+        overrides: dict[tuple[str, str], Mapping] = {}
+        entries = self.model.get("slots")
+        if isinstance(entries, list):
+            for index, entry in enumerate(entries):
+                pointer = f"/slots/{index}"
+                if not isinstance(entry, Mapping):
+                    continue
+                owner = entry.get("owner") or {}
+                node_id = owner.get("node")
+                port_name = owner.get("port")
+                port = self.outputs.get(node_id, {}).get(port_name) if isinstance(node_id, str) else None
+                if port is None or port["channel"] != DATA:
+                    self.error(
+                        EFW0300,
+                        "槽位覆盖指向的 data 输出不存在",
+                        "owner 必须是实例上的 data 输出端口",
+                        "slot-owner-missing",
+                        node_id=node_id if isinstance(node_id, str) else None,
+                        pointer=pointer,
+                    )
+                    continue
+                if (node_id, port_name) in overrides:
+                    self.error(
+                        EFW0103,
+                        "同一输出端口声明了多个槽位覆盖",
+                        "每个输出端口最多一个槽位覆盖",
+                        "duplicate-slot-override",
+                        node_id=node_id,
+                        pointer=pointer,
+                    )
+                    continue
+                overrides[(node_id, port_name)] = entry
+        used: set[tuple[str, str]] = set()
+        for node_id in sorted(self.nodes):
+            node = self.nodes[node_id]
+            if "parent" not in node:
+                continue
+            for port in node["outputs"]:
+                if port["channel"] != DATA:
+                    continue
+                key = (node_id, port["name"])
+                slot_id = f"slot/{node_id}/{port['name']}"
+                port["slot_id"] = slot_id
+                override = overrides.get(key)
+                initial = override.get("initial") if override else None
+                if override and initial is not None:
+                    self._check_initial(node_id, port, initial)
+                used.add(key)
+                self.slots[key] = {
+                    "id": slot_id,
+                    "owner": {"node": node_id, "port": port["name"]},
+                    "module": node["parent"],
+                    "value_type": port["value_type"],
+                    "name": (override or {}).get("name", port["name"]),
+                    "initial": initial,
+                    "observable": bool((override or {}).get("observable", True)),
+                    "writable": False,
+                    "storage": "static",
+                    "consumers": sorted(set(self.consumers.get(key, []))),
+                }
+        for key, entry in overrides.items():
+            if key in used:
+                continue
+            self.error(
+                EFW0300,
+                f"槽位覆盖不属于任何模块内输出：{key[0]}.{key[1]}",
+                "只有模块内部的 data 输出才有独立槽位",
+                "slot-outside-module",
+                node_id=key[0],
+            )
+
+    def _check_initial(self, node_id: str, port: dict, value: object) -> None:
+        value_type = port["value_type"]
+        if value_type.startswith("record:"):
+            reason, message = "slot-initial-record", "record 槽位不支持初始字面量"
+        elif isinstance(value, bool):
+            if value_type == "bool":
+                return
+            reason, message = "slot-initial-type", f"初始值类型与 {value_type} 不符"
+        elif isinstance(value, (int, float)):
+            if value_type in NUMERIC_TYPES:
+                return
+            reason, message = "slot-initial-type", f"初始值类型与 {value_type} 不符"
+        else:
+            reason, message = "slot-initial-type", "初始值必须是数字或布尔值"
+        self.error(
+            EFW0301,
+            message,
+            "槽位初始值必须与输出端口类型一致",
+            reason,
+            node_id=node_id,
+            port=port["name"],
+        )
+
+    # ---- 记录与上下文 -----------------------------------------------------
+    def _record_ids(self) -> set[str]:
+        types = self.model.get("types")
+        if not isinstance(types, list):
+            return set()
+        return {
+            entry["id"]
+            for entry in types
+            if isinstance(entry, Mapping) and isinstance(entry.get("id"), str)
+        }
+
+    def _check_records(self) -> None:
+        known = self._record_ids()
+        for node_id in sorted(self.nodes):
+            for port in self.nodes[node_id]["inputs"] + self.nodes[node_id]["outputs"]:
+                value_type = port["value_type"]
+                if not isinstance(value_type, str) or not value_type.startswith("record:"):
+                    continue
+                if value_type.split(":", 1)[1] not in known:
+                    self.error(
+                        EFW0301,
+                        f"未声明的记录类型：{value_type}",
+                        "在 types[] 中声明 id/c_type/header",
+                        "unknown-record",
+                        node_id=node_id,
+                        port=port["name"],
+                    )
+
+    def _build_records(self) -> tuple[dict, ...]:
+        records: dict[str, dict] = {}
+        types = self.model.get("types")
+        if not isinstance(types, list):
+            return ()
+        for entry in types:
+            if not isinstance(entry, Mapping):
+                continue
+            identifier = entry.get("id")
+            if not isinstance(identifier, str) or identifier in records:
+                continue
+            c_type = entry.get("c_type", "")
+            header = entry.get("header", "")
+            records[identifier] = {
+                "id": identifier,
+                "c_type": c_type,
+                "header": header,
+                "fields": [],
+                "signature_hash": digest({"c_type": c_type, "header": header, "fields": []}),
+            }
+        return tuple(records[key] for key in sorted(records))
+
+    def _build_contexts(self) -> tuple[dict, ...]:
+        contexts: list[dict] = []
+        for node_id in sorted(self.nodes):
+            component = self.sources.get(node_id, {})
+            context = component.get("context")
+            if not isinstance(context, Mapping):
+                continue
+            definition = self.definitions.get(node_id)
+            contract = definition.binding_contract if definition else None
+            if contract is not None and not contract.context_allowed:
+                self.error(
+                    EFW0211,
+                    f"{definition.id} 不接受 context",
+                    "该组件契约不开放上下文；改用 prop 传参",
+                    "context-not-allowed",
+                    node_id=node_id,
+                )
+            contexts.append(
+                {
+                    "node_id": node_id,
+                    "c_type": context.get("c_type", ""),
+                    "header": context.get("header", ""),
+                    "fields": [],
+                    "initial": dict(context.get("initial") or {}),
+                }
+            )
+        return tuple(contexts)
+
+    # ---- 话题 -------------------------------------------------------------
+    def _build_topics(self) -> tuple[dict, ...]:
+        topics: list[dict] = []
+        for node_id in sorted(self.nodes):
+            node = self.nodes[node_id]
+            if node["type"] != "event.topic":
+                continue
+            props = node["props"]
+            name = props.get("name", "")
+            payload_type = props.get("payload_type", "void")
+            mode = props.get("mode", "latest")
+            publishers: set[str] = set()
+            subscribers: set[str] = set()
+            for key, component in self.sources.items():
+                type_id = component.get("type")
+                if type_id not in ("event.publisher", "event.subscriber"):
+                    continue
+                if component.get("props", {}).get("topic_ref") != node_id:
+                    continue
+                parent = component.get("parent")
+                if not isinstance(parent, str):
+                    continue
+                if type_id == "event.publisher":
+                    publishers.add(parent)
+                else:
+                    subscribers.add(parent)
+                    self._check_payload_agreement(key, payload_type)
+            if not isinstance(name, str) or not name:
+                self.error(
+                    EFW0311,
+                    f"话题节点 {node_id} 缺少 name",
+                    "话题名用于展示与观测，必须显式填写",
+                    "topic-name-missing",
+                    node_id=node_id,
+                )
+                continue
+            if len(publishers) != 1:
+                self.error(
+                    EFW0311,
+                    f"话题 {node_id} 需要且只能有一个发布模块（当前 {len(publishers)} 个）",
+                    "首版不支持多发布者；拆分为多个话题",
+                    "topic-publisher-count",
+                    node_id=node_id,
+                )
+                continue
+            capacity = 1 if mode != "queue" else int(props.get("queue_depth", 1))
+            topics.append(
+                {
+                    "id": node_id,
+                    "name": name,
+                    "mode": mode,
+                    "payload_type": payload_type,
+                    "publisher": sorted(publishers)[0],
+                    "subscribers": sorted(subscribers),
+                    "capacity": capacity,
+                    "overflow": None if mode != "queue" else props.get("overflow", "drop_newest"),
+                }
+            )
+        for node_id in sorted(self.nodes):
+            node = self.nodes[node_id]
+            if node["type"] not in ("event.publisher", "event.subscriber"):
+                continue
+            topic_ref = node["props"].get("topic_ref", "")
+            if not isinstance(topic_ref, str) or not topic_ref:
+                self.error(
+                    EFW0311,
+                    f"{node_id} 未引用话题节点",
+                    "publisher/subscriber 必须用 props.topic_ref 指向同文件的 event.topic",
+                    "topic-ref-missing",
+                    node_id=node_id,
+                )
+            elif topic_ref not in self.nodes or self.nodes[topic_ref]["type"] != "event.topic":
+                self.error(
+                    EFW0311,
+                    f"{node_id} 引用了不存在的话题 {topic_ref}",
+                    "topic_ref 必须指向 event.topic 节点 ID",
+                    "topic-ref-unknown",
+                    node_id=node_id,
+                )
+        return tuple(topics)
+
+    def _check_payload_agreement(self, node_id: str, topic_payload: object) -> None:
+        payload = self.nodes.get(node_id, {}).get("props", {}).get("payload_type", "void")
+        if payload != topic_payload:
+            self.error(
+                EFW0311,
+                f"{node_id} 的载荷类型 {payload} 与话题 {topic_payload} 不一致",
+                "订阅端与话题的 payload_type 必须相同",
+                "topic-payload-mismatch",
+                node_id=node_id,
+            )
+
+
+def resolve_model(
+    model: Mapping[str, object],
+    registry: ResolvedRegistry,
+    options: CompileOptions | None = None,
+) -> ResolveResult:
+    resolver = _Resolver(model, registry, options or CompileOptions())
+    graph = resolver.run()
+    return ResolveResult(diagnostics=tuple(sort_diagnostics(resolver.diagnostics)), graph=graph)
+
+
+def resolve(snapshot: ProjectSnapshot, options: CompileOptions | None = None) -> ResolveResult:
+    if snapshot.registry is None or not isinstance(snapshot.registry, ResolvedRegistry):
+        raise ValueError("ProjectSnapshot 必须携带已解析的 ResolvedRegistry")
+    return resolve_model(snapshot.model, snapshot.registry, options)

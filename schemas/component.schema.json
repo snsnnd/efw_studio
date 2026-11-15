@@ -10,7 +10,7 @@
     "version": { "const": 1 },
     "id": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
     },
     "role": {
       "enum": ["structural", "primitive", "adapter", "preset", "native", "algorithm"]
