@@ -6,7 +6,7 @@
  *
  * 来源哈希：linecar0
  * EFW 版本：0.12.0
- * 生成：efw-studio 0.1.0
+ * 生成：efw-studio 1.0.4
  */
 
 #include "efw_app_entry.h"

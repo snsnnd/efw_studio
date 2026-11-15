@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generator": "efw-studio 0.1.0",
+  "generator": "efw-studio 1.0.4",
   "name": "line_car",
   "efw": {
     "path": "../../efw",
