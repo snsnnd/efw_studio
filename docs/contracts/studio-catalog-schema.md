@@ -107,11 +107,11 @@ catalog **不描述实例**，因此没有“绑到哪个 HAL”这类信息。
 | 字段 | 类型 | 必填 | 约束 |
 |---|---|---|---|
 | `id` | string | 是 | `kind.name`，全小写，`[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+` |
-| `kind` | string | 是 | `hal` / `comm` / `sensor` / `actuator` / `algorithm` / `module` / `state_machine` |
+| `kind` | string | 是 | `hal` / `comm` / `sensor` / `actuator` / `algorithm` / `module`；`state_machine` 不是 catalog kind（蓝图原语，见 §5.7） |
 | `title` | string | 是 | 面向人的名称 |
 | `version` | string | 是 | 语义化版本 |
 | `requires` | object | 是 | 依赖的模块与组件 |
-| `io` | object/null | 是 | 设备类必填，算法/状态机为 `null` |
+| `io` | object/null | 是 | 设备类必填，算法为 `null` |
 | `params` | array | 是 | 可为空数组 |
 | `emit` | object | 是 | 生成器锚点 |
 | `resources` | array | 否 | 需要独占的物理资源声明，`check` 据此校验冲突 |
@@ -206,6 +206,15 @@ catalog 只声明“需要几个、什么类型”，**不声明“绑哪个”*
 
 当前 catalog 中 `hal.timer` 与 `hal.pwm` 共用 `timer` 品类，因此 TIM2 不能同时被当作通用定时器和 PWM；`hal.gpio` 用 `pin` 品类，同一引脚不能绑两个逻辑名。`hal.custom` 不声明资源。
 
+### 5.7 `state_machine` 不是 catalog kind
+
+`state_machine` 是**蓝图原语**，不是可注册组件；catalog 不接受该 kind，任何条目使用它都必须被前置拒绝，不能回退成按设备类生成。
+
+- 状态机的语义与生成归 Studio：`state.state` / `state.branch` / transition 组成 state region，见 `docs/designs/blueprint-v2.md` §7.3、§4.4。
+- 状态机没有 `emit.header` / `ops_type` / `register`：它不注册进运行时表，由所属 module tick 驱动，因此 `emit` 的必填字段对它没有意义。
+- 生成器只有「算法」与「设备」两条分支，`state_machine` 条目落进去会按设备模板取 `emit` 字段并失败；因此改为在加载期拒绝：`Catalog.load` 遇到该 kind 即报 `KIND_REJECTED`（exit 1），指向 `/components/<i>/kind`。
+- 早期草稿把该值列在 `kind` 枚举里；撤销不涉及 `schema` 版本，因为从未存在过合法条目。
+
 ## 6. 一致性测试
 
 catalog 与库的一致性由 CI 门禁保证，**不属于用户工程的 `efw check`**。三条断言：
@@ -244,3 +253,4 @@ efw catalog show sensor.line_tracking [--json]
 | 2026-11-15 | 新增首个 comm 条目 `comm.uart`：main 绑定 `hal`，生成器写入 `ops.hal_name`，注册顺序 HAL → comm |
 | 2026-11-15 | `emit` 增加 `data_type`：组件级覆盖自然签名的数据形态（line_tracking/imu/encoder/ultrasonic/motor） |
 | 2026-11-15 | 生成器改为消费 `ops_type` / `ops_symbol` / `register` / `callbacks`，不再按 kind 硬编码 |
+| 2026-11-15 | `state_machine` 不再作为 catalog kind（§5.7）：它是蓝图原语，catalog 不接受；逻辑能力归蓝图 IR（`blueprint-v2.md` §4.4） |

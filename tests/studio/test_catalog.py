@@ -2,8 +2,13 @@
 
 import json
 import re
+import tempfile
 import unittest
 from pathlib import Path
+
+from efw_studio.studio import errors as E
+from efw_studio.studio.catalog import Catalog
+from efw_studio.studio.errors import StudioError
 
 ROOT = Path(__file__).resolve().parents[2]
 EFW = ROOT / "efw"
@@ -120,6 +125,29 @@ class CatalogConsistencyTest(unittest.TestCase):
                 self.assertIn("resources", entry)
                 self.assertIn("io", entry)
                 self.assertIn("register", entry["emit"])
+
+
+class RejectedKindTest(unittest.TestCase):
+    """蓝图原语不是 catalog kind（契约 §5.7）。"""
+
+    def test_state_machine_entry_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "efw"
+            catalog_path = root / "catalog" / "components.json"
+            catalog_path.parent.mkdir(parents=True)
+            payload = {
+                "schema": 1,
+                "efw_version": "0.12.0",
+                "components": [
+                    {"id": "hal.uart", "kind": "hal"},
+                    {"id": "state.demo", "kind": "state_machine"},
+                ],
+            }
+            catalog_path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaises(StudioError) as caught:
+                Catalog.load(root)
+        self.assertEqual(caught.exception.code, E.KIND_REJECTED)
+        self.assertEqual(caught.exception.path, "/components/1/kind")
 
 
 if __name__ == "__main__":

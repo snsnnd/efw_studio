@@ -240,6 +240,7 @@ efw schema                # 自描述：全部命令、参数、返回结构
 | `BAD_ID` | 结构 | 是 | id 不符合 `[a-z][a-z0-9_]*` |
 | `DUPLICATE_ID` | 结构 | 是 | id 重复 |
 | `UNKNOWN_COMPONENT` | 引用 | 是 | 组件类型不在 catalog |
+| `KIND_REJECTED` | 引用 | 是 | catalog 条目用了不可注册的 kind（如 `state_machine`：蓝图原语，见 `studio-catalog-schema.md` §5.7） |
 | `UNKNOWN_IO` | 引用 | 是 | 绑定的句柄不存在 |
 | `IO_REQUIRED` | 引用 | 是 | 设备类缺少主 IO |
 | `TOO_MANY_EXTRA` | 引用 | 是 | extra 数量超 catalog 或宏上限 |
@@ -349,3 +350,4 @@ efw schema                # 自描述：全部命令、参数、返回结构
 | 2026-11-15 | 移除 `keil --create` / `--force` 与 `KEIL_PROJECT_EXISTS`：CubeMX 必然生成 `.uvprojx`，从零生成属重复能力，且需为每个系列维护厂商数据表；理由记入 §8 |
 | 2026-11-15 | 结构错误里的 `SCHEMA_VERSION` 统一按环境错误返回 exit 3；`patch` 彻底不出现在 `--help`；`keil --write` 原子写并强制 UTF-8 声明 |
 | 2026-11-15 | `gen --check` / `diff` 的缺失生成物按 `sources.generated_dir` 报路径并区分“生成物缺失”；`new` 早拒 `cortex-m0` |
+| 2026-11-15 | 新增 `KIND_REJECTED`：catalog 加载即拒绝 `state_machine` kind（exit 1），杜绝按设备类误生成 |

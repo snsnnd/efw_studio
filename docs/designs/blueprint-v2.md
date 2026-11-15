@@ -1,7 +1,7 @@
 # 蓝图契约 v2 设计文档
 
-- 状态：首版设计基线已确定（rev.3；实现尚未切换，扩展门禁见 §24）
-- 修订日期：2026-11-14
+- 状态：首版设计基线已确定（rev.4；实现尚未切换，扩展门禁见 §24）
+- 修订日期：2026-11-15
 - 范围：蓝图契约、源码绑定、编译器分层、执行时序、生成物、迁移、CLI/RPC 与前端接入
 - 归属：EFW Studio 蓝图子系统
 - 前置阅读：`docs/EFW_FOUNDATION.md`、`docs/EFW_LONG_TARGET.md`、`docs/ARCHITECTURE.md`
@@ -143,6 +143,7 @@
 2. **适配件编译前必须绑定**：C 类缺少合法 `bindings.run` 即 error，但允许保存草稿。
 3. **预设必须继承**：D 类只能继承允许的基类，不重新声明同一套执行语义。
 4. **角色不能由实例改写**：组件实例不能把 `logic.if` 配成普通函数节点，或把适配件配置成内置算法。
+5. **逻辑语义不通过 catalog 配置**：`logic.*` / `state.*` 是蓝图原语，执行语义由编译器生成，没有 `emit` / `bindings`；catalog 不接受 `state_machine` kind（见 `docs/contracts/studio-catalog-schema.md` §5.7）。
 
 ### 4.2 判断规则
 
@@ -158,6 +159,24 @@
 - 模块的 `source_dir` 只是绑定候选范围，不决定 C 可链接性；公共头文件及共享类型由平台 include 配置解析。
 - 同一函数可以被不同实例绑定，但每个实例有独立 context；生成器不会自动克隆函数中的全局/static 状态。
 - module 的 `init_after: string[]` 显式引用前置模块，默认空数组；配置按依赖拓扑排序，仅在同样就绪时按模块 ID 排序。初始化依赖不改变周期任务运行顺序。
+
+### 4.4 逻辑能力的归属
+
+蓝图要能完整做出一个项目，缺的不是更多组件，而是控制流的表达与生成。判断、分支、状态机、循环按**编译期原语**落地，不按可注册组件落地：
+
+| 能力 | 落地层 | 运行时来源 | 首版口径 |
+|---|---|---|---|
+| 判断 / 分支 | `logic.if` → guarded region（§7.2） | 无（生成 `if`） | M3 |
+| 状态机 | `state.state` / `state.branch` / transition → state region（§7.3） | `efw/include/efw/logic.h` | M3 |
+| 周期循环 | `task.tick` 的 `period_ms` | `efw_scheduler` | 已有 |
+| 迭代循环 | 下沉到 F 类算法节点，`for` 留在 C 实现内 | 被调算法内部 | 首版确定 |
+
+- 状态机的**语义归 Studio**：状态集、转移、`priority` 排序、pending 事件与「每 release 最多一次迁移」都由 §7.3 定义，编译器负责生成。
+- **执行机制由 Studio 生成器内联产出**（rev.4 定案）：state region 生成状态枚举、静态上下文，以及每个 release 执行一次的 `switch` 派发 + 迁移判定，不调用 `efw_sm_*`，也不要求打开 `EFW_ENABLE_STATE_MACHINE`。
+- 这样定的依据：库侧 `efw/src/logic/state_machine.c` 实现与契约测试齐全，但 `examples/stm32_g431_cmd_demo` 与 `examples/zhixianxunji/mishiduobao_f103` 都把 `EFW_ENABLE_STATE_MACHINE` 设为 0——库内没有真实使用方；且 `logic.h` 的「不提供注册表」与 `config.h` 的「状态机注册表」互相矛盾，该模块仍处旧形态到值类型形态的迁移中间态，不适合固化成语义契约。
+- 连带影响：`modules.state_machine` / `state_machines` 在 Studio 生成中不再有功能意义（字段暂留，避免破坏既有工程）；`efw/src/logic/` 的去留属于库公共 API 的独立决定，不由本设计处置。
+- 迭代循环不在图里画回边：图保持 DAG，才能保住 D9 的确定性执行计划、§2「不支持任意深度图谱」的边界，以及 D11 只给状态迁移的环检测豁免。需要遍历的算法（滑动平均、查表、拟合）做成 F 类节点，由注册表声明单次调用的复杂度，不做图级展开。
+- 图内计数迭代（`logic.loop`：计数上限 + 迭代体 region）不是首版能力，列入 §15.3。
 
 ---
 
@@ -1052,6 +1071,7 @@ Golden 更新只是审查手段；行为测试必须独立验证真实执行，�
 | 初始化 | 显式 init_after + prepare/bind/configure | 不用字母顺序冒充设备依赖 |
 | 在线参数 | 首版只读，在线事务独立延期 | 不夸大当前 LiteTune 的能力 |
 | 文件提交 | operation_id、持久结果、幂等重放 | 超时后能确认是否已提交 |
+| 循环 | 周期循环用 tick，迭代循环下沉到 F 类算法节点，图内不画回边 | 保持 DAG 与确定性；图内迭代列入 §15.3 |
 
 ### 15.2 选择已定、尚需取得的实现证据
 
@@ -1064,7 +1084,7 @@ Golden 更新只是审查手段；行为测试必须独立验证真实执行，�
 
 ### 15.3 后续独立设计
 
-通用 merge/selector、queue 广播、多发布者、ISR topic、异步适配件、多任务模块、L3、跨设备消息编码、热更新、复杂共享 context。新增时必须增加版本/能力与契约测试，不能用 `extensions` 偷渡执行语义。
+通用 merge/selector、queue 广播、多发布者、ISR topic、异步适配件、多任务模块、L3、跨设备消息编码、热更新、复杂共享 context、图内计数迭代（`logic.loop`：计数上限 + 迭代体 region）。新增时必须增加版本/能力与契约测试，不能用 `extensions` 偷渡执行语义。
 
 ---
 
@@ -2045,6 +2065,7 @@ interface ProjectOperationView {
 | 提交响应丢失与重试 | operation_id、持久结果、查询、幂等重放、回滚优先 | §23.6 |
 | 观测/在线参数超出旧协议能力 | 首版只读；明确身份命令；在线写入不冒充已定协议 | §23.7 |
 | check 与 compile 选项不一致 | 同一 CompileOptions 与 fingerprint | §23.8 |
+| 状态机执行机制归谁 | 归 Studio 生成器内联生成 C，不依赖 `efw_sm_*`；库模块去留另行决定 | §4.4 |
 
 ### 24.2 仍未冻结的扩展设计（不阻塞 M1/M2）
 

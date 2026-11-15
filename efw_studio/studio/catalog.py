@@ -10,6 +10,10 @@ from . import errors as E
 from .errors import StudioError
 
 CATALOG_SCHEMA = 1
+# catalog 只收可注册到运行时的对象；蓝图原语（logic.* / state.*）不在此列。
+REJECTED_KINDS = {
+    "state_machine": "状态机是蓝图原语，由 state region 生成 C，不注册进运行时表",
+}
 DEFAULT_DEFINE_RE = re.compile(
     r"^\s*#\s*define\s+(EFW_(?:ENABLE|MAX)_[A-Z0-9_]+)\s+([0-9]+)\s*$", re.M
 )
@@ -65,6 +69,15 @@ class Catalog:
                 f"组件目录 schema={schema}，当前只支持 {CATALOG_SCHEMA}",
                 path=errors_pointer("schema"),
             )
+        for index, entry in enumerate(data.get("components", [])):
+            kind = entry.get("kind") if isinstance(entry, dict) else None
+            if kind in REJECTED_KINDS:
+                raise StudioError(
+                    E.KIND_REJECTED,
+                    f"catalog 不接受 kind={kind!r}（{entry.get('id')!r}）：{REJECTED_KINDS[kind]}",
+                    path=errors_pointer("components", index, "kind"),
+                    hint="逻辑能力归蓝图 IR，见 docs/contracts/studio-catalog-schema.md §5.7",
+                )
         return cls(data, root)
 
     def get(self, type_id: str) -> dict:
