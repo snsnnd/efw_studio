@@ -681,6 +681,8 @@ def cmd_patch(args, reporter: Reporter) -> int:
         try:
             if name == "add":
                 component = op.get("component") or {}
+                if not isinstance(component, dict):
+                    raise StudioError(E.BAD_USAGE, "component 必须是对象", exit_code=E.EXIT_USAGE)
                 summaries.append(
                     _do_add(working, catalog, component.get("id", ""), component.get("type", ""))
                 )
@@ -688,22 +690,30 @@ def cmd_patch(args, reporter: Reporter) -> int:
                 summaries.append(_do_rm(working, catalog, op.get("id", "")))
             elif name == "bind":
                 io = op.get("io") or {}
+                if not isinstance(io, dict):
+                    raise StudioError(E.BAD_USAGE, "io 必须是对象", exit_code=E.EXIT_USAGE)
+                extra = io.get("extra")
+                if extra is not None and not isinstance(extra, list):
+                    raise StudioError(E.BAD_USAGE, "io.extra 必须是数组", exit_code=E.EXIT_USAGE)
                 summaries.append(
                     _do_bind(
                         working,
                         catalog,
                         op.get("id", ""),
                         io.get("main"),
-                        list(io.get("extra") or []),
+                        list(extra or []),
                     )
                 )
             elif name == "set":
-                pairs = [f"{key}={value}" for key, value in (op.get("params") or {}).items()]
+                params = op.get("params") or {}
+                if not isinstance(params, dict):
+                    raise StudioError(E.BAD_USAGE, "params 必须是对象", exit_code=E.EXIT_USAGE)
+                pairs = [f"{key}={value}" for key, value in params.items()]
                 summaries.append(_do_set_params(working, catalog, op.get("id", ""), pairs))
             else:
                 raise StudioError(
                     E.BAD_USAGE,
-                    f"patch 第 {position + 1} 项 op={name!r} 不支持（add/rm/bind/set）",
+                    f"op={name!r} 不支持（add/rm/bind/set）",
                     exit_code=E.EXIT_USAGE,
                 )
         except StudioError as exc:

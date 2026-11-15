@@ -271,6 +271,15 @@ class CheckCase(unittest.TestCase):
         )
         self.assertIn("RESOURCE_CONFLICT", self.codes(data))
 
+    def test_resource_pin_is_case_insensitive(self) -> None:
+        data = base_project(
+            [
+                {"id": "led1", "type": "hal.gpio", "params": {"port": "A", "pin": 12}},
+                {"id": "led2", "type": "hal.gpio", "params": {"port": "a", "pin": 12}},
+            ]
+        )
+        self.assertIn("RESOURCE_CONFLICT", self.codes(data))
+
     def test_same_bus_id_across_different_peripherals_is_fine(self) -> None:
         data = base_project(
             [

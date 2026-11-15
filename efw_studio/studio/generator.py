@@ -692,6 +692,8 @@ def extract_regions(text: str, filename: str) -> dict[str, str]:
                 raise _broken(filename, number, f"结束标记 {end.group(1)} 没有对应的开始标记")
             if end.group(1) != current:
                 raise _broken(filename, number, f"区名不匹配：{current} vs {end.group(1)}")
+            if current in regions:
+                raise _broken(filename, number, f"区 {current} 重复出现")
             regions[current] = "\n".join(buffer)
             current = None
         elif current is not None:
@@ -762,8 +764,8 @@ def _append_orphan(project: Project, filename: str, region: str, content: str) -
     path = project.generated_dir() / ORPHAN
     path.parent.mkdir(parents=True, exist_ok=True)
     entry = f"\n/* ---- {filename} : {region} ---- */\n{content}\n"
-    with path.open("a", encoding="utf-8", newline="\n") as handle:
-        handle.write(entry)
+    previous = path.read_text(encoding="utf-8") if path.is_file() else ""
+    _write_text(path, previous + entry)
 
 
 def _write_text(path: Path, text: str) -> None:

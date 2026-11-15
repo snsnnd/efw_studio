@@ -125,6 +125,18 @@ class GenCase(unittest.TestCase):
         self.assertEqual(caught.exception.code, E.USER_REGION_BROKEN)
         self.assertEqual(self.entry_path().read_bytes(), text.encode("utf-8"))
 
+    def test_duplicate_user_region_is_rejected(self) -> None:
+        self.generate()
+        text = self.entry_path().read_text(encoding="utf-8").replace(
+            "    /* USER CODE END EFW_SETUP */",
+            "    /* USER CODE END EFW_SETUP */\n\n"
+            "/* USER CODE BEGIN EFW_SETUP */\nsecond copy\n/* USER CODE END EFW_SETUP */",
+        )
+        self.entry_path().write_text(text, encoding="utf-8", newline="\n")
+        with self.assertRaises(StudioError) as caught:
+            self.generate()
+        self.assertEqual(caught.exception.code, E.USER_REGION_BROKEN)
+
     def test_unknown_region_goes_to_orphan(self) -> None:
         self.generate()
         text = self.entry_path().read_text(encoding="utf-8").replace(
@@ -247,12 +259,25 @@ class GenCase(unittest.TestCase):
     def test_custom_platform_init_is_used_by_entry(self) -> None:
         self.project.data["sources"]["platform_init"] = "board_platform_init"
         self.project.data["sources"]["platform_header"] = "board/board.h"
+        self.project.data["target"]["toolchain"] = "arm-none-eabi"
         write_json_atomic(self.project.path, self.project.data)
         self.generate()
         entry = self.entry_path().read_text(encoding="utf-8")
         self.assertIn("efw_app_prepare(&g_efw_app, board_platform_init)", entry)
         self.assertIn('#include "board/board.h"', entry)
         self.assertNotIn("efw_platform_host_init", entry)
+        sources = generator.keil_manifest(self.project, self.catalog)["sources"]
+        self.assertIn("generated/efw_runtime.c", sources)
+        self.assertNotIn("generated/efw_target_platform.c", sources)
+
+    def test_generated_platform_is_kept_for_bare_metal(self) -> None:
+        self.project.data["target"]["toolchain"] = "arm-none-eabi"
+        write_json_atomic(self.project.path, self.project.data)
+        self.generate()
+        manifest = generator.keil_manifest(self.project, self.catalog)
+        self.assertEqual(manifest["platform_init"], "efw_platform_host_init")
+        self.assertIn("generated/efw_runtime.c", manifest["sources"])
+        self.assertIn("generated/efw_target_platform.c", manifest["sources"])
 
     def test_keil_manifest_lists_sources_without_host_platform(self) -> None:
         manifest = generator.keil_manifest(self.project, self.catalog)

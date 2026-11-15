@@ -400,9 +400,12 @@ def _check_resources(components: list, catalog, errors: list[dict]) -> None:
         for spec in entry.get("resources", []):
             keys = spec.get("from") or []
             values = [params.get(key) for key in keys]
-            if not keys or any(not isinstance(value, (int, str)) for value in values):
+            if not keys or any(
+                isinstance(value, bool) or not isinstance(value, (int, str))
+                for value in values
+            ):
                 continue
-            resource = spec["kind"] + ":" + ":".join(str(value) for value in values)
+            resource = spec["kind"] + ":" + ":".join(str(value).upper() for value in values)
             owner = claimed.get(resource)
             if owner is None:
                 claimed[resource] = item.get("id", "?")

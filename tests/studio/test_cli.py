@@ -230,6 +230,20 @@ class EditTest(CliCase):
         self.assertEqual(code, 1)
         self.assertEqual(self.snapshot(), before)
 
+    def test_patch_rejects_malformed_ops(self) -> None:
+        path = self.root / "ops.json"
+        before = self.snapshot()
+        for bad in (
+            [{"op": "add", "component": "hal.adc"}],
+            [{"op": "bind", "id": "line1", "io": {"extra": "hal:adc1"}}],
+            [{"op": "set", "id": "line1", "params": ["kp=1"]}],
+        ):
+            path.write_text(json.dumps(bad), encoding="utf-8")
+            code, out, _ = self.run_cli("patch", "--file", str(path))
+            self.assertEqual(code, 2, out)
+            self.assertIn("BAD_USAGE", out)
+            self.assertEqual(self.snapshot(), before)
+
 
 class BuildTest(CliCase):
     def test_build_blocks_on_invalid_project_before_writing(self) -> None:
