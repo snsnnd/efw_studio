@@ -1,5 +1,7 @@
 /* 由 EFW Studio 生成 —— generated/ 归工具管理，请勿手改。 */
 #include <stddef.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include "app.h"
 
 int main(void) {
