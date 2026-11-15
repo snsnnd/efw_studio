@@ -8,6 +8,22 @@ __pycache__/
 .DS_Store
 test-results/
 build/
+build-target/
+
+# Keil MDK 构建产物（工程文件 .uvprojx/.uvoptx 仍入库）
+*.o
+*.d
+*.crf
+*.axf
+*.hex
+*.map
+*.dep
+*.lnp
+*.lst
+*.build_log.htm
+*.uvguix.*
+MDK-ARM/**/*.htm
+MDK-ARM/**/*.log
 .efw/
 .tools/
 .audit/
