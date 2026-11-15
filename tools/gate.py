@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""M0 门禁：legacy 行为回归 + 生成产物 golden 对比。
+"""仓库门禁：回归测试 + 生成类型幂等 + legacy 产物 golden 对比。
 
 用法（在仓库根目录执行）：
     python tools/gate.py            # 跑门禁
@@ -10,7 +10,8 @@
 - 门禁只读工程文件：每个样例先复制到临时目录再生成，不写回 examples/。
 - 样例或 golden 目录存在未提交修改时直接失败，避免把工作区草稿固化成 golden。
 - 对比前统一换行为 LF，git autocrlf 的检出差异不影响结论。
-- 本门禁证明的是 legacy v1 行为未漂移，不代表蓝图 v2 已生效。
+- ``tools/gen_types.py --check`` 证明 ui/efw_studio 下的生成类型与 schema 同步。
+- golden 部分证明的是 legacy v1 行为未漂移，不代表蓝图 v2 已生效。
 """
 from __future__ import annotations
 
@@ -72,6 +73,21 @@ def run_suite(target: str) -> bool:
     return result.returncode == 0
 
 
+def run_gen_types_check() -> bool:
+    result = subprocess.run(
+        [sys.executable, str(REPO / "tools" / "gen_types.py"), "--check"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    print(f"[gen-types] {'PASS' if result.returncode == 0 else 'FAIL'}")
+    if result.returncode != 0:
+        print(result.stdout)
+        print(result.stderr)
+    return result.returncode == 0
+
+
 def generate(source: str) -> dict[str, bytes]:
     sys.path.insert(0, str(REPO))
     try:
@@ -123,7 +139,7 @@ def check_case(case: str, source: str, update: bool) -> bool:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="M0 门禁：回归测试 + legacy 产物 golden 对比")
+    parser = argparse.ArgumentParser(description="仓库门禁：回归测试 + 生成类型幂等 + legacy 产物 golden 对比")
     parser.add_argument("--update", action="store_true", help="重新生成 tests/golden 下的期望产物")
     parser.add_argument("--skip-tests", action="store_true", help="只跑 golden 对比")
     args = parser.parse_args()
@@ -141,6 +157,8 @@ def main() -> int:
     if not args.skip_tests:
         ok = run_suite("tests/studio") and ok
         ok = run_suite("tests/legacy") and ok
+        ok = run_suite("tests/compiler") and ok
+        ok = run_gen_types_check() and ok
     for case, source in CASES:
         ok = check_case(case, source, args.update) and ok
 
