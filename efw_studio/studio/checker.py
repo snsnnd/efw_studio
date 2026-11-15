@@ -9,7 +9,7 @@ from pathlib import Path
 from . import errors as E
 from . import model
 from .errors import issue, pointer
-from .ids import is_valid_id
+from .ids import is_valid_c_identifier, is_valid_id
 
 CORES = ("cortex-m3", "cortex-m4", "cortex-m7")
 CAPACITY_KEYS = {
@@ -470,7 +470,7 @@ def _check_impl_names(components: list, catalog, errors: list[dict]) -> None:
             value = impl[key]
             if (
                 not isinstance(value, str)
-                or not is_valid_id(value)
+                or not is_valid_c_identifier(value)
                 or value.startswith("efw_")
                 or value.startswith("g_efw_")
             ):

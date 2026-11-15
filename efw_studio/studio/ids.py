@@ -6,6 +6,7 @@ import re
 
 ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 TYPE_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
+C_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 C_KEYWORDS = {
     "auto", "break", "case", "char", "const", "continue", "default", "do", "double",
     "else", "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long",
@@ -20,6 +21,11 @@ def is_valid_id(value: str) -> bool:
 
 def is_valid_type_id(value: str) -> bool:
     return bool(TYPE_RE.match(value))
+
+
+def is_valid_c_identifier(value: str) -> bool:
+    """C 标识符：字母或下划线开头，允许大写；关键字不算。"""
+    return bool(C_NAME_RE.match(value)) and value not in C_KEYWORDS
 
 
 def symbol_for(component_id: str, suffix: str | None = None) -> str:

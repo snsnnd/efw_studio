@@ -187,6 +187,12 @@ class CheckCase(unittest.TestCase):
         )
         self.assertIn("IMPL_NAME_INVALID", self.codes(data))
 
+    def test_impl_slot_accepts_camel_case_name(self) -> None:
+        data = base_project(
+            [{"id": "adc1", "type": "hal.adc", "impl": {"read": "adc1_Read"}}]
+        )
+        self.assertNotIn("IMPL_NAME_INVALID", self.codes(data))
+
     def test_impl_slot_must_exist_in_component(self) -> None:
         data = base_project(
             [{"id": "adc1", "type": "hal.adc", "impl": {"send": "adc1_send"}}]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -201,6 +202,14 @@ class GenCase(unittest.TestCase):
         self.assertTrue(impl.is_file())
         self.assertIn("dbg_send", impl.read_text(encoding="utf-8"))
         self.assertIn("Core/Src/dbg_impl.c", result.created)
+
+    def test_source_hash_tracks_sources(self) -> None:
+        other = Project(self.project.path, json.loads(json.dumps(self.project.data)))
+        other.data["sources"]["app"] = "Board/main.c"
+        self.assertNotEqual(
+            generator.source_hash(self.project, self.catalog),
+            generator.source_hash(other, self.catalog),
+        )
 
     def test_invalid_impl_path_is_rejected_before_writes(self) -> None:
         self.project.data["components"][0]["impl"]["file"] = "../outside.c"

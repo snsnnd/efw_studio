@@ -254,7 +254,7 @@ efw schema                # 自描述：全部命令、参数、返回结构
 | `PATH_INVALID` | 语义 | 是 | `sources.app` / `sources.generated_dir` / `impl.file` 不是工程内相对路径 |
 | `PATH_DUPLICATE` | 语义 | 是 | `sources.app` 或两个组件的 `impl.file` 指向同一个文件 |
 | `RESOURCE_CONFLICT` | 语义 | 是 | 两个实例声明了同一个物理资源（同 `bus_id` 的 UART/TIM/ADC 等，或同一引脚） |
-| `GENERATED_MODIFIED` | 生成 | 是 | 生成物被手改 |
+| `GENERATED_MODIFIED` | 生成 | 是 | 生成物缺失、被手改，或工程已变更但未重新生成 |
 | `USER_REGION_BROKEN` | 生成 | 是 | USER CODE 区标记不完整 |
 | `BUILD_FAILED` | 构建 | 是 | 编译或链接失败 |
 | `KEIL_PROJECT_MISSING` | Keil | 是 | 找不到 `.uvprojx`，或自动发现时存在多个 |
@@ -345,3 +345,4 @@ efw schema                # 自描述：全部命令、参数、返回结构
 | 2026-11-15 | 新增 `keil --create`（从零生成 `.uvprojx`，仅 STM32F1）与 `KEIL_PROJECT_EXISTS`；新增 `RESOURCE_CONFLICT` 与 catalog `resources` 声明 |
 | 2026-11-15 | 移除 `keil --create` / `--force` 与 `KEIL_PROJECT_EXISTS`：CubeMX 必然生成 `.uvprojx`，从零生成属重复能力，且需为每个系列维护厂商数据表；理由记入 §8 |
 | 2026-11-15 | 结构错误里的 `SCHEMA_VERSION` 统一按环境错误返回 exit 3；`patch` 彻底不出现在 `--help`；`keil --write` 原子写并强制 UTF-8 声明 |
+| 2026-11-15 | `gen --check` / `diff` 的缺失生成物按 `sources.generated_dir` 报路径并区分“生成物缺失”；`new` 早拒 `cortex-m0` |

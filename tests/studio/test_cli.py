@@ -81,6 +81,14 @@ class NewTest(CliCase):
         self.assertFalse((self.root / "Core" / "Src" / "main.c").exists())
         self.assertTrue((self.root / "generated" / "efw_generated.c").is_file())
 
+    def test_new_rejects_cortex_m0(self) -> None:
+        code, out, _ = self.run_cli(
+            "new", "--name", "demo", "--target", "stm32f103c8", "--core", "cortex-m0"
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("TARGET_UNSUPPORTED", out)
+        self.assertFalse((self.root / "efw.project.json").exists())
+
     def test_new_twice_fails(self) -> None:
         self.new_project()
         before = self.snapshot()
@@ -304,6 +312,23 @@ class StructureTest(CliCase):
         self.assertEqual(code, 0)
         self.assertNotIn("patch", out)
         self.assertNotIn("SUPPRESS", out)
+
+
+class GenCheckTest(CliCase):
+    def test_missing_generated_file_reports_actual_dir(self) -> None:
+        self.new_project()
+        data = self.project()
+        data["sources"]["generated_dir"] = "gen2"
+        (self.root / "efw.project.json").write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(self.run_cli("gen")[0], 0)
+        (self.root / "gen2" / "efw_generated.c").unlink()
+
+        code, out, _ = self.run_cli("gen", "--check", "--json")
+        self.assertEqual(code, 1)
+        error = json.loads(out)["errors"][0]
+        self.assertEqual(error["code"], "GENERATED_MODIFIED")
+        self.assertEqual(error["message"], "生成物缺失：gen2/efw_generated.c")
+        self.assertEqual(error["path"], "gen2/efw_generated.c")
 
 
 class BuildTest(CliCase):

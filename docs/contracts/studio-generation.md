@@ -363,3 +363,4 @@ efw keil --write                    # 自动定位工程内唯一 .uvprojx
 | 2026-11-15 | 工程自带板级 `platform_init` 时不编译 `efw_target_platform.c`，`efw_app_entry.c` 直接调用板级入口 |
 | 2026-11-15 | `keil --write` 增量并入 `.uvprojx`：EFW 分组、IncludePath、Define，幂等且不重排工程 |
 | 2026-11-15 | `in_place: true` 的工程 `gen` 不补建 `sources.app`；`keil --write` 原子写并统一 UTF-8 声明 |
+| 2026-11-15 | 生成摘要纳入 `sources`；`impl.<slot>` 函数名按 C 标识符规则校验（允许大写） |

@@ -384,6 +384,12 @@ def cmd_new(args, reporter: Reporter) -> int:
         )
     if not args.name.strip():
         raise StudioError(E.BAD_USAGE, "--name 不能为空", exit_code=E.EXIT_USAGE)
+    if args.core not in checker.CORES:
+        raise StudioError(
+            E.TARGET_UNSUPPORTED,
+            f"内核 {args.core!r} 低于 ARMv7-M，库无法提供无锁原子操作",
+            hint="改用 cortex-m3 / cortex-m4 / cortex-m7",
+        )
     if not checker._is_project_relative(args.app):
         raise StudioError(
             E.PATH_INVALID,
@@ -764,17 +770,21 @@ def cmd_check(args, reporter: Reporter) -> int:
     )
 
 
-def _generated_errors(names: list[str]) -> list[dict]:
-    generated = "generated"
-    return [
-        issue(
-            E.GENERATED_MODIFIED,
-            f"{generated}/{name}",
-            f"{name} 与工程不同步",
-            "efw gen",
+def _generated_errors(project: Project, names: list[str]) -> list[dict]:
+    generated = project.sources.get("generated_dir", model.DEFAULT_GENERATED_DIR)
+    errors = []
+    for name in names:
+        path = f"{generated}/{name}"
+        missing = not (project.root / path).is_file()
+        errors.append(
+            issue(
+                E.GENERATED_MODIFIED,
+                path,
+                f"生成物缺失：{path}" if missing else f"{name} 与工程不同步",
+                "efw gen",
+            )
         )
-        for name in names
-    ]
+    return errors
 
 
 def cmd_gen(args, reporter: Reporter) -> int:
@@ -789,7 +799,7 @@ def cmd_gen(args, reporter: Reporter) -> int:
 
     if args.check:
         if result.differences:
-            return reporter.fail(_generated_errors(result.differences))
+            return reporter.fail(_generated_errors(project, result.differences))
         return reporter.ok({"in_sync": True, "differences": []}, "生成物与工程一致")
 
     if not reporter.json_mode:
@@ -830,7 +840,7 @@ def cmd_diff(args, reporter: Reporter) -> int:
     catalog = _catalog_for(project)
     result = generator.generate(project, catalog, check=True)
     if result.differences:
-        return reporter.fail(_generated_errors(result.differences))
+        return reporter.fail(_generated_errors(project, result.differences))
     return reporter.ok({"in_sync": True, "differences": []}, "工程声明与生成物一致")
 
 

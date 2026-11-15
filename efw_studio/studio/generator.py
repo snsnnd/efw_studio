@@ -125,6 +125,7 @@ def source_hash(project: Project, catalog) -> str:
         "target": data.get("target"),
         "modules": data.get("modules", {}),
         "capacity": data.get("capacity", {}),
+        "sources": data.get("sources"),
         "components": sorted(project.components, key=lambda item: item.get("id", "")),
         "catalog": [catalog.entries[name] for name in used if name in catalog.entries],
         "generator": STUDIO_VERSION,
