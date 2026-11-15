@@ -26,6 +26,7 @@ REPO = Path(__file__).resolve().parents[1]
 GOLDEN = REPO / "tests" / "golden"
 CASES = (
     ("blink_demo", "examples/blink_demo"),
+    ("component_binding_demo", "examples/component_binding_demo"),
     ("stm32_import_demo", "examples/stm32_import_demo"),
 )
 IGNORE = shutil.ignore_patterns("generated", "build", ".efw", "__pycache__", ".git")
