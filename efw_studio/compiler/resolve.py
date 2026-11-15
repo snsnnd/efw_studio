@@ -72,10 +72,17 @@ class ResolvedGraph:
 
 
 class _Resolver:
-    def __init__(self, model: Mapping[str, object], registry: ResolvedRegistry, options: CompileOptions):
+    def __init__(
+        self,
+        model: Mapping[str, object],
+        registry: ResolvedRegistry,
+        options: CompileOptions,
+        source_index: object | None = None,
+    ):
         self.model = model
         self.registry = registry
         self.options = options
+        self.source_index = source_index
         self.diagnostics: list[Diagnostic] = []
         self.sources: dict[str, Mapping[str, object]] = {}
         self.pointers: dict[str, str] = {}
@@ -144,6 +151,7 @@ class _Resolver:
         self._check_records()
         return ResolvedGraph(
             nodes=tuple(self.nodes[key] for key in sorted(self.nodes)),
+            bindings=self._build_bindings(),
             records=self._build_records(),
             contexts=self._build_contexts(),
             slots=tuple(self.slots[key] for key in sorted(self.slots)),
@@ -960,6 +968,49 @@ class _Resolver:
                         port=port["name"],
                     )
 
+    def _build_bindings(self) -> tuple[dict, ...]:
+        if self.source_index is None:
+            return ()
+        entries: list[dict] = []
+        for node_id in sorted(self.nodes):
+            node = self.nodes[node_id]
+            if node["role"] not in BINDING_ROLES or node["binding_status"] not in ("valid", "invalid", "missing"):
+                continue
+            raw = self.sources[node_id].get("bindings")
+            if not isinstance(raw, Mapping):
+                continue
+            for phase in ("init", "run", "stop"):
+                binding = raw.get(phase)
+                if not isinstance(binding, Mapping):
+                    continue
+                function = binding.get("function")
+                fact = self.source_index.find(function) if isinstance(function, str) else None
+                if fact is None:
+                    self.error(
+                        EFW0210,
+                        f"绑定函数 {function} 没有 verified 定义",
+                        "在源码中提供唯一且可证明的 C 定义；仅有发现级匹配时不能生成",
+                        "function-not-found",
+                        node_id=node_id,
+                    )
+                    continue
+                signature = {"return_type": fact.return_type, "params": list(fact.params)}
+                entries.append(
+                    {
+                        "node_id": node_id,
+                        "phase": phase,
+                        "binding": {
+                            "function": function,
+                            "args": [dict(item) for item in binding.get("args") or ()],
+                            "returns": dict(binding.get("returns") or {"kind": "void"}),
+                        },
+                        "signature": signature,
+                        "signature_hash": digest(signature),
+                        "headers": [],
+                    }
+                )
+        return tuple(entries)
+
     def _build_records(self) -> tuple[dict, ...]:
         records: dict[str, dict] = {}
         types = self.model.get("types")
@@ -1107,8 +1158,9 @@ def resolve_model(
     model: Mapping[str, object],
     registry: ResolvedRegistry,
     options: CompileOptions | None = None,
+    source_index: object | None = None,
 ) -> ResolveResult:
-    resolver = _Resolver(model, registry, options or CompileOptions())
+    resolver = _Resolver(model, registry, options or CompileOptions(), source_index)
     graph = resolver.run()
     return ResolveResult(diagnostics=tuple(sort_diagnostics(resolver.diagnostics)), graph=graph)
 
@@ -1116,4 +1168,4 @@ def resolve_model(
 def resolve(snapshot: ProjectSnapshot, options: CompileOptions | None = None) -> ResolveResult:
     if snapshot.registry is None or not isinstance(snapshot.registry, ResolvedRegistry):
         raise ValueError("ProjectSnapshot 必须携带已解析的 ResolvedRegistry")
-    return resolve_model(snapshot.model, snapshot.registry, options)
+    return resolve_model(snapshot.model, snapshot.registry, options, snapshot.source_index)

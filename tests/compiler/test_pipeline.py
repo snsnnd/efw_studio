@@ -1,0 +1,143 @@
+"""编译流水线：check/compile 的正反例、确定性与零产物约束。"""
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+
+from efw_studio.compiler.api import CompileOptions, ProjectSnapshot, SourceFile
+from efw_studio.compiler.canonical import sha256_hex
+from efw_studio.compiler.pipeline import check_project, compile_project
+from efw_studio.compiler.registry import load_registry
+from efw_studio.source.snapshot import FunctionFact, build_index
+
+REPO = Path(__file__).resolve().parents[2]
+FIXTURE = REPO / "schemas" / "fixtures" / "sensor_demo.efw.json"
+REGISTRY, REGISTRY_DIAGNOSTICS = load_registry()
+BUILD_HASH = "build-hash"
+SOURCE_PATH = "src/sensing/sensor.c"
+
+
+def fixture() -> dict:
+    return json.loads(FIXTURE.read_text(encoding="utf-8"))
+
+
+def fact(name: str, params: tuple[str, ...] = (), return_type: str = "void") -> FunctionFact:
+    return FunctionFact(
+        name=name,
+        path=SOURCE_PATH,
+        line=1,
+        return_type=return_type,
+        params=params,
+        confidence="verified",
+    )
+
+
+def snapshot(model: dict | None = None, facts: tuple[FunctionFact, ...] | None = None) -> ProjectSnapshot:
+    content = "/* generated fixture */\n"
+    source = SourceFile(path=SOURCE_PATH, sha256=sha256_hex(content.encode("utf-8")), content=content)
+    chosen = facts if facts is not None else (fact("read_sensor", return_type="float"), fact("write_value", ("float",)))
+    index = build_index((source,), chosen, BUILD_HASH)
+    return ProjectSnapshot(
+        model=model if model is not None else fixture(),
+        model_revision="rev-1",
+        sources=(source,),
+        source_index=index,
+        profile={"kind": "host", "profile": "host_default"},
+        runtime_source_hash="runtime-hash",
+        registry=REGISTRY,
+    )
+
+
+class CheckProjectTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.assertEqual(REGISTRY_DIAGNOSTICS, ())
+
+    def test_check_returns_plan_and_fingerprint(self) -> None:
+        result = check_project(snapshot())
+        self.assertEqual(result.diagnostics, ())
+        self.assertTrue(result.ok)
+        self.assertEqual(result.plan["task_order"], ["task/sensing/sample_tick"])
+        self.assertEqual(len(result.semantic_hash), 64)
+        self.assertEqual(len(result.input_fingerprint), 64)
+        self.assertNotEqual(result.request_hash, result.semantic_hash)
+
+    def test_optimize_slots_is_rejected(self) -> None:
+        result = check_project(snapshot(), CompileOptions(optimize_slots=True))
+        self.assertFalse(result.ok)
+        self.assertEqual({item.reason for item in result.diagnostics}, {"optimize-slots"})
+        self.assertIsNone(result.plan)
+
+    def test_schema_error_returns_early(self) -> None:
+        model = fixture()
+        model["tick_ms"] = 0
+        result = check_project(snapshot(model))
+        self.assertFalse(result.ok)
+        self.assertIsNone(result.plan)
+        self.assertEqual({item.code for item in result.diagnostics}, {"EFW0101"})
+
+    def test_unverified_function_reports(self) -> None:
+        result = check_project(snapshot(facts=(fact("write_value", ("float",)),)))
+        self.assertFalse(result.ok)
+        self.assertIn("function-not-found", {item.reason for item in result.diagnostics})
+        self.assertIsNone(result.plan)
+
+
+class CompileProjectTest(unittest.TestCase):
+    def test_artifacts_are_complete_and_parseable(self) -> None:
+        result = compile_project(snapshot())
+        self.assertTrue(result.ok, msg="\n".join(item.message for item in result.diagnostics))
+        names = [artifact.name for artifact in result.artifacts]
+        self.assertEqual(
+            names,
+            [
+                "generated/efw_generated.h",
+                "generated/efw_app.c",
+                "generated/efw_slots.h",
+                "generated/efw_slots.c",
+                "generated/blueprint.ir.json",
+                "generated/schedule.json",
+            ],
+        )
+        content = {artifact.name: artifact.content for artifact in result.artifacts}
+        self.assertIn("extern float read_sensor(void);", content["generated/efw_app.c"])
+        self.assertIn("read_sensor()", content["generated/efw_app.c"])
+        self.assertIn("write_value(in_in)", content["generated/efw_app.c"])
+        self.assertIn("float efw_slot_sensor_value_get(void);", content["generated/efw_slots.h"])
+        schedule = json.loads(content["generated/schedule.json"])
+        self.assertEqual(schedule["task_order"], ["task/sensing/sample_tick"])
+        ir = json.loads(content["generated/blueprint.ir.json"])
+        self.assertEqual(ir["nodes"][0]["id"], "output")
+        for artifact in result.artifacts:
+            self.assertEqual(artifact.sha256, sha256_hex(artifact.content.encode("utf-8")))
+
+    def test_artifacts_are_reproducible_under_array_reorder(self) -> None:
+        baseline = compile_project(snapshot())
+        model = fixture()
+        model["components"].reverse()
+        model["links"].reverse()
+        model["slots"].reverse()
+        reordered = compile_project(snapshot(model))
+        self.assertTrue(reordered.ok)
+        self.assertEqual(
+            [(item.name, item.sha256) for item in reordered.artifacts],
+            [(item.name, item.sha256) for item in baseline.artifacts],
+        )
+
+    def test_signature_mismatch_yields_no_artifacts(self) -> None:
+        result = compile_project(snapshot(facts=(fact("read_sensor", return_type="float"), fact("write_value", ("int",)))))
+        self.assertFalse(result.ok)
+        self.assertEqual(result.artifacts, ())
+        self.assertEqual({item.reason for item in result.diagnostics}, {"signature-type"})
+        self.assertEqual({item.code for item in result.diagnostics}, {"EFW0301"})
+
+    def test_failed_check_yields_no_artifacts(self) -> None:
+        model = fixture()
+        model["links"] = []
+        result = compile_project(snapshot(model))
+        self.assertFalse(result.ok)
+        self.assertEqual(result.artifacts, ())
+
+
+if __name__ == "__main__":
+    unittest.main()
