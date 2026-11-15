@@ -9,6 +9,7 @@
 约束：
 - 门禁只读工程文件：每个样例先复制到临时目录再生成，不写回 examples/。
 - 样例或 golden 目录存在未提交修改时直接失败，避免把工作区草稿固化成 golden。
+- 对比前统一换行为 LF，git autocrlf 的检出差异不影响结论。
 - 本门禁证明的是 legacy v1 行为未漂移，不代表蓝图 v2 已生效。
 """
 from __future__ import annotations
@@ -83,6 +84,10 @@ def generate(source: str) -> dict[str, bytes]:
     return {item["name"]: item["content"].encode("utf-8") for item in preview["files"]}
 
 
+def normalize(content: bytes) -> bytes:
+    return content.replace(b"\r\n", b"\n")
+
+
 def check_case(case: str, source: str, update: bool) -> bool:
     produced = generate(source)
     expected_dir = GOLDEN / case / "expected"
@@ -109,7 +114,7 @@ def check_case(case: str, source: str, update: bool) -> bool:
         elif name not in expected:
             print(f"[golden] {case}: 多出产物 {name}")
             ok = False
-        elif expected[name] != produced[name]:
+        elif normalize(expected[name]) != normalize(produced[name]):
             print(f"[golden] {case}: 内容不一致 {name}")
             ok = False
     print(f"[golden] {case}: {'PASS' if ok else 'FAIL'}（{len(produced)} 个文件）")
