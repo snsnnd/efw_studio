@@ -25,6 +25,7 @@ from efw_studio.compiler.canonical import MAX_SAFE_INTEGER
 SCHEMA_ROOT = Path(__file__).resolve().parents[2] / "schemas"
 MODEL_FILE = "efw.json"
 IR_FILE = "generated/blueprint.ir.json"
+PLAN_FILE = "generated/schedule.json"
 
 
 @lru_cache(maxsize=None)
@@ -202,10 +203,11 @@ def validate_model(model: object) -> tuple[Diagnostic, ...]:
     return tuple(sort_diagnostics(diagnostics))
 
 
-def validate_resolved_graph(graph: object) -> tuple[Diagnostic, ...]:
-    """IR 结构校验：保证 ResolvedGraphView 仍是 §23.4 的闭合结构。"""
+def _validate_closed(
+    schema_name: str, document: object, file: str, label: str
+) -> tuple[Diagnostic, ...]:
     diagnostics: list[Diagnostic] = []
-    for error in validator_for("blueprint-ir").iter_errors(graph):
+    for error in validator_for(schema_name).iter_errors(document):
         pointer = format_pointer(error.absolute_path)
         if error.validator == "additionalProperties":
             for key in _unexpected_keys(error) or [""]:
@@ -215,9 +217,9 @@ def validate_resolved_graph(graph: object) -> tuple[Diagnostic, ...]:
                         code=EFW0101,
                         level="error",
                         phase="schema",
-                        message=f"IR 含未知字段：{key}" if key else error.message,
+                        message=f"{label}含未知字段：{key}" if key else error.message,
                         hint=_hint(error.validator, error.message),
-                        location=DiagnosticLocation(file=IR_FILE, json_pointer=key_pointer),
+                        location=DiagnosticLocation(file=file, json_pointer=key_pointer),
                         subject=f"pointer:{key_pointer}",
                         reason=str(error.validator),
                     )
@@ -230,9 +232,19 @@ def validate_resolved_graph(graph: object) -> tuple[Diagnostic, ...]:
                 phase="schema",
                 message=error.message,
                 hint=_hint(error.validator, error.message),
-                location=DiagnosticLocation(file=IR_FILE, json_pointer=pointer),
+                location=DiagnosticLocation(file=file, json_pointer=pointer),
                 subject=f"pointer:{pointer}",
                 reason=str(error.validator),
             )
         )
     return tuple(sort_diagnostics(diagnostics))
+
+
+def validate_resolved_graph(graph: object) -> tuple[Diagnostic, ...]:
+    """IR 结构校验：保证 ResolvedGraphView 仍是 §23.4 的闭合结构。"""
+    return _validate_closed("blueprint-ir", graph, IR_FILE, "IR ")
+
+
+def validate_execution_plan(plan: object) -> tuple[Diagnostic, ...]:
+    """执行计划结构校验：保证 ExecutionPlanView 仍是 §23.4 的闭合结构。"""
+    return _validate_closed("schedule", plan, PLAN_FILE, "执行计划")

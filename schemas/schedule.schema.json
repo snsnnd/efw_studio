@@ -1,0 +1,428 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://efw.studio/schemas/schedule.schema.json",
+  "title": "ExecutionPlanView",
+  "description": "执行计划（generated/schedule.json）。闭合结构：不含原始 JSON 数组遍历策略、用户 C 表达式或第二套任务 config。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "input_fingerprint",
+    "task_order",
+    "tasks",
+    "initialization",
+    "shutdown",
+    "channels",
+    "resources"
+  ],
+  "properties": {
+    "version": { "const": 1 },
+    "input_fingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "task_order": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/taskId" }
+    },
+    "tasks": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/taskPlan" }
+    },
+    "initialization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["module_order", "modules"],
+      "properties": {
+        "module_order": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/id" }
+        },
+        "modules": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/moduleInit" }
+        }
+      }
+    },
+    "shutdown": {
+      "type": "array",
+      "description": "初始化清单的反序候选；运行时只清理成功标记项。",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,63}/[a-z][a-z0-9_]{0,63}$"
+      }
+    },
+    "channels": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/resolvedTopic" }
+    },
+    "resources": { "$ref": "#/$defs/resourceReport" }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "stableId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}(/[a-z][a-z0-9_]{0,63})*$"
+    },
+    "taskId": {
+      "type": "string",
+      "pattern": "^task/[a-z][a-z0-9_]{0,63}/[a-z][a-z0-9_]{0,63}$"
+    },
+    "initTaskId": {
+      "type": "string",
+      "pattern": "^init/[a-z][a-z0-9_]{0,63}/[a-z][a-z0-9_]{0,63}$"
+    },
+    "stepId": {
+      "type": "string",
+      "pattern": "^step/[a-z][a-z0-9_]{0,63}$"
+    },
+    "inboxId": {
+      "type": "string",
+      "pattern": "^inbox/[a-z][a-z0-9_]{0,63}$"
+    },
+    "slotId": {
+      "type": "string",
+      "pattern": "^slot/[a-z][a-z0-9_]{0,63}/[a-z][a-z0-9_]{0,63}$"
+    },
+    "scalarType": {
+      "type": "string",
+      "enum": ["bool", "i8", "u8", "i16", "u16", "i32", "u32", "f32"]
+    },
+    "dataType": {
+      "oneOf": [
+        { "$ref": "#/$defs/scalarType" },
+        { "type": "string", "pattern": "^record:[a-z][a-z0-9_]{0,63}$" }
+      ]
+    },
+    "portRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["node", "port"],
+      "properties": {
+        "node": { "$ref": "#/$defs/id" },
+        "port": { "$ref": "#/$defs/id" }
+      }
+    },
+    "taskConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "period_ms",
+        "deadline_ms",
+        "budget_us",
+        "criticality",
+        "overrun_policy",
+        "callback_failure_policy"
+      ],
+      "properties": {
+        "period_ms": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+        "deadline_ms": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+        "budget_us": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+        "criticality": { "enum": ["best_effort", "normal", "safety"] },
+        "overrun_policy": { "enum": ["record", "skip_next", "fail_tick"] },
+        "callback_failure_policy": { "enum": ["fail_tick", "pause_task", "record"] }
+      }
+    },
+    "resolvedTopic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "mode",
+        "payload_type",
+        "publisher",
+        "subscribers",
+        "capacity",
+        "overflow"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/stableId" },
+        "name": { "$ref": "#/$defs/id" },
+        "mode": { "enum": ["latest", "queue"] },
+        "payload_type": {
+          "oneOf": [{ "$ref": "#/$defs/dataType" }, { "const": "void" }]
+        },
+        "publisher": { "$ref": "#/$defs/id" },
+        "subscribers": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/id" }
+        },
+        "capacity": { "type": "integer", "minimum": 1, "maximum": 64 },
+        "overflow": {
+          "oneOf": [{ "enum": ["reject", "drop_newest"] }, { "type": "null" }]
+        }
+      }
+    },
+    "activation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "source"],
+          "properties": {
+            "kind": { "const": "event" },
+            "source": { "$ref": "#/$defs/portRef" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "slot_ids"],
+          "properties": {
+            "kind": { "const": "any_current" },
+            "slot_ids": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/$defs/slotId" }
+            }
+          }
+        }
+      ]
+    },
+    "inputRead": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["port", "slot_id", "read"],
+      "properties": {
+        "port": { "$ref": "#/$defs/id" },
+        "slot_id": { "$ref": "#/$defs/slotId" },
+        "read": { "enum": ["current", "previous"] }
+      }
+    },
+    "planOp": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "binding_phase"],
+          "properties": {
+            "kind": { "const": "call" },
+            "binding_phase": { "const": "run" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "condition_port", "on_true", "on_false"],
+          "properties": {
+            "kind": { "const": "branch" },
+            "condition_port": { "const": "condition" },
+            "on_true": { "$ref": "#/$defs/portRef" },
+            "on_false": { "$ref": "#/$defs/portRef" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "topic_id"],
+          "properties": {
+            "kind": { "const": "publish" },
+            "topic_id": { "$ref": "#/$defs/stableId" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "topic_id", "inbox_id"],
+          "properties": {
+            "kind": { "const": "poll" },
+            "topic_id": { "$ref": "#/$defs/stableId" },
+            "inbox_id": { "$ref": "#/$defs/inboxId" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "implementation"],
+          "properties": {
+            "kind": { "const": "native" },
+            "implementation": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "implementation"],
+          "properties": {
+            "kind": { "const": "algorithm" },
+            "implementation": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+            }
+          }
+        }
+      ]
+    },
+    "planStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "node_id", "gate", "inputs", "outputs", "success_event", "op"],
+      "properties": {
+        "id": { "$ref": "#/$defs/stepId" },
+        "node_id": { "$ref": "#/$defs/id" },
+        "gate": { "$ref": "#/$defs/activation" },
+        "inputs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/inputRead" }
+        },
+        "outputs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/slotId" }
+        },
+        "success_event": {
+          "oneOf": [{ "$ref": "#/$defs/portRef" }, { "type": "null" }]
+        },
+        "op": { "$ref": "#/$defs/planOp" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "op": { "properties": { "kind": { "const": "branch" } } } } },
+          "then": { "properties": { "success_event": { "type": "null" } } }
+        }
+      ]
+    },
+    "stateRegion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "initial_state", "states", "events", "transitions"],
+      "properties": {
+        "id": { "$ref": "#/$defs/stableId" },
+        "initial_state": { "$ref": "#/$defs/id" },
+        "states": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/id" }
+        },
+        "events": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/id" }
+        },
+        "transitions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/stateTransition" }
+        }
+      }
+    },
+    "stateTransition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "from", "to", "event", "priority"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "from": { "$ref": "#/$defs/id" },
+        "to": { "$ref": "#/$defs/id" },
+        "event": {
+          "oneOf": [{ "$ref": "#/$defs/id" }, { "type": "null" }]
+        },
+        "priority": { "type": "integer", "minimum": 0, "maximum": 2147483647 }
+      }
+    },
+    "initTask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "entry", "previous_captures", "steps"],
+      "properties": {
+        "id": { "$ref": "#/$defs/initTaskId" },
+        "entry": { "$ref": "#/$defs/portRef" },
+        "previous_captures": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/slotId" }
+        },
+        "steps": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/planStep" }
+        }
+      }
+    },
+    "inbox": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "subscriber_id", "topic_id"],
+      "properties": {
+        "id": { "$ref": "#/$defs/inboxId" },
+        "subscriber_id": { "$ref": "#/$defs/id" },
+        "topic_id": { "$ref": "#/$defs/stableId" }
+      }
+    },
+    "taskPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "module",
+        "config",
+        "entry",
+        "previous_captures",
+        "inboxes",
+        "state_regions",
+        "steps"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/taskId" },
+        "module": { "$ref": "#/$defs/id" },
+        "config": { "$ref": "#/$defs/taskConfig" },
+        "entry": { "$ref": "#/$defs/portRef" },
+        "previous_captures": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/slotId" }
+        },
+        "inboxes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/inbox" }
+        },
+        "state_regions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/stateRegion" }
+        },
+        "steps": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/planStep" }
+        }
+      }
+    },
+    "moduleInit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["module", "binding_order", "task_init"],
+      "properties": {
+        "module": { "$ref": "#/$defs/id" },
+        "binding_order": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/id" }
+        },
+        "task_init": {
+          "oneOf": [{ "$ref": "#/$defs/initTask" }, { "type": "null" }]
+        }
+      }
+    },
+    "resourceReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "known_payload_bytes",
+        "unknown_items",
+        "task_count",
+        "slot_count",
+        "channel_count"
+      ],
+      "properties": {
+        "known_payload_bytes": { "type": "integer", "minimum": 0 },
+        "unknown_items": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 96 }
+        },
+        "task_count": { "type": "integer", "minimum": 0 },
+        "slot_count": { "type": "integer", "minimum": 0 },
+        "channel_count": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

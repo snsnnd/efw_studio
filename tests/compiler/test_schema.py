@@ -45,16 +45,17 @@ def read_binding() -> dict:
 
 class SchemaSelfTest(unittest.TestCase):
     def test_schemas_are_valid_draft_2020_12(self) -> None:
-        for name in ("blueprint-v2", "blueprint-ir", "component"):
+        for name in ("blueprint-v2", "blueprint-ir", "component", "schedule"):
             with self.subTest(schema=name):
                 Draft202012Validator.check_schema(load(name))
 
     def test_generated_types_import(self) -> None:
-        from efw_studio.generated import blueprint_ir, blueprint_v2, component
+        from efw_studio.generated import blueprint_ir, blueprint_v2, component, schedule
 
         self.assertEqual(blueprint_v2.EfwModelV2.__name__, "EfwModelV2")
         self.assertEqual(blueprint_ir.ResolvedGraphView.__name__, "ResolvedGraphView")
         self.assertEqual(component.ComponentDescriptor.__name__, "ComponentDescriptor")
+        self.assertEqual(schedule.ExecutionPlanView.__name__, "ExecutionPlanView")
 
 
 class BlueprintModelTest(unittest.TestCase):

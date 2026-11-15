@@ -50,6 +50,12 @@ TARGETS = (
         "ui/generated/component.ts",
         "efw_studio/generated/component.py",
     ),
+    Target(
+        "schedule",
+        "schemas/schedule.schema.json",
+        "ui/generated/schedule.ts",
+        "efw_studio/generated/schedule.py",
+    ),
 )
 
 
