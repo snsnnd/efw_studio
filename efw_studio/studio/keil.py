@@ -20,6 +20,7 @@ MISC_FLAGS = ["-Wno-unsafe-buffer-usage", "-Wno-padded"]
 BUILD_TIMEOUT = 600
 _SKIP_DIRS = {"build", "build-target", "generated", "node_modules", ".git"}
 _XML_DECL = re.compile(r"\s*<\?xml[^>]*\?>")
+_XML_ENCODING = re.compile(r'encoding\s*=\s*"[^"]*"')
 
 
 def find_project(root: Path) -> Path:
@@ -109,8 +110,7 @@ def apply(
 
     written = False
     if write and changed:
-        text = _dump(document, raw)
-        path.write_text(text, encoding="utf-8", newline="")
+        _write_text_atomic(path, _dump(document, raw))
         written = True
 
     return {
@@ -257,15 +257,37 @@ def _posix(target: Path, base: Path) -> str:
 
 
 def _dump(document: ET.Element, raw: bytes) -> str:
-    text = raw.decode("utf-8-sig", errors="replace")
+    """还原工程文本：统一按 UTF-8 写回，并同步修正 XML 声明里的编码。"""
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise StudioError(
+            E.KEIL_PROJECT_INVALID,
+            f"工程文件不是 UTF-8 编码：{exc}",
+            hint="用 Keil 打开并另存一次（默认 UTF-8），再运行 --write",
+        )
     declaration = _XML_DECL.match(text)
-    prefix = declaration.group(0).strip() if declaration else '<?xml version="1.0" encoding="UTF-8" standalone="no" ?>'
+    prefix = '<?xml version="1.0" encoding="UTF-8" standalone="no" ?>'
+    if declaration:
+        prefix = _XML_ENCODING.sub('encoding="UTF-8"', declaration.group(0).strip())
     ET.indent(document, space="\t")
     body = ET.tostring(document, encoding="unicode")
     output = f"{prefix}\n{body}\n"
     if "\r\n" in text:
         output = output.replace("\n", "\r\n")
     return output
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    tmp = path.with_name(path.name + ".efw.tmp")
+    try:
+        with tmp.open("w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _find_definition(targets: list[ET.Element], base: Path, name: str) -> list[str]:

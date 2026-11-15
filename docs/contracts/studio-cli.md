@@ -59,7 +59,7 @@ efw ls                            # 列出组件实例
 efw show --id <name>              # 显示单个实例的完整配置
 ```
 
-`--in-place` 用于在既有工程目录建立工程模型：只写 `efw.project.json`，不创建任何用户源码。`--app` 指定已有的 `main.c`，缺省 `Core/Src/main.c`。
+`--in-place` 用于在既有工程目录建立工程模型：只写 `efw.project.json`（含 `in_place: true`），不创建任何用户源码，后续 `gen` 也不会补建 `Core/Src/main.c`。`--app` 指定已有的 `main.c`，缺省 `Core/Src/main.c`。
 
 `import` 用于已有 CubeMX / Keil 工程：读取 `.ioc` 的 `Mcu.Name`、`ProjectManager.ProjectName`，或 Keil 的 `Device`/`TargetName`，原地写 `efw.project.json`，**不复制、不改写** `.ioc` / `.uvprojx` / `Core/`。内核与容量按型号查内置表；未收录型号用 `--mcu` / `--core` / `--flash` / `--ram` 补齐。`sources.platform_init` 从 `Core/Src` 扫描 `efw_platform_*` 定义，找不到时回退 `efw_platform_host_init` 并给警告。
 
@@ -344,3 +344,4 @@ efw schema                # 自描述：全部命令、参数、返回结构
 | 2026-11-15 | AF 映射与时钟树解析从「暂缓」移入 §8「明确不做」：属于 CubeMX 职责边界，复制会形成第二份权威数据 |
 | 2026-11-15 | 新增 `keil --create`（从零生成 `.uvprojx`，仅 STM32F1）与 `KEIL_PROJECT_EXISTS`；新增 `RESOURCE_CONFLICT` 与 catalog `resources` 声明 |
 | 2026-11-15 | 移除 `keil --create` / `--force` 与 `KEIL_PROJECT_EXISTS`：CubeMX 必然生成 `.uvprojx`，从零生成属重复能力，且需为每个系列维护厂商数据表；理由记入 §8 |
+| 2026-11-15 | 结构错误里的 `SCHEMA_VERSION` 统一按环境错误返回 exit 3；`patch` 彻底不出现在 `--help`；`keil --write` 原子写并强制 UTF-8 声明 |

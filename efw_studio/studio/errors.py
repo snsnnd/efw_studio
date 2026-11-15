@@ -90,6 +90,14 @@ def sort_issues(items: list[dict]) -> list[dict]:
     return sorted(items, key=lambda item: (item.get("path") is None, item.get("path", ""), item.get("code", "")))
 
 
+ENV_ISSUES = frozenset({SCHEMA_VERSION})
+
+
+def exit_code_for(issues: list[dict]) -> int:
+    """校验问题里混有环境类错误时，整批按环境错误返回。"""
+    return EXIT_ENV if any(item.get("code") in ENV_ISSUES for item in issues) else EXIT_FAIL
+
+
 class StudioError(Exception):
     """可预期的业务错误，携带错误码、JSON Pointer 与修复建议。"""
 
@@ -115,13 +123,13 @@ class StudioError(Exception):
 class ValidationFailed(StudioError):
     """校验未通过：携带全部问题，供 CLI 一次输出。"""
 
-    def __init__(self, issues: list[dict], exit_code: int = EXIT_FAIL):
+    def __init__(self, issues: list[dict], exit_code: int | None = None):
         first = issues[0]
         super().__init__(
             first.get("code", INTERNAL),
             first.get("message", "校验未通过"),
             first.get("path"),
             first.get("hint"),
-            exit_code,
+            exit_code_for(issues) if exit_code is None else exit_code,
         )
         self.issues = issues

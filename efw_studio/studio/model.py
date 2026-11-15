@@ -72,6 +72,10 @@ class Project:
         return self.root / self.sources.get("generated_dir", DEFAULT_GENERATED_DIR)
 
     @property
+    def in_place(self) -> bool:
+        return self.data.get("in_place") is True
+
+    @property
     def platform_init(self) -> str:
         value = self.sources.get("platform_init")
         return value if isinstance(value, str) and value else DEFAULT_PLATFORM_INIT
@@ -186,6 +190,28 @@ def validate_structure(data: dict) -> list[dict]:
             dirs = sources.get("include_dirs")
             if dirs is not None and (not isinstance(dirs, list) or not all(isinstance(x, str) for x in dirs)):
                 add(E.SCHEMA_INVALID, pointer("sources", "include_dirs"), "include_dirs 必须是字符串数组")
+
+    modules = data.get("modules")
+    if modules is not None:
+        if not isinstance(modules, dict):
+            add(E.SCHEMA_INVALID, pointer("modules"), "modules 必须是对象")
+        else:
+            for key, value in modules.items():
+                if not isinstance(value, bool):
+                    add(E.SCHEMA_INVALID, pointer("modules", key), f"modules.{key} 必须是布尔值")
+
+    capacity = data.get("capacity")
+    if capacity is not None:
+        if not isinstance(capacity, dict):
+            add(E.SCHEMA_INVALID, pointer("capacity"), "capacity 必须是对象")
+        else:
+            for key, value in capacity.items():
+                if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                    add(E.SCHEMA_INVALID, pointer("capacity", key), f"capacity.{key} 必须是非负整数")
+
+    in_place = data.get("in_place")
+    if in_place is not None and not isinstance(in_place, bool):
+        add(E.SCHEMA_INVALID, pointer("in_place"), "in_place 必须是布尔值")
 
     components = data.get("components", [])
     if not isinstance(components, list):

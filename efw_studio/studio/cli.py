@@ -70,12 +70,12 @@ def _catalog_for(project: Project) -> Catalog:
     return Catalog.load(find_efw_root(project.root))
 
 
-def _structure_ok(project: Project, reporter: Reporter) -> bool:
+def _structure_check(project: Project, reporter: Reporter) -> int:
+    """结构校验：通过返回 0，否则输出问题并返回对应退出码。"""
     errors = model.validate_structure(project.data)
     if errors:
-        reporter.fail(errors)
-        return False
-    return True
+        return reporter.fail(errors)
+    return E.EXIT_OK
 
 
 def _error_key(item: dict) -> tuple:
@@ -411,6 +411,8 @@ def cmd_new(args, reporter: Reporter) -> int:
         "sources": {"app": args.app, "generated_dir": "generated"},
         "components": [],
     }
+    if args.in_place:
+        data["in_place"] = True
     write_json_atomic(target, data)
     created = [model.PROJECT_NAME]
 
@@ -517,8 +519,9 @@ def _cmd_sync(args, reporter: Reporter) -> int:
 
 def cmd_ls(args, reporter: Reporter) -> int:
     project = _load_project()
-    if not _structure_ok(project, reporter):
-        return E.EXIT_FAIL
+    code = _structure_check(project, reporter)
+    if code:
+        return code
     components = sorted(project.components, key=lambda item: item.get("id", ""))
     rows = []
     for item in components:
@@ -551,6 +554,9 @@ def cmd_ls(args, reporter: Reporter) -> int:
 
 def cmd_show(args, reporter: Reporter) -> int:
     project = _load_project()
+    code = _structure_check(project, reporter)
+    if code:
+        return code
     index, item = project.require_component(args.id)
     catalog = _catalog_for(project)
     entry = catalog.get(item["type"])
@@ -570,8 +576,9 @@ def cmd_show(args, reporter: Reporter) -> int:
 
 def cmd_add(args, reporter: Reporter) -> int:
     project = _load_project()
-    if not _structure_ok(project, reporter):
-        return E.EXIT_FAIL
+    code = _structure_check(project, reporter)
+    if code:
+        return code
     catalog = _catalog_for(project)
     existing = project.component(args.id)
     if existing is not None and args.if_not_exists:
@@ -593,8 +600,9 @@ def cmd_add(args, reporter: Reporter) -> int:
 
 def cmd_rm(args, reporter: Reporter) -> int:
     project = _load_project()
-    if not _structure_ok(project, reporter):
-        return E.EXIT_FAIL
+    code = _structure_check(project, reporter)
+    if code:
+        return code
     catalog = _catalog_for(project)
     try:
         summary = _do_rm(project, catalog, args.id)
@@ -606,8 +614,9 @@ def cmd_rm(args, reporter: Reporter) -> int:
 
 def cmd_bind(args, reporter: Reporter) -> int:
     project = _load_project()
-    if not _structure_ok(project, reporter):
-        return E.EXIT_FAIL
+    code = _structure_check(project, reporter)
+    if code:
+        return code
     catalog = _catalog_for(project)
     extra = [part.strip() for part in (args.extra or "").split(",") if part.strip()]
     try:
@@ -623,8 +632,9 @@ def cmd_bind(args, reporter: Reporter) -> int:
 
 def cmd_set(args, reporter: Reporter) -> int:
     project = _load_project()
-    if not _structure_ok(project, reporter):
-        return E.EXIT_FAIL
+    code = _structure_check(project, reporter)
+    if code:
+        return code
     catalog = _catalog_for(project)
     modes = [bool(args.param), bool(args.module), bool(args.capacity)]
     if sum(modes) != 1:
@@ -659,8 +669,9 @@ def cmd_set(args, reporter: Reporter) -> int:
 
 def cmd_patch(args, reporter: Reporter) -> int:
     project = _load_project()
-    if not _structure_ok(project, reporter):
-        return E.EXIT_FAIL
+    code = _structure_check(project, reporter)
+    if code:
+        return code
     catalog = _catalog_for(project)
     path = Path(args.file)
     if not path.is_file():
@@ -1135,7 +1146,7 @@ def build_parser() -> argparse.ArgumentParser:
     set_cmd.add_argument("--capacity", action="append", metavar="k=n")
 
     # patch 属于自动化命令，不出现在常用 help 中
-    patch = subparsers.add_parser("patch", parents=[common], help=argparse.SUPPRESS)
+    patch = subparsers.add_parser("patch", parents=[common])
     patch.set_defaults(handler=cmd_patch)
     patch.add_argument("--file", required=True)
     patch.add_argument("--dry-run", action="store_true")

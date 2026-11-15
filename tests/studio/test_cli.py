@@ -71,6 +71,16 @@ class NewTest(CliCase):
         self.assertEqual(code, 0)
         self.assertFalse((self.root / "Core" / "Src" / "main.c").exists())
 
+    def test_in_place_gen_never_creates_main(self) -> None:
+        code, _, _ = self.run_cli(
+            "new", "--name", "demo", "--target", "stm32f103c8", "--in-place"
+        )
+        self.assertEqual(code, 0)
+        self.assertTrue(self.project()["in_place"])
+        self.assertEqual(self.run_cli("gen")[0], 0)
+        self.assertFalse((self.root / "Core" / "Src" / "main.c").exists())
+        self.assertTrue((self.root / "generated" / "efw_generated.c").is_file())
+
     def test_new_twice_fails(self) -> None:
         self.new_project()
         before = self.snapshot()
@@ -243,6 +253,57 @@ class EditTest(CliCase):
             self.assertEqual(code, 2, out)
             self.assertIn("BAD_USAGE", out)
             self.assertEqual(self.snapshot(), before)
+
+
+class StructureTest(CliCase):
+    """坏结构必须给结构化错误，不能落到 exit 4 的 traceback。"""
+
+    def write(self, **over) -> None:
+        data = {
+            "schema": 1,
+            "efw": {"path": str(REPO / "efw")},
+            "name": "demo",
+            "target": {
+                "mcu": "stm32f103c8", "core": "cortex-m3", "toolchain": "gcc",
+                "flash_kb": 64, "ram_kb": 20,
+            },
+            "sources": {"app": "Core/Src/main.c", "generated_dir": "generated"},
+            "components": [],
+        }
+        data.update(over)
+        (self.root / "efw.project.json").write_text(json.dumps(data), encoding="utf-8")
+
+    def test_show_rejects_non_array_components(self) -> None:
+        self.write(components=5)
+        code, out, err = self.run_cli("show", "--id", "line1", "--json")
+        self.assertEqual(code, 1)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(json.loads(out)["errors"][0]["code"], "SCHEMA_INVALID")
+
+    def test_check_rejects_capacity_and_module_types(self) -> None:
+        for name, over in (
+            ("capacity", {"capacity": {"sensors": "x"}}),
+            ("modules", {"modules": {"hal": "yes"}}),
+        ):
+            with self.subTest(name):
+                self.write(**over)
+                code, out, _ = self.run_cli("check", "--json")
+                self.assertEqual(code, 1)
+                self.assertEqual(json.loads(out)["errors"][0]["code"], "SCHEMA_INVALID")
+
+    def test_unsupported_schema_exits_env(self) -> None:
+        self.write(schema=2)
+        code, out, _ = self.run_cli("check", "--json")
+        self.assertEqual(code, 3)
+        self.assertEqual(json.loads(out)["errors"][0]["code"], "SCHEMA_VERSION")
+        code, _, _ = self.run_cli("ls")
+        self.assertEqual(code, 3)
+
+    def test_help_hides_patch(self) -> None:
+        code, out, _ = self.run_cli("--help")
+        self.assertEqual(code, 0)
+        self.assertNotIn("patch", out)
+        self.assertNotIn("SUPPRESS", out)
 
 
 class BuildTest(CliCase):
@@ -418,6 +479,17 @@ class KeilWriteTest(CliCase):
         code, out, _ = self.run_cli("keil", "--uvprojx", "mdk/demo.uvprojx")
         self.assertEqual(code, 0)
         self.assertIn("已找到定义", out)
+
+    def test_write_normalizes_declaration_and_leaves_no_temp(self) -> None:
+        self.path.write_bytes(
+            UVPROJX.replace('encoding="UTF-8"', 'encoding="ISO-8859-1"').encode("utf-8")
+        )
+        code, _, _ = self.run_cli("keil", "--uvprojx", "mdk/demo.uvprojx", "--write")
+        self.assertEqual(code, 0)
+        text = self.path.read_text(encoding="utf-8")
+        self.assertIn('encoding="UTF-8"', text)
+        self.assertNotIn("ISO-8859-1", text)
+        self.assertFalse((self.mdk / "demo.uvprojx.efw.tmp").exists())
 
     def test_build_reports_missing_uv4(self) -> None:
         code, out, _ = self.run_cli(

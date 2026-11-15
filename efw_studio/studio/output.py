@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sys
 
-from .errors import EXIT_FAIL, EXIT_OK, sort_issues
+from .errors import EXIT_OK, exit_code_for, sort_issues
 
 
 def dumps(data) -> str:
@@ -38,16 +38,17 @@ class Reporter:
             self._write(self.out, line if line.startswith(("✓", "✗", "!", " ")) else f"✓ {line}")
         return EXIT_OK
 
-    def fail(self, errors, warnings=None, headline: str | None = None, exit_code: int = EXIT_FAIL) -> int:
+    def fail(self, errors, warnings=None, headline: str | None = None, exit_code: int | None = None) -> int:
         """失败：errors 必填，warnings 附在 JSON 里、文本模式走 stderr。"""
         errors = sort_issues(list(errors))
         warnings = sort_issues(list(warnings or []))
+        code = exit_code_for(errors) if exit_code is None else exit_code
         if self.json_mode:
             payload = {"ok": False, "errors": errors}
             if warnings:
                 payload["warnings"] = warnings
             self._write(self.out, dumps(payload))
-            return exit_code
+            return code
 
         first = errors[0]["message"] if errors else (headline or "操作失败")
         if len(errors) == 1:
@@ -68,7 +69,7 @@ class Reporter:
                 self._write(self.out, "  " + self._detail(item))
         for item in warnings:
             self._write(self.err, "! " + self._detail(item))
-        return exit_code
+        return code
 
     def notice(self, text: str) -> None:
         """非结果性提示，始终走 stderr。"""

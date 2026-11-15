@@ -842,7 +842,7 @@ def generate(project: Project, catalog, check: bool = False, dry_run: bool = Fal
 def _missing_user_files(project: Project, catalog=None) -> list[Path]:
     missing = []
     app = project.app_path()
-    if not app.is_file():
+    if not project.in_place and not app.is_file():
         missing.append(app)
     for item in sorted(project.components, key=lambda entry: entry.get("id", "")):
         if catalog is not None:

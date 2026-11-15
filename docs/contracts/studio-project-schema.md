@@ -76,6 +76,7 @@ depends_on: []
 | `modules` | object | 否 | 模块开关，缺省表示全用库默认值 |
 | `capacity` | object | 否 | 容量上限，缺省表示全用库默认值 |
 | `components` | array | 否 | 组件实例，缺省为空 |
+| `in_place` | bool | 否 | 工程由 `efw new --in-place` 建立时为 `true`；此时 `gen` 不创建 `sources.app` |
 | `sources` | object | 是 | 用户源码位置 |
 
 ### 3.2 `efw`
@@ -126,6 +127,8 @@ depends_on: []
 | `extra_io` | `EFW_MAX_DEVICE_EXTRA_IO` |
 
 **只写与默认值不同的项**。生成 `efw_user_config.h` 时同样只写差异项，避免库升级新增开关后老工程行为漂移。
+
+两个对象的取值类型在结构校验阶段检查：`modules` 的值必须是布尔值，`capacity` 的值必须是非负整数；不符报 `SCHEMA_INVALID`，不进入语义校验。
 
 ### 3.5 `components[]`
 
@@ -226,3 +229,4 @@ JSON **不描述函数体**。一旦允许内联 C 代码片段，就会滑向�
 | 2026-11-15 | 路径限制在工程内；`app` 与 `impl.file` 不得重复 |
 | 2026-11-15 | `target.toolchain` 扩展为 `gcc` / `arm-none-eabi`，未知值报 `TARGET_UNSUPPORTED` |
 | 2026-11-15 | `sources` 新增 `platform_init` / `platform_header`，供 Keil 与板级工程替换宿主平台入口 |
+| 2026-11-15 | 新增 `in_place` 标记；`modules` / `capacity` 的取值类型纳入结构校验 |

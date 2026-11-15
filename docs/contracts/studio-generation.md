@@ -64,7 +64,7 @@ build-target/            目标构建产物（gitignore）
 
 `efw new` / `efw add` 时若文件不存在则按模板创建；已存在则跳过，永不覆盖。这类文件完全属于用户。
 
-`efw new --in-place` 下不创建 `main.c`：用户已有工程，生成器只写 `efw.project.json`，后续 `efw gen` 也只写 `generated/`。
+`efw new --in-place` 下不创建 `main.c`：用户已有工程，生成器只写 `efw.project.json`，后续 `efw gen` 也只写 `generated/`。工程文件里的 `in_place: true` 是这一约定的标记，`gen` 据此跳过 `sources.app` 的补建。
 
 ## 4. USER CODE 区
 
@@ -362,3 +362,4 @@ efw keil --write                    # 自动定位工程内唯一 .uvprojx
 | 2026-11-15 | 新增 `efw keil` 集成清单；`sources.platform_init/platform_header` 可替换宿主平台入口 |
 | 2026-11-15 | 工程自带板级 `platform_init` 时不编译 `efw_target_platform.c`，`efw_app_entry.c` 直接调用板级入口 |
 | 2026-11-15 | `keil --write` 增量并入 `.uvprojx`：EFW 分组、IncludePath、Define，幂等且不重排工程 |
+| 2026-11-15 | `in_place: true` 的工程 `gen` 不补建 `sources.app`；`keil --write` 原子写并统一 UTF-8 声明 |
