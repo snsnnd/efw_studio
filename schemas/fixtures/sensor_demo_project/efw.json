@@ -1,0 +1,59 @@
+{
+  "version": 2,
+  "name": "sensor_demo",
+  "tick_ms": 1,
+  "platform": { "kind": "host", "profile": "host_default" },
+  "components": [
+    { "id": "sensing", "type": "module", "source_dir": "src/sensing" },
+    {
+      "id": "sample_tick",
+      "type": "task.tick",
+      "parent": "sensing",
+      "props": { "period_ms": 10, "budget_us": 500, "deadline_ms": 10 }
+    },
+    {
+      "id": "sensor",
+      "type": "sensor.custom",
+      "parent": "sensing",
+      "bindings": {
+        "run": {
+          "function": "read_sensor",
+          "args": [],
+          "returns": { "kind": "value", "port": "value" }
+        }
+      }
+    },
+    {
+      "id": "output",
+      "type": "actuator.custom",
+      "parent": "sensing",
+      "bindings": {
+        "run": {
+          "function": "write_value",
+          "args": [{ "param": 0, "source": { "kind": "port", "name": "in" } }],
+          "returns": { "kind": "void" }
+        }
+      }
+    }
+  ],
+  "links": [
+    {
+      "id": "l_tick_sensor",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "sample_tick", "port": "tick" },
+      "to": { "node": "sensor", "port": "run" }
+    },
+    {
+      "id": "l_sensor_output",
+      "kind": "connection",
+      "channel": "data",
+      "read": "current",
+      "from": { "node": "sensor", "port": "value" },
+      "to": { "node": "output", "port": "in" }
+    }
+  ],
+  "slots": [
+    { "owner": { "node": "sensor", "port": "value" }, "observable": true }
+  ]
+}

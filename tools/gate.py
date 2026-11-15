@@ -158,6 +158,7 @@ def main() -> int:
         ok = run_suite("tests/studio") and ok
         ok = run_suite("tests/legacy") and ok
         ok = run_suite("tests/compiler") and ok
+        ok = run_suite("tests/runtime") and ok
         ok = run_gen_types_check() and ok
     for case, source in CASES:
         ok = check_case(case, source, args.update) and ok

@@ -250,9 +250,16 @@ class _Codegen:
             c_type = SCALAR_C[slot["value_type"]]
             lines.append(f"    {c_type} cap_{self._slot_symbol(slot)} = {self._slot_symbol(slot)}_get();")
         entry = task["entry"]
+        gate_tokens = {
+            f"{step['gate']['source']['node']}_{step['gate']['source']['port']}"
+            for step in task["steps"]
+            if step["gate"]["kind"] == "event"
+        }
         lines.append(f"    int tok_{entry['node']}_{entry['port']} = 1;")
+        for token in sorted(gate_tokens - {f"{entry['node']}_{entry['port']}"}):
+            lines.append(f"    int tok_{token} = 0;")
         for step in task["steps"]:
-            lines.extend(self._step_source(step))
+            lines.extend(self._step_source(step, gate_tokens))
         lines.extend(["    return EFW_OK;", "}", ""])
         return lines
 
@@ -270,7 +277,7 @@ class _Codegen:
                     slots[slot_id] = self.slots[slot_id]
         return [slots[key] for key in sorted(slots)]
 
-    def _step_source(self, step: Mapping[str, object]) -> list[str]:
+    def _step_source(self, step: Mapping[str, object], gate_tokens: set[str]) -> list[str]:
         node = self.nodes[step["node_id"]]
         binding = self.bindings.get((step["node_id"], "run"))
         if binding is None:
@@ -331,7 +338,9 @@ class _Codegen:
             lines.append(f"        {call};")
         success = step["success_event"]
         if success is not None:
-            lines.append(f"        tok_{success['node']}_{success['port']} = 1;")
+            token = f"{success['node']}_{success['port']}"
+            if token in gate_tokens:
+                lines.append(f"        tok_{token} = 1;")
         lines.extend(["    }", ""])
         return lines
 
