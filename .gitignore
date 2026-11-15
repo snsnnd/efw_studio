@@ -23,8 +23,8 @@ build-target/
 *.lst
 *.build_log.htm
 *.uvguix.*
-MDK-ARM/**/*.htm
-MDK-ARM/**/*.log
+**/MDK-ARM/**/*.htm
+**/MDK-ARM/**/*.log
 .efw/
 .tools/
 .audit/
