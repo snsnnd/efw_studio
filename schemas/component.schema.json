@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://efw.studio/schemas/component.schema.json",
+  "title": "ComponentDescriptor",
+  "description": "组件描述符 v1（component_registry/**/*.json）。声明契约，不保存项目函数名，也不注入可执行代码。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "id", "role", "label", "inputs", "outputs", "props", "port_policy"],
+  "properties": {
+    "version": { "const": 1 },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+    },
+    "role": {
+      "enum": ["structural", "primitive", "adapter", "preset", "native", "algorithm"]
+    },
+    "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "category": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "extends": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+    },
+    "native": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "implementation": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "inputs": {
+      "type": "array",
+      "maxItems": 17,
+      "items": { "$ref": "#/$defs/descriptorPort" }
+    },
+    "outputs": {
+      "type": "array",
+      "maxItems": 17,
+      "items": { "$ref": "#/$defs/descriptorPort" }
+    },
+    "props": {
+      "type": "array",
+      "maxItems": 32,
+      "items": { "$ref": "#/$defs/propDescriptor" }
+    },
+    "port_policy": { "enum": ["instance_data", "fixed"] },
+    "binding_contract": { "$ref": "#/$defs/bindingContract" }
+  },
+  "allOf": [
+    {
+      "not": { "required": ["extends", "native"] }
+    },
+    {
+      "if": { "required": ["port_policy"], "properties": { "port_policy": { "const": "instance_data" } } },
+      "then": {
+        "properties": {
+          "role": { "const": "adapter" },
+          "extends": false
+        }
+      }
+    },
+    {
+      "if": { "properties": { "role": { "const": "adapter" } } },
+      "then": {
+        "required": ["binding_contract"],
+        "properties": {
+          "binding_contract": {
+            "required": ["run_required", "run_returns"],
+            "properties": { "run_required": { "const": true } }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "role": { "const": "preset" } } },
+      "then": { "required": ["extends"] }
+    },
+    {
+      "if": { "required": ["extends"] },
+      "then": { "properties": { "role": { "const": "preset" } } }
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "dataType": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": ["bool", "i8", "u8", "i16", "u16", "i32", "u32", "f32"]
+        },
+        { "type": "string", "pattern": "^record:[a-z][a-z0-9_]{0,63}$" }
+      ]
+    },
+    "descriptorPort": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "channel", "value_type"],
+      "properties": {
+        "name": { "$ref": "#/$defs/id" },
+        "label": { "type": "string", "maxLength": 120 },
+        "channel": { "enum": ["event", "data"] },
+        "value_type": {
+          "oneOf": [{ "$ref": "#/$defs/dataType" }, { "const": "void" }]
+        },
+        "required": { "type": "boolean" }
+      }
+    },
+    "propDescriptor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "kind", "label"],
+      "properties": {
+        "name": { "$ref": "#/$defs/id" },
+        "kind": { "enum": ["text", "number", "bool", "select"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "default": { "type": ["string", "number", "boolean"] },
+        "hint": { "type": "string", "maxLength": 240 },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "step": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 16 },
+        "options": {
+          "type": "array",
+          "maxItems": 32,
+          "items": { "type": "string", "maxLength": 64 }
+        }
+      }
+    },
+    "bindingContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_required", "run_returns"],
+      "properties": {
+        "run_required": { "type": "boolean" },
+        "init_optional": { "type": "boolean" },
+        "stop_optional": { "type": "boolean" },
+        "context_allowed": { "type": "boolean" },
+        "run_returns": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": ["void", "value", "status"] }
+        },
+        "init_returns": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": ["void", "status"] }
+        },
+        "stop_returns": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": ["void", "status"] }
+        },
+        "max_params": { "type": "integer", "minimum": 0, "maximum": 32 }
+      }
+    }
+  }
+}

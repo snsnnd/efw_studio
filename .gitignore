@@ -11,6 +11,11 @@ generated/
 # golden 期望产物里的 generated/ 需要入库，否则门禁无法对比
 !tests/golden/*/expected/generated/
 !tests/golden/*/expected/generated/**
+# 蓝图 v2 类型由 schemas/ 生成并入库，不依赖本地工具链即可类型检查
+!ui/generated/
+!ui/generated/*.ts
+!efw_studio/generated/
+!efw_studio/generated/*.py
 build/
 build-target/
 

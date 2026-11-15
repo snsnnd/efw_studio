@@ -1,0 +1,456 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://efw.studio/schemas/blueprint-v2.schema.json",
+  "title": "EfwModelV2",
+  "description": "蓝图源模型 v2（efw.json）。闭合结构：未知字段不是保留扩展点；执行语义由注册表与编译器解释。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "name", "tick_ms", "platform", "components", "links"],
+  "properties": {
+    "version": { "const": 2 },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,23}$"
+    },
+    "tick_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "platform": { "$ref": "#/$defs/platform" },
+    "build": { "$ref": "#/$defs/build" },
+    "components": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": { "$ref": "#/$defs/component" }
+    },
+    "links": {
+      "type": "array",
+      "maxItems": 16384,
+      "items": {
+        "oneOf": [
+          { "$ref": "#/$defs/connectionLink" },
+          { "$ref": "#/$defs/transitionLink" }
+        ]
+      }
+    },
+    "slots": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": { "$ref": "#/$defs/slotOverride" }
+    },
+    "types": {
+      "type": "array",
+      "maxItems": 256,
+      "items": { "$ref": "#/$defs/recordType" }
+    },
+    "extensions": { "$ref": "#/$defs/extensions" }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "typeId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+    },
+    "cFunctionName": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+    },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240,
+      "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$",
+      "not": { "pattern": "(^|/)\\.\\.(/|$)" }
+    },
+    "scalarType": {
+      "type": "string",
+      "enum": ["bool", "i8", "u8", "i16", "u16", "i32", "u32", "f32"]
+    },
+    "dataType": {
+      "oneOf": [
+        { "$ref": "#/$defs/scalarType" },
+        {
+          "type": "string",
+          "pattern": "^record:[a-z][a-z0-9_]{0,63}$"
+        }
+      ]
+    },
+    "scalarValue": {
+      "type": ["number", "boolean"]
+    },
+    "extensions": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_-]*$" },
+      "additionalProperties": true
+    },
+    "portRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["node", "port"],
+      "properties": {
+        "node": { "$ref": "#/$defs/id" },
+        "port": { "$ref": "#/$defs/id" }
+      }
+    },
+    "argumentSource": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": { "kind": { "const": "context" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "name"],
+          "properties": {
+            "kind": { "const": "prop" },
+            "name": { "$ref": "#/$defs/id" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "name"],
+          "properties": {
+            "kind": { "const": "port" },
+            "name": { "$ref": "#/$defs/id" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "port"],
+          "properties": {
+            "kind": { "const": "output" },
+            "port": { "$ref": "#/$defs/id" }
+          }
+        }
+      ]
+    },
+    "fnReturns": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": { "kind": { "const": "void" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "port"],
+          "properties": {
+            "kind": { "const": "value" },
+            "port": { "$ref": "#/$defs/id" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": { "kind": { "const": "status" } }
+        }
+      ]
+    },
+    "functionBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["function", "args", "returns"],
+      "properties": {
+        "function": { "$ref": "#/$defs/cFunctionName" },
+        "args": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["param", "source"],
+            "properties": {
+              "param": { "type": "integer", "minimum": 0, "maximum": 31 },
+              "source": { "$ref": "#/$defs/argumentSource" }
+            }
+          }
+        },
+        "returns": { "$ref": "#/$defs/fnReturns" }
+      }
+    },
+    "bindings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run"],
+      "properties": {
+        "init": { "$ref": "#/$defs/functionBinding" },
+        "run": { "$ref": "#/$defs/functionBinding" },
+        "stop": { "$ref": "#/$defs/functionBinding" }
+      }
+    },
+    "declaredPort": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "value_type"],
+      "properties": {
+        "name": { "$ref": "#/$defs/id" },
+        "value_type": { "$ref": "#/$defs/dataType" },
+        "label": { "type": "string", "maxLength": 120 }
+      }
+    },
+    "declaredPorts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inputs", "outputs"],
+      "properties": {
+        "inputs": {
+          "type": "array",
+          "maxItems": 16,
+          "items": { "$ref": "#/$defs/declaredPort" }
+        },
+        "outputs": {
+          "type": "array",
+          "maxItems": 16,
+          "items": { "$ref": "#/$defs/declaredPort" }
+        }
+      }
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["c_type", "header"],
+      "properties": {
+        "c_type": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$" },
+        "header": { "$ref": "#/$defs/relativePath" },
+        "initial": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/scalarValue" }
+        }
+      }
+    },
+    "tuning": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["writable"],
+        "properties": {
+          "writable": { "type": "boolean" },
+          "min": { "type": "number" },
+          "max": { "type": "number" }
+        }
+      }
+    },
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "$ref": "#/$defs/typeId" },
+        "label": { "type": "string", "maxLength": 120 },
+        "parent": { "$ref": "#/$defs/id" },
+        "source_dir": { "$ref": "#/$defs/relativePath" },
+        "init_after": {
+          "type": "array",
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/id" }
+        },
+        "ports": { "$ref": "#/$defs/declaredPorts" },
+        "props": {
+          "type": "object",
+          "additionalProperties": { "type": ["string", "number", "boolean"] }
+        },
+        "bindings": { "$ref": "#/$defs/bindings" },
+        "context": { "$ref": "#/$defs/context" },
+        "tuning": { "$ref": "#/$defs/tuning" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "type": { "not": { "const": "module" } } }
+          },
+          "then": {
+            "properties": {
+              "source_dir": false,
+              "init_after": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "anyOf": [
+                  { "$ref": "#/$defs/nonAdapterType" },
+                  { "type": "string", "pattern": "^hal\\." }
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ports": false,
+              "bindings": false,
+              "tuning": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "type": { "not": { "$ref": "#/$defs/nonAdapterType" } } }
+          },
+          "then": {
+            "required": ["bindings"],
+            "properties": {
+              "bindings": { "required": ["run"] }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "not": {
+                  "enum": [
+                    "system.action",
+                    "sensor.custom",
+                    "processor.custom",
+                    "actuator.custom"
+                  ]
+                }
+              }
+            }
+          },
+          "then": { "properties": { "ports": false } }
+        }
+      ]
+    },
+    "nonAdapterType": {
+      "enum": [
+        "module",
+        "task.init",
+        "task.tick",
+        "logic.if",
+        "state.state",
+        "state.branch",
+        "event.topic",
+        "event.publisher",
+        "event.subscriber",
+        "control.pid",
+        "filter.lowpass",
+        "math.clamp",
+        "math.ramp",
+        "math.convert"
+      ]
+    },
+    "connectionLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "channel", "from", "to"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "kind": { "const": "connection" },
+        "channel": { "enum": ["event", "data"] },
+        "from": { "$ref": "#/$defs/portRef" },
+        "to": { "$ref": "#/$defs/portRef" },
+        "read": { "enum": ["current", "previous"] }
+      }
+    },
+    "transitionLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "channel", "from", "to"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "kind": { "const": "transition" },
+        "channel": { "const": "event" },
+        "from": { "$ref": "#/$defs/portRef" },
+        "to": { "$ref": "#/$defs/portRef" },
+        "priority": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        }
+      }
+    },
+    "slotOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner"],
+      "properties": {
+        "owner": { "$ref": "#/$defs/portRef" },
+        "name": { "$ref": "#/$defs/id" },
+        "initial": { "$ref": "#/$defs/scalarValue" },
+        "observable": { "type": "boolean" }
+      }
+    },
+    "recordType": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "c_type", "header"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "c_type": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$" },
+        "header": { "$ref": "#/$defs/relativePath" }
+      }
+    },
+    "platform": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "profile"],
+      "properties": {
+        "kind": { "enum": ["host", "stm32"] },
+        "profile": { "$ref": "#/$defs/id" },
+        "generator": { "type": "string", "maxLength": 64 },
+        "ioc": {
+          "oneOf": [{ "$ref": "#/$defs/relativePath" }, { "type": "null" }]
+        },
+        "keil_project": {
+          "oneOf": [{ "$ref": "#/$defs/relativePath" }, { "type": "null" }]
+        },
+        "device": { "type": "string", "maxLength": 64 },
+        "cube_version": { "type": "string", "maxLength": 32 },
+        "toolchain": { "type": "string", "maxLength": 64 },
+        "source_roots": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/relativePath" }
+        },
+        "scan_roots": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/relativePath" }
+        },
+        "include_roots": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/relativePath" }
+        }
+      }
+    },
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["backend", "compiler_id", "configuration"],
+      "properties": {
+        "backend": { "enum": ["host_cmake", "keil"] },
+        "compiler_id": { "$ref": "#/$defs/id" },
+        "configuration": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "defines": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "extra_include_roots": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/relativePath" }
+        },
+        "project_file": { "$ref": "#/$defs/relativePath" }
+      }
+    }
+  }
+}

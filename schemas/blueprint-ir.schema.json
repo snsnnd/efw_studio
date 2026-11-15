@@ -1,0 +1,343 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://efw.studio/schemas/blueprint-ir.schema.json",
+  "title": "ResolvedGraphView",
+  "description": "编译解析 IR（generated/blueprint.ir.json）。闭合结构：不含画布坐标、运行时指针、JSON Pointer 与绝对路径。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "nodes", "bindings", "contexts", "records", "slots", "topics", "tasks"],
+  "properties": {
+    "version": { "const": 1 },
+    "nodes": { "type": "array", "items": { "$ref": "#/$defs/resolvedNode" } },
+    "bindings": { "type": "array", "items": { "$ref": "#/$defs/resolvedBinding" } },
+    "contexts": { "type": "array", "items": { "$ref": "#/$defs/resolvedContext" } },
+    "records": { "type": "array", "items": { "$ref": "#/$defs/resolvedRecord" } },
+    "slots": { "type": "array", "items": { "$ref": "#/$defs/resolvedSlot" } },
+    "topics": { "type": "array", "items": { "$ref": "#/$defs/resolvedTopic" } },
+    "tasks": { "type": "array", "items": { "$ref": "#/$defs/resolvedTask" } }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "stableId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}(/[a-z][a-z0-9_]{0,63})*$"
+    },
+    "scalarType": {
+      "type": "string",
+      "enum": ["bool", "i8", "u8", "i16", "u16", "i32", "u32", "f32"]
+    },
+    "dataType": {
+      "oneOf": [
+        { "$ref": "#/$defs/scalarType" },
+        { "type": "string", "pattern": "^record:[a-z][a-z0-9_]{0,63}$" }
+      ]
+    },
+    "scalarValue": { "type": ["number", "boolean"] },
+    "portRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["node", "port"],
+      "properties": {
+        "node": { "$ref": "#/$defs/id" },
+        "port": { "$ref": "#/$defs/id" }
+      }
+    },
+    "resolvedPort": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "label", "channel", "value_type", "required"],
+      "properties": {
+        "name": { "$ref": "#/$defs/id" },
+        "label": { "type": "string", "maxLength": 120 },
+        "channel": { "enum": ["event", "data"] },
+        "value_type": {
+          "oneOf": [{ "$ref": "#/$defs/dataType" }, { "const": "void" }]
+        },
+        "required": { "type": "boolean" },
+        "slot_id": { "$ref": "#/$defs/stableId" },
+        "topic_id": { "$ref": "#/$defs/stableId" }
+      }
+    },
+    "resolvedNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "role", "props", "inputs", "outputs", "binding_status"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$" },
+        "role": {
+          "enum": ["structural", "primitive", "adapter", "preset", "native", "algorithm"]
+        },
+        "parent": { "$ref": "#/$defs/id" },
+        "task_id": { "type": "string", "minLength": 1, "maxLength": 96 },
+        "props": {
+          "type": "object",
+          "additionalProperties": { "type": ["string", "number", "boolean"] }
+        },
+        "inputs": { "type": "array", "items": { "$ref": "#/$defs/resolvedPort" } },
+        "outputs": { "type": "array", "items": { "$ref": "#/$defs/resolvedPort" } },
+        "binding_status": {
+          "enum": ["not_applicable", "missing", "invalid", "valid"]
+        }
+      }
+    },
+    "cSignature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["return_type", "params"],
+      "properties": {
+        "return_type": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "params": {
+          "type": "array",
+          "maxItems": 32,
+          "items": { "type": "string", "minLength": 1, "maxLength": 128 }
+        }
+      }
+    },
+    "argumentSource": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": { "kind": { "const": "context" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "name"],
+          "properties": {
+            "kind": { "const": "prop" },
+            "name": { "$ref": "#/$defs/id" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "name"],
+          "properties": {
+            "kind": { "const": "port" },
+            "name": { "$ref": "#/$defs/id" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "port"],
+          "properties": {
+            "kind": { "const": "output" },
+            "port": { "$ref": "#/$defs/id" }
+          }
+        }
+      ]
+    },
+    "fnReturns": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": { "kind": { "const": "void" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "port"],
+          "properties": {
+            "kind": { "const": "value" },
+            "port": { "$ref": "#/$defs/id" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": { "kind": { "const": "status" } }
+        }
+      ]
+    },
+    "functionBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["function", "args", "returns"],
+      "properties": {
+        "function": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+        },
+        "args": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["param", "source"],
+            "properties": {
+              "param": { "type": "integer", "minimum": 0, "maximum": 31 },
+              "source": { "$ref": "#/$defs/argumentSource" }
+            }
+          }
+        },
+        "returns": { "$ref": "#/$defs/fnReturns" }
+      }
+    },
+    "resolvedBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["node_id", "phase", "binding", "signature", "signature_hash", "headers"],
+      "properties": {
+        "node_id": { "$ref": "#/$defs/id" },
+        "phase": { "enum": ["init", "run", "stop"] },
+        "binding": { "$ref": "#/$defs/functionBinding" },
+        "signature": { "$ref": "#/$defs/cSignature" },
+        "signature_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "headers": {
+          "type": "array",
+          "maxItems": 32,
+          "items": { "type": "string", "minLength": 1, "maxLength": 240 }
+        }
+      }
+    },
+    "cField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "c_type", "value_type"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$" },
+        "c_type": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "value_type": { "$ref": "#/$defs/dataType" }
+      }
+    },
+    "resolvedRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "c_type", "header", "fields", "signature_hash"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "c_type": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "header": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/cField" } },
+        "signature_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "resolvedContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["node_id", "c_type", "header", "fields", "initial"],
+      "properties": {
+        "node_id": { "$ref": "#/$defs/id" },
+        "c_type": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "header": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/cField" } },
+        "initial": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/scalarValue" }
+        }
+      }
+    },
+    "resolvedSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "owner",
+        "module",
+        "value_type",
+        "name",
+        "initial",
+        "observable",
+        "writable",
+        "storage",
+        "consumers"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/stableId" },
+        "owner": { "$ref": "#/$defs/portRef" },
+        "module": { "$ref": "#/$defs/id" },
+        "value_type": { "$ref": "#/$defs/dataType" },
+        "name": { "$ref": "#/$defs/id" },
+        "initial": {
+          "oneOf": [{ "$ref": "#/$defs/scalarValue" }, { "type": "null" }]
+        },
+        "observable": { "type": "boolean" },
+        "writable": { "const": false },
+        "storage": { "const": "static" },
+        "consumers": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/id" }
+        }
+      }
+    },
+    "resolvedTopic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "mode",
+        "payload_type",
+        "publisher",
+        "subscribers",
+        "capacity",
+        "overflow"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/stableId" },
+        "name": { "$ref": "#/$defs/id" },
+        "mode": { "enum": ["latest", "queue"] },
+        "payload_type": {
+          "oneOf": [{ "$ref": "#/$defs/dataType" }, { "const": "void" }]
+        },
+        "publisher": { "$ref": "#/$defs/id" },
+        "subscribers": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/id" }
+        },
+        "capacity": { "type": "integer", "minimum": 1, "maximum": 64 },
+        "overflow": {
+          "oneOf": [{ "enum": ["reject", "drop_newest"] }, { "type": "null" }]
+        }
+      }
+    },
+    "taskConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "period_ms",
+        "deadline_ms",
+        "budget_us",
+        "criticality",
+        "overrun_policy",
+        "callback_failure_policy"
+      ],
+      "properties": {
+        "period_ms": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+        "deadline_ms": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+        "budget_us": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+        "criticality": { "enum": ["best_effort", "normal", "safety"] },
+        "overrun_policy": { "enum": ["record", "skip_next", "fail_tick"] },
+        "callback_failure_policy": { "enum": ["fail_tick", "pause_task", "record"] }
+      }
+    },
+    "resolvedTask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "module", "config", "owned_nodes"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 96 },
+        "module": { "$ref": "#/$defs/id" },
+        "config": { "$ref": "#/$defs/taskConfig" },
+        "owned_nodes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/id" }
+        }
+      }
+    }
+  }
+}
