@@ -91,7 +91,7 @@ depends_on: []
 |---|---|---|---|
 | `mcu` | string | 是 | 芯片型号，自由字符串，v1 不做芯片数据库校验 |
 | `core` | string | 是 | `cortex-m3` / `cortex-m4` / `cortex-m7`；v1 拒绝 `cortex-m0` |
-| `toolchain` | string | 否 | v1 固定 `gcc`，保留字段供将来扩展 |
+| `toolchain` | string | 否 | `gcc`（宿主验证构建，默认）或 `arm-none-eabi`（裸机目标构建）；缺省按 `gcc` 处理 |
 | `flash_kb` | int | 是 | 用于尺寸报告算占用率 |
 | `ram_kb` | int | 是 | 用于尺寸报告算占用率 |
 
@@ -149,9 +149,20 @@ depends_on: []
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `file` | string | 用户实现文件，相对工程根目录 |
-| `init` / `read` / `poll` / `ctx` | string | 覆盖默认命名约定 |
+| `<slot>` | string | 覆盖该回调的默认函数名；`slot` 必须属于该组件的 `emit.callbacks` |
 
-**默认命名约定**：`<id>_init`、`<id>_read`（设备）、`<id>_poll`（模块）、`<id>_ctx`。约定覆盖 90% 场景，`impl` 只用于例外。
+各 kind 的合法槽位：
+
+| kind | 必需槽位 | 可选槽位（弱符号默认实现） |
+|---|---|---|
+| `hal` | `read`、`write` | `init`、`ioctl` |
+| `comm` | `send`、`recv` | `open`、`close` |
+| `sensor` | `read` | `init` |
+| `actuator` | `write` | `init`、`enable`、`disable` |
+
+**默认命名约定**：`<id>_<slot>`，例如 `line1_read`、`uart1_send`。约定覆盖绝大多数场景，`impl` 只用于例外；函数名必须合法、全工程唯一，且不能以 `efw_` / `g_efw_` 开头。
+
+`ctx` 不属于用户命名项：生成器为每个设备实例提供弱符号 `void *<id>_ctx`，用户需要私有状态时在实现文件里定义同名强符号即可覆盖。
 
 ### 3.6 `sources`
 
@@ -160,6 +171,16 @@ depends_on: []
 | `app` | string | 否 | 用户 `main.c` 路径，缺省 `Core/Src/main.c` |
 | `generated_dir` | string | 是 | 生成目录，默认 `generated` |
 | `include_dirs` | string[] | 否 | 额外 include 路径 |
+| `platform_init` | string | 否 | 生命周期入口调用的平台初始化函数，缺省 `efw_platform_host_init` |
+| `platform_header` | string | 否 | 平台初始化函数所在头文件，缺省 `efw/platform/host.h` |
+
+`platform_init` / `platform_header` 只影响宿主/Keil 生成；`target.toolchain=arm-none-eabi` 时固定使用裸机平台 `efw_platform_bare_init()`，忽略这两个字段。
+
+路径规则：
+
+- `app` / `generated_dir` / `impl.file` 必须是**工程内相对路径**：不得为绝对路径、不得带盘符、不得包含 `..`
+- `app` 与所有组件的 `impl.file`（含缺省 `Core/Src/<id>_impl.c`）必须互不相同
+- 违反时分别报 `PATH_INVALID` / `PATH_DUPLICATE`，`gen` 在落盘前拒绝执行
 
 ## 4. 不变量
 
@@ -173,7 +194,9 @@ depends_on: []
 6. `params` 值类型与范围符合 catalog 声明
 7. 组件 `requires.modules` 中的模块不被关闭
 8. 同类型实例数不超过 `capacity` 对应上限
-9. `sources.app` 存在
+9. `sources.app` 存在（缺失只提示，`gen` 会生成骨架）
+10. `sources.app` / `generated_dir` / `impl.file` 均为工程内相对路径
+11. `sources.app` 与各 `impl.file` 互不重复
 
 `scope=config` 的参数**不允许**出现在 `components[].params`，应写进 `modules` / `capacity`。
 
@@ -199,3 +222,7 @@ JSON **不描述函数体**。一旦允许内联 C 代码片段，就会滑向�
 | 日期 | 变更 |
 |---|---|
 | 2026-11-15 | 初稿：定义 schema 1 |
+| 2026-11-15 | `impl` 细化为 `impl.<slot>` 函数名映射；`ctx` 改由生成器弱符号提供 |
+| 2026-11-15 | 路径限制在工程内；`app` 与 `impl.file` 不得重复 |
+| 2026-11-15 | `target.toolchain` 扩展为 `gcc` / `arm-none-eabi`，未知值报 `TARGET_UNSUPPORTED` |
+| 2026-11-15 | `sources` 新增 `platform_init` / `platform_header`，供 Keil 与板级工程替换宿主平台入口 |

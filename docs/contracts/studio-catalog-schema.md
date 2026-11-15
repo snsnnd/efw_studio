@@ -114,7 +114,7 @@ catalog **不描述实例**，因此没有“绑到哪个 HAL”这类信息。
 | `io` | object/null | 是 | 设备类必填，算法/状态机为 `null` |
 | `params` | array | 是 | 可为空数组 |
 | `emit` | object | 是 | 生成器锚点 |
-| `resources` | array | 否 | 需要独占的资源，v1 只记录不校验 |
+| `resources` | array | 否 | 需要独占的物理资源声明，`check` 据此校验冲突 |
 | `license` / `source` / `author` | string | 否 | 为社区预留，v1 不校验 |
 
 ### 5.2 `requires`
@@ -155,6 +155,7 @@ catalog 只声明“需要几个、什么类型”，**不声明“绑哪个”*
 | `default` | any | 是 | 与 `type` 一致 |
 | `min` / `max` | number | 否 | 仅数值类型，闭区间 |
 | `enum` | string[] | 否 | `type=enum` 时必填 |
+| `warn_default` | bool | 否 | 缺省 `true`；为 `false` 时 `check` 不因“等于默认值”给 `PARAM_IS_DEFAULT` 提示（用于默认值本身有意义的参数，如 `port=A`） |
 | `unit` | string | 否 | 展示用，如 `ms`、`0.1%` |
 | `maps_to` | string | 视 scope | `scope=config` **必填**，指向库宏名 |
 
@@ -172,19 +173,38 @@ catalog 只声明“需要几个、什么类型”，**不声明“绑哪个”*
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `header` | string | 需要 include 的头文件（相对于 `efw/include`） |
-| `ops_symbol` | string | 生成代码引用的 ops 符号 |
+| `base_header` | string | 基类头文件，供一致性检查递归校验 |
+| `ops_type` | string | ops 结构体类型，如 `efw_sensor_ops_t` |
+| `type_const` | string | 组件类型枚举，如 `EFW_SENSOR_LINE_TRACKING` |
+| `ops_symbol` | string | 生成代码引用的 ops 符号模板，统一为 `{id}_ops` |
 | `register` | string | 注册函数名 |
+| `callbacks` | string[] | 该 kind 的回调槽位，决定 `impl.<slot>` 的合法键 |
+| `data_type` | string | 可选；数据形态的 C 类型，覆盖 kind 级自然签名 |
 | `unregister` | string | 可选，对称清理函数 |
 
-`emit` 是生成器的唯一定制点。生成器不需要理解组件语义，只按这三个字段拼接，因此新增组件不需要改生成器代码——这是社区组件能够接入的前提。
+`data_type` 只影响“用户函数怎么接收数据”：
+
+- `sensor`：`read` 自然签名变为 `efw_status_t <fn>(<data_type> *out)`，适配层校验 `out_size >= sizeof(<data_type>)`
+- `actuator`：`write` 自然签名变为 `efw_status_t <fn>(const <data_type> *cmd)`，适配层校验 `cmd_size >= sizeof(<data_type>)`
+
+没有 `data_type` 时使用 kind 级默认（传感器按 `float*` 数组、执行器按 `int32_t` 标量）。
+
+`emit` 是生成器的唯一定制点。生成器不需要理解组件语义，只按这些字段拼接，因此新增组件不需要改生成器代码——这是社区组件能够接入的前提。
 
 ### 5.6 `resources`
 
 ```json
-"resources": [ { "type": "timer", "role": "pwm" } ]
+"resources": [
+  { "kind": "uart", "from": ["bus_id"] },
+  { "kind": "pin", "from": ["port", "pin"] }
+]
 ```
 
-v1 只写入 catalog、不参与校验。字段现在保留，后续开启互斥检查时不必改格式。
+每条声明一项独占资源：`kind` 是资源品类，`from` 是实例参数里拼出资源键的字段（按顺序用 `:` 连接）。`hal.uart(bus_id=3)` 声明 `uart:3`，`hal.gpio(port=A, pin=12)` 声明 `pin:A:12`。
+
+`efw check` 汇总全部实例的声明，同一资源被两个实例声明时给 `RESOURCE_CONFLICT`（阻断）。缺字段的实例跳过，交给参数校验报告。不同 `kind` 的同号资源互不影响：`uart:3` 与 `i2c:3` 可以共存。
+
+当前 catalog 中 `hal.timer` 与 `hal.pwm` 共用 `timer` 品类，因此 TIM2 不能同时被当作通用定时器和 PWM；`hal.gpio` 用 `pin` 品类，同一引脚不能绑两个逻辑名。`hal.custom` 不声明资源。
 
 ## 6. 一致性测试
 
@@ -217,3 +237,9 @@ efw catalog show sensor.line_tracking [--json]
 | 日期 | 变更 |
 |---|---|
 | 2026-11-15 | 初稿：定义 schema 1，`scope` 强制，`resources` 仅记录 |
+| 2026-11-15 | `resources` 启用：改为 `kind` + `from` 声明，`check` 据此给 `RESOURCE_CONFLICT` |
+| 2026-11-15 | A1：`emit` 增加 `ops_type`、`type_const`、`ctx_type`、`ctx_buffer`、`callbacks`；`ops_symbol` 明确为 `{id}_ops` 模板，库不提供预置 ops 实例 |
+| 2026-11-15 | A3：`emit.header` 使用库真实路径（`efw/hal/...`、`efw/device/...`、`efw/algorithm/...`），设备/算法条目补充 `emit.base_header` |
+| 2026-11-15 | A5：一致性断言改为校验 `ops_type`/`ctx_type`/`type_const` 与 `maps_to`，并递归扫描 `base_header` |
+| 2026-11-15 | 新增首个 comm 条目 `comm.uart`：main 绑定 `hal`，生成器写入 `ops.hal_name`，注册顺序 HAL → comm |
+| 2026-11-15 | `emit` 增加 `data_type`：组件级覆盖自然签名的数据形态（line_tracking/imu/encoder/ultrasonic/motor） |

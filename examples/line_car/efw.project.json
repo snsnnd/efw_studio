@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "generator": "efw-studio 0.1.0",
+  "name": "line_car",
+  "efw": {
+    "path": "../../efw",
+    "version": "0.12.0"
+  },
+  "target": {
+    "mcu": "stm32f103c8",
+    "core": "cortex-m3",
+    "toolchain": "gcc",
+    "flash_kb": 64,
+    "ram_kb": 20
+  },
+  "sources": {
+    "app": "Core/Src/main.c",
+    "generated_dir": "generated"
+  },
+  "components": [
+    {
+      "id": "adc1",
+      "type": "hal.adc",
+      "params": {
+        "bus_id": 1
+      },
+      "impl": {
+        "file": "Core/Src/adc1_impl.c"
+      }
+    },
+    {
+      "id": "pwm1",
+      "type": "hal.pwm",
+      "params": {
+        "bus_id": 1
+      },
+      "impl": {
+        "file": "Core/Src/pwm1_impl.c"
+      }
+    },
+    {
+      "id": "line1",
+      "type": "sensor.line_tracking",
+      "io": {
+        "main": "hal:adc1"
+      },
+      "impl": {
+        "file": "Core/Src/line1_impl.c"
+      }
+    },
+    {
+      "id": "motor1",
+      "type": "actuator.motor",
+      "io": {
+        "main": "hal:pwm1"
+      },
+      "impl": {
+        "file": "Core/Src/motor1_impl.c"
+      }
+    },
+    {
+      "id": "pid1",
+      "type": "algo.pid",
+      "params": {
+        "kp": 1.2,
+        "kd": 0.05
+      }
+    },
+    {
+      "id": "filter1",
+      "type": "algo.moving_average",
+      "params": {
+        "capacity": 4
+      }
+    }
+  ]
+}

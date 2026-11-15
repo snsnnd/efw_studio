@@ -1,0 +1,1005 @@
+{
+  "schema": 1,
+  "efw_version": "0.12.0",
+  "components": [
+    {
+      "id": "hal.gpio",
+      "kind": "hal",
+      "title": "GPIO 数字 IO",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "hal"
+        ],
+        "components": []
+      },
+      "io": null,
+      "params": [
+        {
+          "key": "bus_id",
+          "scope": "instance",
+          "type": "int",
+          "min": 0,
+          "max": 255,
+          "default": 0
+        },
+        {
+          "key": "port",
+          "scope": "instance",
+          "type": "enum",
+          "enum": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "I",
+            "J",
+            "K"
+          ],
+          "default": "A",
+          "warn_default": false
+        },
+        {
+          "key": "pin",
+          "scope": "instance",
+          "type": "int",
+          "min": 0,
+          "max": 15,
+          "default": 0,
+          "warn_default": false
+        }
+      ],
+      "emit": {
+        "header": "efw/hal/hal.h",
+        "base_header": "efw/hal/hal_adapter.h",
+        "ops_type": "efw_hal_ops_t",
+        "type_const": "EFW_HAL_GPIO",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_hal_register",
+        "callbacks": [
+          "init",
+          "read",
+          "write",
+          "ioctl"
+        ]
+      },
+      "resources": [
+        {
+          "kind": "pin",
+          "from": [
+            "port",
+            "pin"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hal.timer",
+      "kind": "hal",
+      "title": "定时器",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "hal"
+        ],
+        "components": []
+      },
+      "io": null,
+      "params": [
+        {
+          "key": "bus_id",
+          "scope": "instance",
+          "type": "int",
+          "min": 0,
+          "max": 255,
+          "default": 0
+        }
+      ],
+      "emit": {
+        "header": "efw/hal/hal.h",
+        "base_header": "efw/hal/hal.h",
+        "ops_type": "efw_hal_ops_t",
+        "type_const": "EFW_HAL_TIMER",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_hal_register",
+        "callbacks": [
+          "init",
+          "read",
+          "write",
+          "ioctl"
+        ]
+      },
+      "resources": [
+        {
+          "kind": "timer",
+          "from": [
+            "bus_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hal.adc",
+      "kind": "hal",
+      "title": "ADC 模数转换",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "hal"
+        ],
+        "components": []
+      },
+      "io": null,
+      "params": [
+        {
+          "key": "bus_id",
+          "scope": "instance",
+          "type": "int",
+          "min": 0,
+          "max": 255,
+          "default": 0
+        }
+      ],
+      "emit": {
+        "header": "efw/hal/hal.h",
+        "base_header": "efw/hal/hal.h",
+        "ops_type": "efw_hal_ops_t",
+        "type_const": "EFW_HAL_ADC",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_hal_register",
+        "callbacks": [
+          "init",
+          "read",
+          "write",
+          "ioctl"
+        ]
+      },
+      "resources": [
+        {
+          "kind": "adc",
+          "from": [
+            "bus_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hal.pwm",
+      "kind": "hal",
+      "title": "PWM 输出",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "hal"
+        ],
+        "components": []
+      },
+      "io": null,
+      "params": [
+        {
+          "key": "bus_id",
+          "scope": "instance",
+          "type": "int",
+          "min": 0,
+          "max": 255,
+          "default": 0
+        }
+      ],
+      "emit": {
+        "header": "efw/hal/hal.h",
+        "base_header": "efw/hal/hal.h",
+        "ops_type": "efw_hal_ops_t",
+        "type_const": "EFW_HAL_PWM",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_hal_register",
+        "callbacks": [
+          "init",
+          "read",
+          "write",
+          "ioctl"
+        ]
+      },
+      "resources": [
+        {
+          "kind": "timer",
+          "from": [
+            "bus_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hal.i2c",
+      "kind": "hal",
+      "title": "I2C 总线",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "hal"
+        ],
+        "components": []
+      },
+      "io": null,
+      "params": [
+        {
+          "key": "bus_id",
+          "scope": "instance",
+          "type": "int",
+          "min": 0,
+          "max": 255,
+          "default": 0
+        }
+      ],
+      "emit": {
+        "header": "efw/hal/hal.h",
+        "base_header": "efw/hal/hal.h",
+        "ops_type": "efw_hal_ops_t",
+        "type_const": "EFW_HAL_I2C",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_hal_register",
+        "callbacks": [
+          "init",
+          "read",
+          "write",
+          "ioctl"
+        ]
+      },
+      "resources": [
+        {
+          "kind": "i2c",
+          "from": [
+            "bus_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hal.spi",
+      "kind": "hal",
+      "title": "SPI 总线",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "hal"
+        ],
+        "components": []
+      },
+      "io": null,
+      "params": [
+        {
+          "key": "bus_id",
+          "scope": "instance",
+          "type": "int",
+          "min": 0,
+          "max": 255,
+          "default": 0
+        }
+      ],
+      "emit": {
+        "header": "efw/hal/hal.h",
+        "base_header": "efw/hal/hal.h",
+        "ops_type": "efw_hal_ops_t",
+        "type_const": "EFW_HAL_SPI",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_hal_register",
+        "callbacks": [
+          "init",
+          "read",
+          "write",
+          "ioctl"
+        ]
+      },
+      "resources": [
+        {
+          "kind": "spi",
+          "from": [
+            "bus_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hal.uart",
+      "kind": "hal",
+      "title": "UART 串口",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "hal"
+        ],
+        "components": []
+      },
+      "io": null,
+      "params": [
+        {
+          "key": "bus_id",
+          "scope": "instance",
+          "type": "int",
+          "min": 0,
+          "max": 255,
+          "default": 0
+        }
+      ],
+      "emit": {
+        "header": "efw/hal/hal.h",
+        "base_header": "efw/hal/hal.h",
+        "ops_type": "efw_hal_ops_t",
+        "type_const": "EFW_HAL_UART",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_hal_register",
+        "callbacks": [
+          "init",
+          "read",
+          "write",
+          "ioctl"
+        ]
+      },
+      "resources": [
+        {
+          "kind": "uart",
+          "from": [
+            "bus_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hal.custom",
+      "kind": "hal",
+      "title": "自定义外设",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "hal"
+        ],
+        "components": []
+      },
+      "io": null,
+      "params": [
+        {
+          "key": "bus_id",
+          "scope": "instance",
+          "type": "int",
+          "min": 0,
+          "max": 255,
+          "default": 0
+        }
+      ],
+      "emit": {
+        "header": "efw/hal/hal.h",
+        "base_header": "efw/hal/hal.h",
+        "ops_type": "efw_hal_ops_t",
+        "type_const": "EFW_HAL_CUSTOM",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_hal_register",
+        "callbacks": [
+          "init",
+          "read",
+          "write",
+          "ioctl"
+        ]
+      },
+      "resources": []
+    },
+    {
+      "id": "comm.uart",
+      "kind": "comm",
+      "title": "UART 串口协议（透传）",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "hal",
+          "comm"
+        ],
+        "components": []
+      },
+      "io": {
+        "main": {
+          "roles": [
+            "hal"
+          ],
+          "required": true
+        },
+        "extra": []
+      },
+      "params": [],
+      "emit": {
+        "header": "efw/comm/comm.h",
+        "base_header": "efw/comm/comm.h",
+        "ops_type": "efw_comm_ops_t",
+        "type_const": "EFW_COMM_UART",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_comm_register",
+        "callbacks": [
+          "open",
+          "close",
+          "send",
+          "recv"
+        ]
+      },
+      "resources": []
+    },
+    {
+      "id": "sensor.line_tracking",
+      "kind": "sensor",
+      "title": "循迹传感器组",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "hal",
+          "sensor"
+        ],
+        "components": []
+      },
+      "io": {
+        "main": {
+          "roles": [
+            "hal"
+          ],
+          "required": true
+        },
+        "extra": []
+      },
+      "params": [
+        {
+          "key": "channels",
+          "scope": "config",
+          "type": "int",
+          "min": 1,
+          "max": 8,
+          "default": 8,
+          "maps_to": "EFW_LINE_TRACKING_MAX_CHANNELS"
+        },
+        {
+          "key": "channel_count",
+          "scope": "instance",
+          "type": "int",
+          "min": 1,
+          "max": 8,
+          "default": 8
+        }
+      ],
+      "emit": {
+        "header": "efw/device/sensor/line_tracking.h",
+        "base_header": "efw/device/sensor.h",
+        "ops_type": "efw_sensor_ops_t",
+        "data_type": "efw_line_tracking_data_t",
+        "type_const": "EFW_SENSOR_LINE_TRACKING",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_sensor_register",
+        "callbacks": [
+          "init",
+          "read"
+        ]
+      },
+      "resources": []
+    },
+    {
+      "id": "sensor.imu",
+      "kind": "sensor",
+      "title": "IMU 惯性测量单元",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "hal",
+          "sensor"
+        ],
+        "components": []
+      },
+      "io": {
+        "main": {
+          "roles": [
+            "hal",
+            "comm"
+          ],
+          "required": true
+        },
+        "extra": []
+      },
+      "params": [
+        {
+          "key": "channel_count",
+          "scope": "instance",
+          "type": "int",
+          "min": 1,
+          "max": 16,
+          "default": 3
+        }
+      ],
+      "emit": {
+        "header": "efw/device/sensor/imu.h",
+        "base_header": "efw/device/sensor.h",
+        "ops_type": "efw_sensor_ops_t",
+        "data_type": "efw_imu_data_t",
+        "type_const": "EFW_SENSOR_IMU",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_sensor_register",
+        "callbacks": [
+          "init",
+          "read"
+        ]
+      },
+      "resources": []
+    },
+    {
+      "id": "sensor.encoder",
+      "kind": "sensor",
+      "title": "编码器",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "hal",
+          "sensor"
+        ],
+        "components": []
+      },
+      "io": {
+        "main": {
+          "roles": [
+            "hal"
+          ],
+          "required": true
+        },
+        "extra": [
+          {
+            "name": "phase_b",
+            "roles": [
+              "hal"
+            ],
+            "required": false
+          }
+        ]
+      },
+      "params": [
+        {
+          "key": "channel_count",
+          "scope": "instance",
+          "type": "int",
+          "min": 1,
+          "max": 4,
+          "default": 1
+        }
+      ],
+      "emit": {
+        "header": "efw/device/sensor/encoder.h",
+        "base_header": "efw/device/sensor.h",
+        "ops_type": "efw_sensor_ops_t",
+        "data_type": "efw_encoder_data_t",
+        "type_const": "EFW_SENSOR_ENCODER",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_sensor_register",
+        "callbacks": [
+          "init",
+          "read"
+        ]
+      },
+      "resources": []
+    },
+    {
+      "id": "sensor.ultrasonic",
+      "kind": "sensor",
+      "title": "超声波测距",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "hal",
+          "sensor"
+        ],
+        "components": []
+      },
+      "io": {
+        "main": {
+          "roles": [
+            "hal"
+          ],
+          "required": true
+        },
+        "extra": [
+          {
+            "name": "trig",
+            "roles": [
+              "hal"
+            ],
+            "required": false
+          }
+        ]
+      },
+      "params": [
+        {
+          "key": "channel_count",
+          "scope": "instance",
+          "type": "int",
+          "min": 1,
+          "max": 2,
+          "default": 1
+        }
+      ],
+      "emit": {
+        "header": "efw/device/sensor/ultrasonic.h",
+        "base_header": "efw/device/sensor.h",
+        "ops_type": "efw_sensor_ops_t",
+        "data_type": "efw_ultrasonic_data_t",
+        "type_const": "EFW_SENSOR_ULTRASONIC",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_sensor_register",
+        "callbacks": [
+          "init",
+          "read"
+        ]
+      },
+      "resources": []
+    },
+    {
+      "id": "sensor.custom",
+      "kind": "sensor",
+      "title": "自定义传感器",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "hal",
+          "sensor"
+        ],
+        "components": []
+      },
+      "io": {
+        "main": {
+          "roles": [
+            "hal",
+            "comm"
+          ],
+          "required": false
+        },
+        "extra": []
+      },
+      "params": [
+        {
+          "key": "channel_count",
+          "scope": "instance",
+          "type": "int",
+          "min": 1,
+          "max": 16,
+          "default": 1
+        }
+      ],
+      "emit": {
+        "header": "efw/device/sensor/custom.h",
+        "base_header": "efw/device/sensor.h",
+        "ops_type": "efw_sensor_ops_t",
+        "data_type": "efw_custom_sensor_data_t",
+        "type_const": "EFW_SENSOR_CUSTOM",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_sensor_register",
+        "callbacks": [
+          "init",
+          "read"
+        ]
+      },
+      "resources": []
+    },
+    {
+      "id": "actuator.motor",
+      "kind": "actuator",
+      "title": "直流电机",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "hal",
+          "actuator",
+          "actuator_motor"
+        ],
+        "components": []
+      },
+      "io": {
+        "main": {
+          "roles": [
+            "hal"
+          ],
+          "required": true
+        },
+        "extra": [
+          {
+            "name": "dir",
+            "roles": [
+              "hal"
+            ],
+            "required": false
+          },
+          {
+            "name": "en",
+            "roles": [
+              "hal"
+            ],
+            "required": false
+          }
+        ]
+      },
+      "params": [],
+      "emit": {
+        "header": "efw/device/actuator/motor.h",
+        "base_header": "efw/device/actuator.h",
+        "ops_type": "efw_actuator_ops_t",
+        "data_type": "efw_motor_cmd_t",
+        "type_const": "EFW_ACTUATOR_MOTOR",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_actuator_register",
+        "callbacks": [
+          "init",
+          "enable",
+          "disable",
+          "write"
+        ]
+      },
+      "resources": []
+    },
+    {
+      "id": "algo.pid",
+      "kind": "algorithm",
+      "title": "PID 控制器",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "algorithm",
+          "algo_pid"
+        ],
+        "components": []
+      },
+      "io": null,
+      "params": [
+        {
+          "key": "kp",
+          "scope": "instance",
+          "type": "float",
+          "default": 1.0
+        },
+        {
+          "key": "ki",
+          "scope": "instance",
+          "type": "float",
+          "default": 0.0
+        },
+        {
+          "key": "kd",
+          "scope": "instance",
+          "type": "float",
+          "default": 0.0
+        },
+        {
+          "key": "kff",
+          "scope": "instance",
+          "type": "float",
+          "default": 0.0
+        },
+        {
+          "key": "integral_min",
+          "scope": "instance",
+          "type": "float",
+          "default": 0.0
+        },
+        {
+          "key": "integral_max",
+          "scope": "instance",
+          "type": "float",
+          "default": 0.0
+        },
+        {
+          "key": "out_min",
+          "scope": "instance",
+          "type": "float",
+          "default": -1000.0
+        },
+        {
+          "key": "out_max",
+          "scope": "instance",
+          "type": "float",
+          "default": 1000.0
+        },
+        {
+          "key": "anti_windup",
+          "scope": "instance",
+          "type": "bool",
+          "default": false
+        }
+      ],
+      "emit": {
+        "header": "efw/algorithm/control/pid.h",
+        "base_header": "efw/algorithm/registry.h",
+        "ops_type": "efw_algo_ops_t",
+        "type_const": "EFW_ALGO_CONTROL",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_algo_register",
+        "callbacks": [],
+        "ctx_type": "efw_pid_t"
+      },
+      "resources": []
+    },
+    {
+      "id": "algo.moving_average",
+      "kind": "algorithm",
+      "title": "滑动均值滤波",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "algorithm",
+          "algo_moving_avg"
+        ],
+        "components": []
+      },
+      "io": null,
+      "params": [
+        {
+          "key": "capacity",
+          "scope": "instance",
+          "type": "int",
+          "min": 1,
+          "max": 64,
+          "default": 8
+        }
+      ],
+      "emit": {
+        "header": "efw/algorithm/filter/moving_average.h",
+        "base_header": "efw/algorithm/registry.h",
+        "ops_type": "efw_algo_ops_t",
+        "type_const": "EFW_ALGO_FILTER",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_algo_register",
+        "callbacks": [],
+        "ctx_type": "efw_moving_avg_t",
+        "ctx_buffer": {
+          "field": "buffer",
+          "size_param": "capacity",
+          "c_type": "float"
+        }
+      },
+      "resources": []
+    },
+    {
+      "id": "algo.low_pass",
+      "kind": "algorithm",
+      "title": "一阶低通滤波",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "algorithm",
+          "algo_low_pass"
+        ],
+        "components": []
+      },
+      "io": null,
+      "params": [
+        {
+          "key": "alpha",
+          "scope": "instance",
+          "type": "float",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.1
+        }
+      ],
+      "emit": {
+        "header": "efw/algorithm/filter/low_pass.h",
+        "base_header": "efw/algorithm/registry.h",
+        "ops_type": "efw_algo_ops_t",
+        "type_const": "EFW_ALGO_FILTER",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_algo_register",
+        "callbacks": [],
+        "ctx_type": "efw_low_pass_t"
+      },
+      "resources": []
+    },
+    {
+      "id": "algo.ramp",
+      "kind": "algorithm",
+      "title": "斜坡限速",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "algorithm",
+          "algo_ramp"
+        ],
+        "components": []
+      },
+      "io": null,
+      "params": [
+        {
+          "key": "rise_rate",
+          "scope": "instance",
+          "type": "float",
+          "min": 0.0,
+          "default": 100.0
+        },
+        {
+          "key": "fall_rate",
+          "scope": "instance",
+          "type": "float",
+          "min": 0.0,
+          "default": 100.0
+        }
+      ],
+      "emit": {
+        "header": "efw/algorithm/control/ramp.h",
+        "base_header": "efw/algorithm/registry.h",
+        "ops_type": "efw_algo_ops_t",
+        "type_const": "EFW_ALGO_PLANNING",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_algo_register",
+        "callbacks": [],
+        "ctx_type": "efw_ramp_t"
+      },
+      "resources": []
+    },
+    {
+      "id": "algo.encoder_speed",
+      "kind": "algorithm",
+      "title": "编码器速度估算",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "algorithm",
+          "algo_encoder_speed"
+        ],
+        "components": []
+      },
+      "io": null,
+      "params": [
+        {
+          "key": "pulses_per_unit",
+          "scope": "instance",
+          "type": "float",
+          "min": 0.0,
+          "default": 1000.0
+        }
+      ],
+      "emit": {
+        "header": "efw/algorithm/estimator/encoder_speed.h",
+        "base_header": "efw/algorithm/registry.h",
+        "ops_type": "efw_algo_ops_t",
+        "type_const": "EFW_ALGO_MAPPING",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_algo_register",
+        "callbacks": [],
+        "ctx_type": "efw_encoder_speed_t"
+      },
+      "resources": []
+    },
+    {
+      "id": "algo.attitude_complementary",
+      "kind": "algorithm",
+      "title": "互补滤波姿态估计",
+      "version": "1.0.0",
+      "requires": {
+        "modules": [
+          "algorithm",
+          "algo_attitude_complementary"
+        ],
+        "components": []
+      },
+      "io": null,
+      "params": [
+        {
+          "key": "alpha",
+          "scope": "instance",
+          "type": "float",
+          "min": 0.0,
+          "max": 1.0,
+          "default": 0.98
+        }
+      ],
+      "emit": {
+        "header": "efw/algorithm/estimator/attitude_complementary.h",
+        "base_header": "efw/algorithm/registry.h",
+        "ops_type": "efw_algo_ops_t",
+        "type_const": "EFW_ALGO_FILTER",
+        "ops_symbol": "{id}_ops",
+        "register": "efw_algo_register",
+        "callbacks": [],
+        "ctx_type": "efw_attitude_complementary_t"
+      },
+      "resources": []
+    }
+  ]
+}
