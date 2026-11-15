@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""M0 门禁：legacy 行为回归 + 生成产物 golden 对比。
+
+用法（在仓库根目录执行）：
+    python tools/gate.py            # 跑门禁
+    python tools/gate.py --update   # 重新生成 golden，需人工审查后再提交
+    python tools/gate.py --skip-tests
+
+约束：
+- 门禁只读工程文件：每个样例先复制到临时目录再生成，不写回 examples/。
+- 样例或 golden 目录存在未提交修改时直接失败，避免把工作区草稿固化成 golden。
+- 本门禁证明的是 legacy v1 行为未漂移，不代表蓝图 v2 已生效。
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+GOLDEN = REPO / "tests" / "golden"
+CASES = (
+    ("blink_demo", "examples/blink_demo"),
+    ("stm32_import_demo", "examples/stm32_import_demo"),
+)
+IGNORE = shutil.ignore_patterns("generated", "build", ".efw", "__pycache__", ".git")
+
+
+def git(*args: str) -> str:
+    result = subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True, check=False)
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def dirty_paths() -> list[str]:
+    paths: list[str] = []
+    for line in git("status", "--porcelain").splitlines():
+        if len(line) > 3:
+            paths.append(line[3:].split(" -> ")[-1].strip('"').replace("\\", "/"))
+    return paths
+
+
+def guard(source: str, dirty: list[str], update: bool) -> str | None:
+    for path in dirty:
+        if path.startswith(f"{source}/") or path == source:
+            return f"{source} 存在未提交修改（{path}），门禁拒绝在该样例上取证"
+    if not update and any(path.startswith("tests/golden/") for path in dirty):
+        return "tests/golden/ 存在未提交修改，先提交或还原后再跑门禁"
+    return None
+
+
+def run_suite(target: str) -> bool:
+    env = {**os.environ, "PYTHONPATH": str(REPO)}
+    result = subprocess.run(
+        [sys.executable, "-m", "unittest", "discover", "-s", target, "-t", "."],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    tail = (result.stderr or result.stdout).strip().splitlines()
+    print(f"[suite] {target}: {'PASS' if result.returncode == 0 else 'FAIL'}"
+          + (f" ({tail[-1]})" if tail else ""))
+    if result.returncode != 0:
+        print(result.stderr)
+    return result.returncode == 0
+
+
+def generate(source: str) -> dict[str, bytes]:
+    sys.path.insert(0, str(REPO))
+    try:
+        from efw_studio.project import generate_preview
+    except ModuleNotFoundError as error:  # 提醒用带 pycparser 的解释器运行
+        raise SystemExit(f"缺少依赖 {error.name}：请用 uv run python tools/gate.py 或 .venv-win 解释器")
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp) / Path(source).name
+        shutil.copytree(REPO / source, project, ignore=IGNORE)
+        preview = generate_preview(str(project))
+    return {item["name"]: item["content"].encode("utf-8") for item in preview["files"]}
+
+
+def check_case(case: str, source: str, update: bool) -> bool:
+    produced = generate(source)
+    expected_dir = GOLDEN / case / "expected"
+    if update:
+        for name, content in produced.items():
+            target = expected_dir / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        stale = sorted(p.relative_to(expected_dir).as_posix() for p in expected_dir.rglob("*")
+                       if p.is_file() and p.relative_to(expected_dir).as_posix() not in produced)
+        for name in stale:
+            (expected_dir / name).unlink()
+        print(f"[golden] {case}: 已更新 {len(produced)} 个文件")
+        return True
+
+    expected: dict[str, bytes] = {}
+    if expected_dir.is_dir():
+        expected = {p.relative_to(expected_dir).as_posix(): p.read_bytes() for p in expected_dir.rglob("*") if p.is_file()}
+    ok = True
+    for name in sorted(set(expected) | set(produced)):
+        if name not in produced:
+            print(f"[golden] {case}: 缺少产物 {name}")
+            ok = False
+        elif name not in expected:
+            print(f"[golden] {case}: 多出产物 {name}")
+            ok = False
+        elif expected[name] != produced[name]:
+            print(f"[golden] {case}: 内容不一致 {name}")
+            ok = False
+    print(f"[golden] {case}: {'PASS' if ok else 'FAIL'}（{len(produced)} 个文件）")
+    return ok
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="M0 门禁：回归测试 + legacy 产物 golden 对比")
+    parser.add_argument("--update", action="store_true", help="重新生成 tests/golden 下的期望产物")
+    parser.add_argument("--skip-tests", action="store_true", help="只跑 golden 对比")
+    args = parser.parse_args()
+
+    head = git("rev-parse", "--short", "HEAD") or "unknown"
+    dirty = dirty_paths()
+    print(f"[gate] HEAD {head}，工作区未提交修改 {len(dirty)} 项")
+    for case, source in CASES:
+        problem = guard(source, dirty, args.update)
+        if problem:
+            print(f"[gate] FAIL {problem}")
+            return 1
+
+    ok = True
+    if not args.skip_tests:
+        ok = run_suite("tests/studio") and ok
+        ok = run_suite("tests/legacy") and ok
+    for case, source in CASES:
+        ok = check_case(case, source, args.update) and ok
+
+    print(f"[gate] {'PASS' if ok else 'FAIL'}")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
