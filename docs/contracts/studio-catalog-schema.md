@@ -189,7 +189,7 @@ catalog 只声明“需要几个、什么类型”，**不声明“绑哪个”*
 
 没有 `data_type` 时使用 kind 级默认（传感器按 `float*` 数组、执行器按 `int32_t` 标量）。
 
-`emit` 是生成器的唯一定制点。生成器不需要理解组件语义，只按这些字段拼接，因此新增组件不需要改生成器代码——这是社区组件能够接入的前提。
+`emit` 是生成器的唯一定制点。实例 ops 的声明类型取自 `ops_type`，符号名按 `ops_symbol` 模板展开，注册调用取自 `register`，用户函数槽位取自 `callbacks`；生成器不需要理解组件语义，因此新增组件不需要改生成器代码——这是社区组件能够接入的前提。
 
 ### 5.6 `resources`
 
@@ -243,3 +243,4 @@ efw catalog show sensor.line_tracking [--json]
 | 2026-11-15 | A5：一致性断言改为校验 `ops_type`/`ctx_type`/`type_const` 与 `maps_to`，并递归扫描 `base_header` |
 | 2026-11-15 | 新增首个 comm 条目 `comm.uart`：main 绑定 `hal`，生成器写入 `ops.hal_name`，注册顺序 HAL → comm |
 | 2026-11-15 | `emit` 增加 `data_type`：组件级覆盖自然签名的数据形态（line_tracking/imu/encoder/ultrasonic/motor） |
+| 2026-11-15 | 生成器改为消费 `ops_type` / `ops_symbol` / `register` / `callbacks`，不再按 kind 硬编码 |

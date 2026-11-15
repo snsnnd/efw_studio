@@ -203,6 +203,21 @@ class GenCase(unittest.TestCase):
         self.assertIn("dbg_send", impl.read_text(encoding="utf-8"))
         self.assertIn("Core/Src/dbg_impl.c", result.created)
 
+    def test_emit_fields_drive_ops_and_registration(self) -> None:
+        entry = json.loads(json.dumps(self.catalog.entries["sensor.line_tracking"]))
+        entry["emit"].update(
+            {
+                "ops_type": "my_sensor_ops_t",
+                "register": "my_sensor_register",
+                "ops_symbol": "{id}_custom_ops",
+            }
+        )
+        self.catalog.entries["sensor.line_tracking"] = entry
+        files, _, _, _ = generator.render(self.project, self.catalog)
+        source = files["efw_generated.c"]
+        self.assertIn("static my_sensor_ops_t line1_custom_ops = {", source)
+        self.assertIn("status = my_sensor_register(&line1_custom_ops);", source)
+
     def test_source_hash_tracks_sources(self) -> None:
         other = Project(self.project.path, json.loads(json.dumps(self.project.data)))
         other.data["sources"]["app"] = "Board/main.c"

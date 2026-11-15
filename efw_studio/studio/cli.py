@@ -592,6 +592,7 @@ def cmd_add(args, reporter: Reporter) -> int:
             {"id": args.id, "type": existing[1].get("type"), "created": False},
             f"组件 {args.id} 已存在，未做修改",
         )
+    before_count = len(project.components)
     try:
         summary = _do_add(project, catalog, args.id, args.type)
     except StudioError as exc:
@@ -600,8 +601,17 @@ def cmd_add(args, reporter: Reporter) -> int:
     text = [f"已添加 {args.type}，id={args.id}"]
     if summary["next"]:
         text.append("  主 IO 未绑定，下一步：" + summary["next"])
+    errors, _ = _validate_all(project, catalog)
+    prefix = pointer("components", before_count) + "/"
+    conflicts = [
+        item
+        for item in errors
+        if item.get("code") == E.RESOURCE_CONFLICT and (item.get("path") or "").startswith(prefix)
+    ]
+    for item in conflicts:
+        reporter.notice("! " + Reporter._detail(item))
     summary["created"] = True
-    return reporter.ok(summary, text)
+    return reporter.ok(summary, text, warnings=conflicts)
 
 
 def cmd_rm(args, reporter: Reporter) -> int:

@@ -56,13 +56,6 @@ SIGNATURES = {
     },
 }
 
-CALLBACKS = {
-    "hal": templates.HAL_CALLBACKS,
-    "comm": templates.COMM_CALLBACKS,
-    "sensor": templates.SENSOR_CALLBACKS,
-    "actuator": templates.ACTUATOR_CALLBACKS,
-}
-
 # 用户函数签名（按 kind 统一，组件可后续用 emit.natural 覆盖）
 NATURAL = {
     "hal": {
@@ -172,19 +165,24 @@ def build_instances(project: Project, catalog) -> list[dict]:
                 hint="efw catalog list",
             )
         group = entry["kind"]
+        emit = entry["emit"]
+        callbacks = emit["callbacks"]
         impl = item.get("impl") or {}
         user_functions = {
-            slot: impl.get(slot) or f"{component_id}_{slot}" for slot in CALLBACKS.get(group, ())
+            slot: impl.get(slot) or f"{component_id}_{slot}" for slot in callbacks
         }
         instance = {
             "id": component_id,
             "entry": entry,
             "kind_group": group,
+            "callbacks": callbacks,
             "user_functions": user_functions,
-            "data_type": entry["emit"].get("data_type"),
-            "header": entry["emit"]["header"],
-            "type_const": entry["emit"]["type_const"],
-            "ops_symbol": symbol_for(component_id, "ops"),
+            "data_type": emit.get("data_type"),
+            "header": emit["header"],
+            "type_const": emit["type_const"],
+            "ops_type": emit["ops_type"],
+            "register": emit["register"],
+            "ops_symbol": emit["ops_symbol"].format(id=symbol_for(component_id)),
             "ctx_symbol": symbol_for(component_id, "ctx"),
             "handle_type": HANDLE_TYPES[group][0],
             "handle_name": f"g_efw_{component_id}_handle",
@@ -213,7 +211,7 @@ def natural_signature(group: str, slot: str, fn: str, data_type: str | None = No
 def _device_parts(instance: dict, item: dict) -> dict:
     group = instance["kind_group"]
     component_id = instance["id"]
-    callbacks = CALLBACKS[group]
+    callbacks = instance["callbacks"]
     user = instance["user_functions"]
     data_type = instance.get("data_type")
     extern_lines: list[str] = []
@@ -325,7 +323,7 @@ def _device_ops(instance: dict, item: dict, callbacks, callback_map: dict[str, s
         )
         fields = "".join(f"    .{name} = {call[name]},\n" for name in callbacks)
         return (
-            f"static efw_hal_ops_t {instance['ops_symbol']} = {{\n"
+            f"static {instance['ops_type']} {instance['ops_symbol']} = {{\n"
             + base
             + fields
             + "};\n"
@@ -343,7 +341,7 @@ def _device_ops(instance: dict, item: dict, callbacks, callback_map: dict[str, s
             f"    .send = {call['send']},\n"
             f"    .recv = {call['recv']},\n"
         )
-        return f"static efw_comm_ops_t {instance['ops_symbol']} = {{\n" + base + "};\n"
+        return f"static {instance['ops_type']} {instance['ops_symbol']} = {{\n" + base + "};\n"
 
     if group == "actuator":
         base = (
@@ -360,7 +358,7 @@ def _device_ops(instance: dict, item: dict, callbacks, callback_map: dict[str, s
             f"    .disable = {call['disable']},\n"
             f"    .write = {call['write']},\n"
         )
-        return f"static efw_actuator_ops_t {instance['ops_symbol']} = {{\n" + base + "};\n"
+        return f"static {instance['ops_type']} {instance['ops_symbol']} = {{\n" + base + "};\n"
 
     channel_count = _param_value(instance, "channel_count", 1)
     base = (
@@ -376,7 +374,7 @@ def _device_ops(instance: dict, item: dict, callbacks, callback_map: dict[str, s
         f"    .channel_count = {int(channel_count)}u,\n"
         f"    .read = {call['read']},\n"
     )
-    return f"static efw_sensor_ops_t {instance['ops_symbol']} = {{\n" + base + "};\n"
+    return f"static {instance['ops_type']} {instance['ops_symbol']} = {{\n" + base + "};\n"
 
 
 def _param_value(instance: dict, key: str, fallback):
@@ -465,7 +463,7 @@ def _algorithm_parts(instance: dict) -> dict:
 
     run_symbol = ctx_type[:-2] + "_run" if ctx_type.endswith("_t") else ctx_type + "_run"
     ops = (
-        f"static efw_algo_ops_t {instance['ops_symbol']} = {{\n"
+        f"static {instance['ops_type']} {instance['ops_symbol']} = {{\n"
         "    .base = {\n"
         f'        .name = "{instance["id"]}",\n'
         "        .kind = EFW_COMPUTE_KIND_ALGORITHM,\n"
@@ -866,14 +864,15 @@ def _user_file_content(project: Project, catalog, path: Path) -> str:
         if _impl_path(project, item) == path:
             entry = catalog.entries[item["type"]]
             group = entry["kind"]
+            callbacks = entry["emit"]["callbacks"]
             impl = item.get("impl") or {}
             data_type = entry["emit"].get("data_type")
             signatures = {
                 slot: natural_signature(group, slot, impl.get(slot) or f"{item['id']}_{slot}", data_type)
-                for slot in CALLBACKS[group]
+                for slot in callbacks
             }
-            required = tuple(slot for slot in CALLBACKS[group] if slot not in OPTIONAL[group])
-            optional = tuple(slot for slot in CALLBACKS[group] if slot in OPTIONAL[group])
+            required = tuple(slot for slot in callbacks if slot not in OPTIONAL.get(group, ()))
+            optional = tuple(slot for slot in callbacks if slot in OPTIONAL.get(group, ()))
             return templates.impl_source(group, item["id"], entry, signatures, required, optional)
     return ""
 

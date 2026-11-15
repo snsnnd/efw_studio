@@ -99,6 +99,8 @@ efw set --capacity <key>=<n>
 efw patch --file <ops.json> [--dry-run]
 ```
 
+`add` 成功后若新实例与既有组件争用资源（例如两个 `hal.uart` 都用默认 `bus_id=0`），会把 `RESOURCE_CONFLICT` 打到 stderr，并写入 `--json` 的 `warnings`；添加本身仍成功，阻断留给 `check`。
+
 ### 3.3 生成与构建
 
 ```
@@ -330,6 +332,7 @@ efw schema                # 自描述：全部命令、参数、返回结构
 | 2026-11-15 | 新增 `IMPL_NAME_INVALID` / `IMPL_NAME_DUPLICATE`：校验 `impl.<slot>` 映射 |
 | 2026-11-15 | 新增 `PATH_INVALID` / `PATH_DUPLICATE`：工程路径不得越界，`app` 与 `impl.file` 不得重复 |
 | 2026-11-15 | `new --app` 越界路径在写盘前拒绝（`PATH_INVALID`，退出码 2）；`CMakeLists.txt` 使用组件实际 `impl.file` |
+| 2026-11-15 | `add` 成功后对新增实例的资源争用给 `RESOURCE_CONFLICT` 提示（不阻断） |
 | 2026-11-15 | `target.toolchain=arm-none-eabi` 时生成裸机 startup/linker/platform 文件，`build` 产出 `efw_app.elf/.bin/.hex` 并报告尺寸 |
 | 2026-11-15 | 新增 `keil` 命令：输出手工集成清单，不修改 `.uvprojx` |
 | 2026-11-15 | 新增 `import`：从 `.ioc` / `.uvprojx` 原地生成 `efw.project.json`，不解析引脚与外设 |

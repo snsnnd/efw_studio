@@ -193,6 +193,19 @@ class EditTest(CliCase):
         self.assertIn("UNKNOWN_COMPONENT", out)
         self.assertEqual(self.snapshot(), before)
 
+    def test_add_reports_resource_conflict(self) -> None:
+        self.assertEqual(self.run_cli("add", "--type", "hal.uart", "--id", "uart1")[0], 0)
+        code, _, err = self.run_cli("add", "--type", "hal.uart", "--id", "uart2")
+        self.assertEqual(code, 0)
+        self.assertIn("RESOURCE_CONFLICT", err)
+        self.assertEqual(
+            [item["id"] for item in self.project()["components"]], ["uart1", "uart2"]
+        )
+
+        code, out, _ = self.run_cli("add", "--type", "hal.uart", "--id", "uart3", "--json")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["warnings"][0]["code"], "RESOURCE_CONFLICT")
+
     def test_rm_component(self) -> None:
         self.run_cli("add", "--type", "hal.adc", "--id", "adc1")
         code, _, _ = self.run_cli("rm", "--id", "adc1")

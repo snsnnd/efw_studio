@@ -4,11 +4,6 @@ from __future__ import annotations
 
 from . import STUDIO_VERSION
 
-HAL_CALLBACKS = ("init", "read", "write", "ioctl")
-COMM_CALLBACKS = ("open", "close", "send", "recv")
-SENSOR_CALLBACKS = ("init", "read")
-ACTUATOR_CALLBACKS = ("init", "enable", "disable", "write")
-
 
 def c_float(value) -> str:
     text = repr(float(value))
@@ -152,15 +147,9 @@ def generated_source(header: str, instances: list[dict], efw_version: str) -> st
     if bind_code:
         parts.append("\n/* ---- IO 绑定 ---- */\n" + "\n".join(bind_code) + "\n")
 
-    phases = [
-        ("hal", "efw_hal_register", "HAL"),
-        ("comm", "efw_comm_register", "通信"),
-        ("sensor", "efw_sensor_register", "传感器"),
-        ("actuator", "efw_actuator_register", "执行器"),
-        ("algorithm", "efw_algo_register", "算法"),
-    ]
+    phases = (("hal", "HAL"), ("comm", "通信"), ("sensor", "传感器"), ("actuator", "执行器"), ("algorithm", "算法"))
     register_lines = ["    efw_status_t status;", "", "    efw_generated_reset();"]
-    for group, function, title in phases:
+    for group, title in phases:
         group_items = [item for item in instances if item["kind_group"] == group]
         if not group_items:
             continue
@@ -169,7 +158,7 @@ def generated_source(header: str, instances: list[dict], efw_version: str) -> st
             if item.get("bind_call"):
                 register_lines.append(f"    status = {item['bind_call']}();")
                 register_lines.append("    if (status != EFW_OK) return status;")
-            register_lines.append(f"    status = {function}(&{item['ops_symbol']});")
+            register_lines.append(f"    status = {item['register']}(&{item['ops_symbol']});")
             register_lines.append("    if (status != EFW_OK) return status;")
 
     handle_items = [item for item in instances if item.get("get_handle_call")]
