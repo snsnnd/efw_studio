@@ -1,0 +1,355 @@
+"""执行计划：由已验证的 ResolvedGraph 生成 ExecutionPlanView（§17.3、§23.4）。
+
+边界：
+- 只消费 graph 与已通过的连线；不回查原始模型、不读源码、不写盘、不生成 C。
+- Kahn 拓扑按节点 ID 稳定决胜；没有完整计划时返回 None，调用方不得生成产物。
+- M2 只支持 adapter/preset 的 run 调用与静态槽位；primitive/native/algorithm、
+  previous 之外的 M3 能力一律 EFW0340，不降级为空操作。
+"""
+from __future__ import annotations
+
+from typing import Mapping
+
+from efw_studio.compiler.api import (
+    EFW0303,
+    EFW0320,
+    EFW0322,
+    EFW0340,
+    Diagnostic,
+    DiagnosticLocation,
+    sort_diagnostics,
+)
+from efw_studio.compiler.resolve import DATA, EVENT, ResolvedGraph
+
+PLAN_VERSION = 1
+MODEL_FILE = "efw.json"
+STRUCTURAL_TYPES = frozenset({"module", "task.tick", "task.init"})
+CALL_ROLES = frozenset({"adapter", "preset"})
+SCALAR_BYTES = {"bool": 1, "i8": 1, "u8": 1, "i16": 2, "u16": 2, "i32": 4, "u32": 4, "f32": 4}
+
+
+class _Planner:
+    def __init__(self, graph: ResolvedGraph, input_fingerprint: str):
+        self.graph = graph
+        self.input_fingerprint = input_fingerprint
+        self.diagnostics: list[Diagnostic] = []
+        self.nodes: dict[str, dict] = {node["id"]: node for node in graph.nodes}
+        self.incoming: dict[tuple[str, str], list[Mapping[str, object]]] = {}
+        for link in graph.links:
+            if link.get("kind") != "connection":
+                continue
+            target = link.get("to") or {}
+            node_id = target.get("node")
+            port = target.get("port")
+            if isinstance(node_id, str) and isinstance(port, str):
+                self.incoming.setdefault((node_id, port), []).append(link)
+
+    # ---- 诊断 -------------------------------------------------------------
+    def error(self, code: str, message: str, hint: str, reason: str, node_id: str | None = None) -> None:
+        self.diagnostics.append(
+            Diagnostic(
+                code=code,
+                level="error",
+                phase="schedule",
+                message=message,
+                hint=hint,
+                location=DiagnosticLocation(file=MODEL_FILE, node_id=node_id),
+                subject=f"component:{node_id}" if node_id else "plan",
+                reason=reason,
+            )
+        )
+
+    # ---- 入口 -------------------------------------------------------------
+    def build(self) -> dict | None:
+        modules = sorted(node["id"] for node in self.graph.nodes if node["type"] == "module")
+        for node in self.graph.nodes:
+            if node.get("parent") is None or node["type"] in STRUCTURAL_TYPES:
+                continue
+            if "task_id" not in node:
+                self.error(
+                    EFW0303,
+                    f"可执行节点 {node['id']} 不属于任何 init/tick",
+                    "把节点接到模块的执行链；孤立节点不能生成产物",
+                    "unowned-node",
+                    node_id=node["id"],
+                )
+        init_modules = []
+        for module in modules:
+            init_modules.append(
+                {
+                    "module": module,
+                    "binding_order": self._binding_order(module),
+                    "task_init": self._init_task(module),
+                }
+            )
+        shutdown = [
+            f"{item['module']}/{node}"
+            for item in reversed(init_modules)
+            for node in reversed(item["binding_order"])
+        ]
+        tasks = [self._task(task) for task in self.graph.tasks]
+        channels = [dict(topic) for topic in self.graph.topics]
+        plan = {
+            "version": PLAN_VERSION,
+            "input_fingerprint": self.input_fingerprint,
+            "task_order": [task["id"] for task in self.graph.tasks],
+            "tasks": tasks,
+            "initialization": {"module_order": modules, "modules": init_modules},
+            "shutdown": shutdown,
+            "channels": channels,
+            "resources": self._resources(tasks, channels),
+        }
+        if self.diagnostics:
+            return None
+        return plan
+
+    def _binding_order(self, module: str) -> list[str]:
+        return sorted(
+            node_id
+            for node_id, node in self.nodes.items()
+            if node.get("parent") == module and node.get("binding_status") != "not_applicable"
+        )
+
+    def _init_task(self, module: str) -> dict | None:
+        roots = sorted(
+            node_id
+            for node_id, node in self.nodes.items()
+            if node["type"] == "task.init" and node.get("parent") == module
+        )
+        if not roots:
+            return None
+        root = roots[0]
+        task_id = f"init/{module}/{root}"
+        return self._container(task_id, root, module)
+
+    def _task(self, task: Mapping[str, object]) -> dict:
+        task_id = str(task["id"])
+        module = str(task["module"])
+        root = task_id.split("/")[2]
+        container = self._container(task_id, root, module)
+        return {
+            "id": task_id,
+            "module": module,
+            "config": dict(task["config"]),
+            "entry": container["entry"],
+            "previous_captures": container["previous_captures"],
+            "inboxes": [],
+            "state_regions": [],
+            "steps": container["steps"],
+        }
+
+    # ---- 任务内部 ---------------------------------------------------------
+    def _container(self, task_id: str, root: str, module: str) -> dict:
+        owned = sorted(
+            node_id
+            for node_id, node in self.nodes.items()
+            if node.get("task_id") == task_id and node_id != root
+        )
+        executable = [node_id for node_id in owned if self.nodes[node_id]["type"] not in STRUCTURAL_TYPES]
+        for node_id in owned:
+            node = self.nodes[node_id]
+            if node_id in executable and node["role"] not in CALL_ROLES:
+                self.error(
+                    EFW0340,
+                    f"节点 {node_id} 类型 {node['type']} 的执行语义在 M2 尚未实现",
+                    "首版只生成 adapter/preset 的 run 调用；分支/状态/原生节点保持未支持",
+                    "node-unsupported",
+                    node_id=node_id,
+                )
+        order = self._topological(executable)
+        steps = [self._step(node_id) for node_id in order if self._step_ready(node_id)]
+        return {
+            "entry": self._entry(root),
+            "previous_captures": self._previous_captures(owned),
+            "steps": steps,
+        }
+
+    def _entry(self, root: str) -> dict:
+        node = self.nodes.get(root)
+        if node is None:
+            return {"node": root, "port": "tick"}
+        ports = sorted(port["name"] for port in node["outputs"] if port["channel"] == EVENT)
+        return {"node": root, "port": ports[0] if ports else "tick"}
+
+    def _previous_captures(self, owned: list[str]) -> list[str]:
+        captures: set[str] = set()
+        for node_id in owned:
+            for port in self.nodes[node_id]["inputs"]:
+                for link in self.incoming.get((node_id, port["name"]), []):
+                    if link.get("channel") != DATA or link.get("read", "current") != "previous":
+                        continue
+                    slot_id = self._source_slot(link)
+                    if slot_id:
+                        captures.add(slot_id)
+        return sorted(captures)
+
+    def _topological(self, executable: list[str]) -> list[str]:
+        owned = set(executable)
+        dependencies: dict[str, set[str]] = {node_id: set() for node_id in executable}
+        dependents: dict[str, list[str]] = {node_id: [] for node_id in executable}
+        for node_id in executable:
+            for port in self.nodes[node_id]["inputs"]:
+                for link in self.incoming.get((node_id, port["name"]), []):
+                    if link.get("channel") == DATA and link.get("read", "current") == "previous":
+                        continue
+                    source = (link.get("from") or {}).get("node")
+                    if source not in owned:
+                        if link.get("channel") == DATA and link.get("read", "current") == "current":
+                            self.error(
+                                EFW0322,
+                                f"{node_id}.{port['name']} 的 current 数据来自其他任务",
+                                "current 数据依赖必须与消费者同属一个 task；跨任务请用 previous 或 topic",
+                                "data-cross-task",
+                                node_id=node_id,
+                            )
+                        continue
+                    if source in dependencies[node_id]:
+                        continue
+                    dependencies[node_id].add(source)
+                    dependents[source].append(node_id)
+        remaining = set(executable)
+        ready = sorted(node_id for node_id in remaining if not dependencies[node_id])
+        order: list[str] = []
+        while remaining:
+            if not ready:
+                self.error(
+                    EFW0320,
+                    "执行依赖存在环",
+                    "去掉即时依赖回边；previous 读取不参与拓扑排序",
+                    "dependency-cycle",
+                    node_id=sorted(remaining)[0],
+                )
+                break
+            node_id = ready.pop(0)
+            if node_id not in remaining:
+                continue
+            remaining.discard(node_id)
+            order.append(node_id)
+            for dependent in sorted(dependents[node_id]):
+                if dependent in remaining and dependencies[dependent] <= (set(order) | {node_id}):
+                    if dependent not in ready:
+                        ready.append(dependent)
+                        ready.sort()
+        return order
+
+    def _step_ready(self, node_id: str) -> bool:
+        return self.nodes[node_id].get("binding_status") == "valid"
+
+    def _step(self, node_id: str) -> dict:
+        node = self.nodes[node_id]
+        inputs: list[dict] = []
+        gate_sources: set[tuple[str, str]] = set()
+        current_slots: set[str] = set()
+        for port in node["inputs"]:
+            links = self.incoming.get((node_id, port["name"]), [])
+            if port["channel"] == EVENT:
+                for link in links:
+                    source = link.get("from") or {}
+                    if isinstance(source.get("node"), str):
+                        gate_sources.add((source["node"], str(source.get("port"))))
+                continue
+            for link in links:
+                slot_id = self._source_slot(link)
+                if slot_id is None:
+                    continue
+                read = link.get("read", "current")
+                inputs.append({"port": port["name"], "slot_id": slot_id, "read": read})
+                if read == "current":
+                    current_slots.add(slot_id)
+        if not gate_sources and not current_slots:
+            self.error(
+                EFW0303,
+                f"节点 {node_id} 没有激活来源",
+                "为节点接入 event 令牌或 current 数据输入",
+                "no-activation",
+                node_id=node_id,
+            )
+        if len(gate_sources) > 1:
+            self.error(
+                EFW0340,
+                f"节点 {node_id} 需要多路 event 合并",
+                "首版不提供通用 merge；改为单一路径或显式合并节点",
+                "multi-event-gate",
+                node_id=node_id,
+            )
+        if current_slots:
+            gate: dict = {"kind": "any_current", "slot_ids": sorted(current_slots)}
+        else:
+            source = sorted(gate_sources)[0]
+            gate = {"kind": "event", "source": {"node": source[0], "port": source[1]}}
+        self._check_required(node_id, node, inputs)
+        events = sorted(port["name"] for port in node["outputs"] if port["channel"] == EVENT)
+        return {
+            "id": f"step/{node_id}",
+            "node_id": node_id,
+            "gate": gate,
+            "inputs": sorted(inputs, key=lambda item: item["port"]),
+            "outputs": self._outputs(node),
+            "success_event": {"node": node_id, "port": events[0]} if events else None,
+            "op": {"kind": "call", "binding_phase": "run"},
+        }
+
+    def _check_required(self, node_id: str, node: Mapping[str, object], inputs: list[dict]) -> None:
+        connected = {item["port"] for item in inputs}
+        for port in node["inputs"]:
+            if port["channel"] != DATA or not port.get("required"):
+                continue
+            if port["name"] in connected:
+                continue
+            self.error(
+                EFW0303,
+                f"节点 {node_id} 的必需输入 {port['name']} 未连接",
+                "补齐 data 连线或改用不带必需输入的组件",
+                "required-input-missing",
+                node_id=node_id,
+            )
+
+    def _outputs(self, node: Mapping[str, object]) -> list[str]:
+        return sorted(
+            port["slot_id"]
+            for port in node["outputs"]
+            if port["channel"] == DATA and "slot_id" in port
+        )
+
+    def _source_slot(self, link: Mapping[str, object]) -> str | None:
+        source = link.get("from") or {}
+        node = self.nodes.get(source.get("node"))
+        if node is None:
+            return None
+        for port in node["outputs"]:
+            if port["name"] == source.get("port"):
+                return port.get("slot_id")
+        return None
+
+    def _resources(self, tasks: list[dict], channels: list[dict]) -> dict:
+        known = 0
+        unknown: list[str] = []
+        for slot in self.graph.slots:
+            size = SCALAR_BYTES.get(slot["value_type"])
+            if size is None:
+                unknown.append(slot["id"])
+            else:
+                known += size
+        for channel in channels:
+            size = SCALAR_BYTES.get(channel["payload_type"])
+            if size is None:
+                if channel["payload_type"] != "void":
+                    unknown.append(channel["id"])
+                continue
+            known += size * (channel["capacity"] if channel["mode"] == "queue" else 1)
+        return {
+            "known_payload_bytes": known,
+            "unknown_items": sorted(unknown),
+            "task_count": len(tasks),
+            "slot_count": len(self.graph.slots),
+            "channel_count": len(channels),
+        }
+
+
+def build_plan(
+    graph: ResolvedGraph, input_fingerprint: str
+) -> tuple[dict | None, tuple[Diagnostic, ...]]:
+    """返回 (plan, diagnostics)；有 error 时 plan 为 None（§17.4）。"""
+    planner = _Planner(graph, input_fingerprint)
+    plan = planner.build()
+    return plan, tuple(sort_diagnostics(planner.diagnostics))

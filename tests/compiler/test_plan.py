@@ -1,0 +1,218 @@
+"""执行计划正反例：稳定拓扑、门控、previous、归属与资源报告。"""
+from __future__ import annotations
+
+import copy
+import json
+import unittest
+from pathlib import Path
+
+from efw_studio.compiler.registry import load_registry
+from efw_studio.compiler.resolve import resolve_model
+from efw_studio.compiler.schedule import build_plan
+from efw_studio.compiler.schema import validate_execution_plan
+
+REPO = Path(__file__).resolve().parents[2]
+FIXTURE = REPO / "schemas" / "fixtures" / "sensor_demo.efw.json"
+REGISTRY, REGISTRY_DIAGNOSTICS = load_registry()
+FINGERPRINT = "0" * 64
+
+
+def fixture() -> dict:
+    return json.loads(FIXTURE.read_text(encoding="utf-8"))
+
+
+def plan_for(model: dict):
+    resolved = resolve_model(model, REGISTRY)
+    plan, diagnostics = build_plan(resolved.graph, FINGERPRINT)
+    return plan, diagnostics, resolved.diagnostics
+
+
+def reasons(diagnostics) -> list[str]:
+    return [item.reason for item in diagnostics]
+
+
+def binding(function: str, args: list | None = None, returns: dict | None = None) -> dict:
+    return {
+        "function": function,
+        "args": args or [],
+        "returns": returns or {"kind": "void"},
+    }
+
+
+def loop_model() -> dict:
+    """两个处理器互为 current 数据输入，形成即时依赖环。"""
+    return {
+        "version": 2,
+        "name": "loop",
+        "tick_ms": 1,
+        "platform": {"kind": "host", "profile": "host_default"},
+        "components": [
+            {"id": "loop_mod", "type": "module", "source_dir": "src/loop"},
+            {"id": "tick", "type": "task.tick", "parent": "loop_mod"},
+            {"id": "p1", "type": "processor.custom", "parent": "loop_mod", "bindings": {"run": binding("f1")}},
+            {"id": "p2", "type": "processor.custom", "parent": "loop_mod", "bindings": {"run": binding("f2")}},
+        ],
+        "links": [
+            {
+                "id": "l_tick",
+                "kind": "connection",
+                "channel": "event",
+                "from": {"node": "tick", "port": "tick"},
+                "to": {"node": "p1", "port": "run"},
+            },
+            {
+                "id": "l_p1",
+                "kind": "connection",
+                "channel": "data",
+                "read": "current",
+                "from": {"node": "p1", "port": "out"},
+                "to": {"node": "p2", "port": "in"},
+            },
+            {
+                "id": "l_p2",
+                "kind": "connection",
+                "channel": "data",
+                "read": "current",
+                "from": {"node": "p2", "port": "out"},
+                "to": {"node": "p1", "port": "in"},
+            },
+        ],
+    }
+
+
+class SensorDemoPlanTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.assertEqual(REGISTRY_DIAGNOSTICS, ())
+        self.plan, self.diagnostics, self.resolve_diagnostics = plan_for(fixture())
+
+    def test_plan_is_clean_and_schema_valid(self) -> None:
+        self.assertEqual(self.resolve_diagnostics, ())
+        self.assertEqual(self.diagnostics, ())
+        self.assertEqual(validate_execution_plan(self.plan), ())
+
+    def test_task_order_and_entry(self) -> None:
+        self.assertEqual(self.plan["task_order"], ["task/sensing/sample_tick"])
+        task = self.plan["tasks"][0]
+        self.assertEqual(task["entry"], {"node": "sample_tick", "port": "tick"})
+        self.assertEqual(task["config"]["period_ms"], 10)
+        self.assertEqual(task["previous_captures"], [])
+        self.assertEqual(task["inboxes"], [])
+        self.assertEqual(task["state_regions"], [])
+
+    def test_steps_follow_dependency_order(self) -> None:
+        task = self.plan["tasks"][0]
+        self.assertEqual([step["id"] for step in task["steps"]], ["step/sensor", "step/output"])
+
+    def test_sensor_step_gate_and_success_event(self) -> None:
+        step = self.plan["tasks"][0]["steps"][0]
+        self.assertEqual(step["gate"], {"kind": "event", "source": {"node": "sample_tick", "port": "tick"}})
+        self.assertEqual(step["inputs"], [])
+        self.assertEqual(step["outputs"], ["slot/sensor/value"])
+        self.assertEqual(step["success_event"], {"node": "sensor", "port": "done"})
+        self.assertEqual(step["op"], {"kind": "call", "binding_phase": "run"})
+
+    def test_output_step_waits_for_current_slot(self) -> None:
+        step = self.plan["tasks"][0]["steps"][1]
+        self.assertEqual(step["gate"], {"kind": "any_current", "slot_ids": ["slot/sensor/value"]})
+        self.assertEqual(
+            step["inputs"],
+            [{"port": "in", "slot_id": "slot/sensor/value", "read": "current"}],
+        )
+
+    def test_initialization_is_reverse_ordered_for_shutdown(self) -> None:
+        initialization = self.plan["initialization"]
+        self.assertEqual(initialization["module_order"], ["sensing"])
+        self.assertEqual(initialization["modules"][0]["binding_order"], ["output", "sensor"])
+        self.assertIsNone(initialization["modules"][0]["task_init"])
+        self.assertEqual(self.plan["shutdown"], ["sensing/sensor", "sensing/output"])
+
+    def test_resources_count_slots(self) -> None:
+        self.assertEqual(
+            self.plan["resources"],
+            {
+                "known_payload_bytes": 4,
+                "unknown_items": [],
+                "task_count": 1,
+                "slot_count": 1,
+                "channel_count": 0,
+            },
+        )
+
+    def test_array_order_does_not_change_plan(self) -> None:
+        model = fixture()
+        model["components"].reverse()
+        model["links"].reverse()
+        plan, diagnostics, _ = plan_for(model)
+        self.assertEqual(diagnostics, ())
+        self.assertEqual(plan, self.plan)
+
+
+class PlanDiagnosticsTest(unittest.TestCase):
+    def test_cycle_reports(self) -> None:
+        plan, diagnostics, _ = plan_for(loop_model())
+        self.assertIsNone(plan)
+        self.assertEqual(reasons(diagnostics), ["dependency-cycle"])
+        self.assertEqual(diagnostics[0].code, "EFW0320")
+
+    def test_previous_read_breaks_cycle(self) -> None:
+        model = loop_model()
+        for link in model["links"]:
+            if link["id"] == "l_p2":
+                link["read"] = "previous"
+        plan, diagnostics, _ = plan_for(model)
+        self.assertEqual(diagnostics, ())
+        task = plan["tasks"][0]
+        self.assertEqual(task["previous_captures"], ["slot/p2/out"])
+        self.assertEqual(
+            [step["id"] for step in task["steps"]],
+            ["step/p1", "step/p2"],
+        )
+        p1 = task["steps"][0]
+        self.assertEqual(p1["inputs"], [{"port": "in", "slot_id": "slot/p2/out", "read": "previous"}])
+        self.assertEqual(p1["gate"], {"kind": "event", "source": {"node": "tick", "port": "tick"}})
+
+    def test_required_input_missing(self) -> None:
+        model = fixture()
+        model["links"] = [link for link in model["links"] if link["id"] != "l_sensor_output"]
+        model["links"].append(
+            {
+                "id": "l_tick_output",
+                "kind": "connection",
+                "channel": "event",
+                "from": {"node": "sample_tick", "port": "tick"},
+                "to": {"node": "output", "port": "run"},
+            }
+        )
+        plan, diagnostics, _ = plan_for(model)
+        self.assertIsNone(plan)
+        self.assertEqual(reasons(diagnostics), ["required-input-missing"])
+        self.assertEqual(diagnostics[0].code, "EFW0303")
+
+    def test_unowned_node_reports(self) -> None:
+        model = fixture()
+        model["components"] = [item for item in model["components"] if item["id"] != "sample_tick"]
+        model["links"] = []
+        plan, diagnostics, _ = plan_for(model)
+        self.assertIsNone(plan)
+        self.assertEqual(reasons(diagnostics), ["unowned-node", "unowned-node"])
+
+    def test_primitive_node_is_not_silently_skipped(self) -> None:
+        model = fixture()
+        model["components"].append({"id": "gate", "type": "logic.if", "parent": "sensing"})
+        model["links"].append(
+            {
+                "id": "l_tick_gate",
+                "kind": "connection",
+                "channel": "event",
+                "from": {"node": "sample_tick", "port": "tick"},
+                "to": {"node": "gate", "port": "run"},
+            }
+        )
+        plan, diagnostics, _ = plan_for(model)
+        self.assertIsNone(plan)
+        self.assertIn("node-unsupported", reasons(diagnostics))
+        self.assertEqual({item.code for item in diagnostics}, {"EFW0340"})
+
+
+if __name__ == "__main__":
+    unittest.main()

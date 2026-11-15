@@ -8,7 +8,7 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Mapping
 
 from efw_studio.compiler.api import (
@@ -55,6 +55,8 @@ class ResolvedGraph:
     slots: tuple[dict, ...] = ()
     topics: tuple[dict, ...] = ()
     tasks: tuple[dict, ...] = ()
+    # 已通过校验的原始连线，仅供调度内部使用；不进入 IR/JSON（§23.4 闭合结构）。
+    links: tuple[Mapping[str, object], ...] = field(default=(), repr=False, compare=False)
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -147,6 +149,7 @@ class _Resolver:
             slots=tuple(self.slots[key] for key in sorted(self.slots)),
             topics=self._build_topics(),
             tasks=tuple(sorted(self.tasks, key=lambda item: item["id"])),
+            links=tuple(self.links),
         )
 
     # ---- 组件索引 ---------------------------------------------------------
