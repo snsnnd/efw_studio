@@ -390,7 +390,11 @@ def _check_paths(project: model.Project, components: list, catalog, errors: list
 
 
 def _check_resources(components: list, catalog, errors: list[dict]) -> None:
-    """同一物理资源只能声明一次：UART3、TIM2、PA12 各算一份资源。"""
+    """同一物理资源只能声明一次：UART3、TIM2、PA12 各算一份资源。
+
+    资源键统一转大写是有意约定：``PA12`` 与 ``pa12`` 视为同一引脚。
+    若将来引入大小写敏感的资源标识，需要先改这里。
+    """
     claimed: dict[str, str] = {}
     for index, item in enumerate(components):
         entry = catalog.entries.get(item.get("type"))
