@@ -20,7 +20,7 @@ depends_on:
 catalog → CLI 骨架 → gen → check → build → 黄金样例端到端
 ```
 
-范围外：工作区里既有的 Windows 运行环境修复（`desktop/`、`tools/`、`tests/*.mjs`、`efw_studio/service.py`，内容是优先用 `.venv-win` 解释器并隐藏控制台窗口）属于另一条工作线，不纳入本规格的提交与验收。
+范围外：工作区里既有、但不属于本规格的两条工作线——Windows 运行环境修复（`desktop/`、`tools/`、`tests/*.mjs`、`efw_studio/service.py`，内容是优先用 `.venv-win` 解释器并隐藏控制台窗口），以及 `mishiduobao_f103` 示例适配（`Core/` 下的 module 化改造，规格见 `docs/specs/mishiduobao-efw-refactor/`）——不纳入本规格的提交与验收。
 
 v1 交付物：
 
@@ -455,8 +455,8 @@ python -m unittest discover -s tests/studio -v
 3. 连续两次 `gen` 的 `generated/` 字节完全一致
 4. 手改 `generated/efw_generated.c` 后 `gen --check` 退出 1 并只报该文件
 5. 破坏 `efw_app_entry.c` 的 USER CODE 标记后 `gen` 退出 1、磁盘无变化
-6. `git status` 中的改动仅来自本规格列出的文件，以及工作区既有的 Windows 运行环境修复（`desktop/`、`tools/`、`tests/*.mjs`、`efw_studio/service.py`），后者不属于本规格
-7. 本规格不修改 `efw_studio/ui/`、`desktop/`、`efw/src`、`efw/include`；工作区既有的 Windows 运行环境修复保持原样，既不回退也不纳入本规格提交
+6. `git status` 中除「§1 范围外」的既有改动外，只包含本规格列出的文件
+7. 本规格不修改 `efw_studio/ui/`、`desktop/`、`efw/src`、`efw/include`；范围外的既有改动保持原样，既不回退也不纳入本规格提交
 
 ## 14. 实施顺序
 
