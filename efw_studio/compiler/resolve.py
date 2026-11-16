@@ -20,6 +20,7 @@ from efw_studio.compiler.api import (
     EFW0300,
     EFW0301,
     EFW0302,
+    EFW0303,
     EFW0310,
     EFW0311,
     EFW0321,
@@ -147,6 +148,7 @@ class _Resolver:
         self._project_modules()
         self._validate_links()
         self._assign_tasks()
+        self._check_topic_runtime()
         self._build_slots()
         self._check_records()
         return ResolvedGraph(
@@ -320,7 +322,6 @@ class _Resolver:
         if definition.id in TOPIC_TYPES:
             base = self._mask_payload(identifier, definition.id, base, props)
         return [self._port_payload(port) for port in base]
-
     def _instance_ports(
         self, identifier: str, definition: ComponentDefinition, declared: Mapping, direction: str
     ) -> list[PortDefinition]:
@@ -358,7 +359,7 @@ class _Resolver:
     def _mask_payload(
         self, identifier: str, type_id: str, ports: list[PortDefinition], props: Mapping[str, object]
     ) -> list[PortDefinition]:
-        payload_type = props.get("payload_type", "void")
+        payload_type = self._payload_type(type_id, props)
         if not isinstance(payload_type, str):
             return ports
         if payload_type == "void":
@@ -373,6 +374,15 @@ class _Resolver:
             )
             for port in ports
         ]
+
+    def _payload_type(self, type_id: str, props: Mapping[str, object]) -> object:
+        """publisher/subscriber 的载荷类型由 topic_ref 唯一解析（§8.5）。"""
+        if type_id != "event.topic":
+            topic_ref = props.get("topic_ref")
+            topic = self.sources.get(topic_ref) if isinstance(topic_ref, str) else None
+            if topic is not None and topic.get("type") == "event.topic":
+                return topic.get("props", {}).get("payload_type", "void")
+        return props.get("payload_type", "void")
 
     @staticmethod
     def _port_payload(port: PortDefinition) -> dict:
@@ -526,7 +536,7 @@ class _Resolver:
                 if not isinstance(topic_id, str) or not topic_id:
                     topic_id = None
                 if type_id == "event.publisher":
-                    payload_type = self.nodes.get(child, {}).get("props", {}).get("payload_type", "void")
+                    payload_type = self._payload_type(type_id, self.nodes.get(child, {}).get("props", {}))
                     node["outputs"].append(
                         self._projection(f"publish_{child}", EVENT, "void", child, topic_id)
                     )
@@ -535,7 +545,7 @@ class _Resolver:
                             self._projection(f"publish_{child}_payload", DATA, payload_type, child, topic_id)
                         )
                 elif type_id == "event.subscriber":
-                    payload_type = self.nodes.get(child, {}).get("props", {}).get("payload_type", "void")
+                    payload_type = self._payload_type(type_id, self.nodes.get(child, {}).get("props", {}))
                     node["inputs"].append(
                         self._projection(f"subscribe_{child}", EVENT, "void", child, topic_id)
                     )
@@ -1064,11 +1074,14 @@ class _Resolver:
     # ---- 话题 -------------------------------------------------------------
     def _build_topics(self) -> tuple[dict, ...]:
         topics: list[dict] = []
+        names: dict[str, str] = {}
         for node_id in sorted(self.nodes):
             node = self.nodes[node_id]
             if node["type"] != "event.topic":
                 continue
             props = node["props"]
+            raw_props = self.sources.get(node_id, {}).get("props")
+            raw_props = raw_props if isinstance(raw_props, Mapping) else {}
             name = props.get("name", "")
             payload_type = props.get("payload_type", "void")
             mode = props.get("mode", "latest")
@@ -1087,7 +1100,7 @@ class _Resolver:
                     publishers.add(parent)
                 else:
                     subscribers.add(parent)
-                    self._check_payload_agreement(key, payload_type)
+                self._check_payload_agreement(key, payload_type)
             if not isinstance(name, str) or not name:
                 self.error(
                     EFW0311,
@@ -1097,12 +1110,40 @@ class _Resolver:
                     node_id=node_id,
                 )
                 continue
+            if name in names:
+                self.error(
+                    EFW0311,
+                    f"话题名 {name} 与 {names[name]} 重复",
+                    "话题名必须全项目唯一；改用不同名称区分数据流",
+                    "duplicate-topic-name",
+                    node_id=node_id,
+                )
+                continue
+            names[name] = node_id
             if len(publishers) != 1:
                 self.error(
                     EFW0311,
                     f"话题 {node_id} 需要且只能有一个发布模块（当前 {len(publishers)} 个）",
                     "首版不支持多发布者；拆分为多个话题",
                     "topic-publisher-count",
+                    node_id=node_id,
+                )
+                continue
+            if mode == "latest":
+                if "queue_depth" in raw_props or "overflow" in raw_props:
+                    self.error(
+                        EFW0311,
+                        f"latest 话题 {node_id} 不接受 queue_depth/overflow",
+                        "latest 只保留最新值；删除队列配置或改用 queue 模式",
+                        "latest-mode-props",
+                        node_id=node_id,
+                    )
+            elif len(subscribers) != 1:
+                self.error(
+                    EFW0340,
+                    f"queue 话题 {node_id} 需要且只能有一个订阅模块（当前 {len(subscribers)} 个）",
+                    "首版 queue 是单消费者 SPSC；广播需求请拆成多个 topic",
+                    "queue-subscriber-count",
                     node_id=node_id,
                 )
                 continue
@@ -1140,18 +1181,118 @@ class _Resolver:
                     "topic-ref-unknown",
                     node_id=node_id,
                 )
+        self._check_topic_routes(topics)
         return tuple(topics)
 
     def _check_payload_agreement(self, node_id: str, topic_payload: object) -> None:
-        payload = self.nodes.get(node_id, {}).get("props", {}).get("payload_type", "void")
+        raw_props = self.sources.get(node_id, {}).get("props")
+        if not isinstance(raw_props, Mapping) or "payload_type" not in raw_props:
+            return
+        payload = raw_props.get("payload_type")
         if payload != topic_payload:
             self.error(
                 EFW0311,
                 f"{node_id} 的载荷类型 {payload} 与话题 {topic_payload} 不一致",
-                "订阅端与话题的 payload_type 必须相同",
+                "载荷类型由 topic_ref 唯一解析；删除实例上的重复配置或保持一致",
                 "topic-payload-mismatch",
                 node_id=node_id,
             )
+
+    def _root_link_key(self, link: Mapping[str, object]) -> tuple | None:
+        source = link.get("from") or {}
+        target = link.get("to") or {}
+        source_type = self.nodes.get(source.get("node"), {}).get("type")
+        target_type = self.nodes.get(target.get("node"), {}).get("type")
+        if source_type not in ROOT_TYPES or target_type not in ROOT_TYPES:
+            return None
+        return (
+            source.get("node"),
+            source.get("port"),
+            target.get("node"),
+            target.get("port"),
+            link.get("channel"),
+        )
+
+    def _check_topic_routes(self, topics: list[dict]) -> None:
+        """根图路由必须与 topic_ref 一一对应，不能有孤立或错误话题的路由。"""
+        actual_by_topic: dict[str, set[tuple]] = {}
+        for link in self.links:
+            key = self._root_link_key(link)
+            if key is None:
+                continue
+            for node_id in (key[0], key[2]):
+                if node_id in {topic["id"] for topic in topics}:
+                    actual_by_topic.setdefault(node_id, set()).add(key)
+        for topic in topics:
+            topic_id = topic["id"]
+            expected: set[tuple] = set()
+            for node_id in sorted(self.nodes):
+                node = self.nodes[node_id]
+                if node.get("props", {}).get("topic_ref") != topic_id:
+                    continue
+                parent = node.get("parent")
+                if not isinstance(parent, str):
+                    continue
+                if node["type"] == "event.publisher":
+                    expected.add((parent, f"publish_{node_id}", topic_id, "pub", EVENT))
+                    if topic["payload_type"] != "void":
+                        expected.add(
+                            (parent, f"publish_{node_id}_payload", topic_id, "payload", DATA)
+                        )
+                elif node["type"] == "event.subscriber":
+                    expected.add((topic_id, "sub", parent, f"subscribe_{node_id}", EVENT))
+                    if topic["payload_type"] != "void":
+                        expected.add(
+                            (topic_id, "payload", parent, f"subscribe_{node_id}_payload", DATA)
+                        )
+            actual = actual_by_topic.get(topic_id, set())
+            if actual == expected:
+                continue
+            missing = sorted(expected - actual)
+            extra = sorted(actual - expected)
+            self.error(
+                EFW0311,
+                f"话题 {topic_id} 的根图路由与 topic_ref 不一致（缺 {len(missing)} 条，多 {len(extra)} 条）",
+                "每个 publisher/subscriber 必须恰好连接自己的 topic；删除孤立或重复路由",
+                "topic-route-mismatch",
+                node_id=topic_id,
+            )
+
+    def _check_topic_runtime(self) -> None:
+        """topic 节点只能属于周期任务，且 subscriber.poll 必须直接由 tick 驱动。"""
+        for node_id in sorted(self.nodes):
+            node = self.nodes[node_id]
+            if node["type"] not in ("event.publisher", "event.subscriber"):
+                continue
+            task_id = node.get("task_id")
+            if isinstance(task_id, str) and task_id.startswith("init/"):
+                self.error(
+                    EFW0322,
+                    f"{node_id} 不能属于初始化任务",
+                    "topic 读写要求 RUNNING；启动数据请用槽位初值或 init 输出",
+                    "topic-in-init",
+                    node_id=node_id,
+                )
+            if node["type"] != "event.subscriber":
+                continue
+            module = node.get("parent")
+            ticks = self._children(module, "task.tick") if isinstance(module, str) else []
+            sources = [
+                link.get("from") or {}
+                for link in self.links
+                if (link.get("to") or {}).get("node") == node_id
+                and (link.get("to") or {}).get("port") == "poll"
+                and link.get("channel") == EVENT
+            ]
+            expected = (ticks[0], "tick") if ticks else None
+            if len(sources) != 1 or (sources[0].get("node"), sources[0].get("port")) != expected:
+                self.error(
+                    EFW0303,
+                    f"{node_id}.poll 必须直接连接到所属 task.tick.tick",
+                    "poll 由 release 快照阶段确定；不能挂在条件分支或其他节点后",
+                    "subscriber-poll-not-tick",
+                    node_id=node_id,
+                )
 
 
 def resolve_model(

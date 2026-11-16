@@ -63,6 +63,10 @@ class _Codegen:
         self.bindings: dict[tuple[str, str], dict] = {
             (entry["node_id"], entry["phase"]): entry for entry in graph.bindings
         }
+        self.topics: dict[str, dict] = {channel["id"]: channel for channel in plan["channels"]}
+        self.inboxes: dict[str, dict] = {
+            inbox["id"]: inbox for task in plan["tasks"] for inbox in task["inboxes"]
+        }
 
     def error(self, code: str, message: str, hint: str, reason: str, node_id: str | None = None) -> None:
         self.diagnostics.append(
@@ -82,6 +86,7 @@ class _Codegen:
     def generate(self) -> tuple[Artifact, ...]:
         self._check_slots()
         self._check_contexts()
+        self._check_channels()
         slots_h = self._slots_header()
         slots_c = self._slots_source()
         app_c = self._app_source()
@@ -122,6 +127,92 @@ class _Codegen:
                 "context-unsupported",
                 node_id=entry["node_id"],
             )
+
+    def _check_channels(self) -> None:
+        for topic_id in sorted(self.topics):
+            topic = self.topics[topic_id]
+            payload = topic["payload_type"]
+            if payload != "void" and payload not in SCALAR_C:
+                self.error(
+                    EFW0340,
+                    f"话题 {topic_id} 的载荷 {payload} 在 M3 尚未实现",
+                    "M3 只生成标量/void 话题；记录载荷随后续阶段接入",
+                    "topic-payload-unsupported",
+                )
+        for inbox_id in sorted(self.inboxes):
+            if self.inboxes[inbox_id]["topic_id"] not in self.topics:
+                self.error(
+                    EFW0340,
+                    f"inbox {inbox_id} 引用了未生成的话题",
+                    "检查 topic_ref 与根图路由",
+                    "topic-not-found",
+                )
+
+    # ---- 话题存储 ---------------------------------------------------------
+    def _topic_symbol(self, topic: Mapping[str, object]) -> str:
+        return f"efw_topic_{topic['id']}"
+
+    def _topic_buffer(self, topic: Mapping[str, object]) -> str:
+        return f"{self._topic_symbol(topic)}_buffer"
+
+    def _topic_item(self, topic: Mapping[str, object]) -> str:
+        if topic["payload_type"] == "void":
+            return "1u"
+        return f"sizeof({SCALAR_C[topic['payload_type']]})"
+
+    def _channel_declarations(self) -> list[str]:
+        lines: list[str] = []
+        for topic_id in sorted(self.topics):
+            topic = self.topics[topic_id]
+            symbol = self._topic_symbol(topic)
+            capacity = 1 if topic["mode"] == "latest" else topic["capacity"]
+            lines.append(
+                f"static uint8_t {self._topic_buffer(topic)}[{capacity}u * ({self._topic_item(topic)})];"
+            )
+            if topic["mode"] == "latest":
+                lines.append(f"static efw_mailbox_t {symbol};")
+            else:
+                lines.append(f"static efw_spsc_channel_t {symbol};")
+        for inbox_id in sorted(self.inboxes):
+            inbox = self.inboxes[inbox_id]
+            topic = self.topics.get(inbox["topic_id"])
+            if topic is not None and topic["mode"] == "latest":
+                lines.append(f"static efw_mailbox_reader_t efw_reader_{inbox['subscriber_id']};")
+        return lines
+
+    def _channel_prepare(self) -> list[str]:
+        lines: list[str] = []
+        for topic_id in sorted(self.topics):
+            topic = self.topics[topic_id]
+            symbol = self._topic_symbol(topic)
+            buffer = self._topic_buffer(topic)
+            if topic["mode"] == "latest":
+                lines.append(
+                    f"    status = efw_mailbox_init_owned(&{symbol}, {buffer}, "
+                    f"(uint16_t)sizeof({buffer}), &{symbol}, &{symbol});"
+                )
+            else:
+                lines.append(
+                    f"    status = efw_spsc_channel_init_owned(&{symbol}, {buffer}, "
+                    f"(uint32_t)({self._topic_item(topic)}), {topic['capacity']}u, "
+                    f"&{symbol}, &{symbol}, &{symbol});"
+                )
+            lines.append("    if (status != EFW_OK)")
+            lines.append("    {")
+            lines.append("        return status;")
+            lines.append("    }")
+        for inbox_id in sorted(self.inboxes):
+            inbox = self.inboxes[inbox_id]
+            topic = self.topics.get(inbox["topic_id"])
+            if topic is None or topic["mode"] != "latest":
+                continue
+            reader = f"efw_reader_{inbox['subscriber_id']}"
+            lines.append(f"    status = efw_mailbox_reader_init_owned(&{reader}, &{reader});")
+            lines.append("    if (status != EFW_OK)")
+            lines.append("    {")
+            lines.append("        return status;")
+            lines.append("    }")
+        return lines
 
     # ---- 槽位 -------------------------------------------------------------
     def _slot_symbol(self, slot: Mapping[str, object]) -> str:
@@ -203,10 +294,15 @@ class _Codegen:
             f"/* 由 {GENERATOR} 生成，请勿手改。input_fingerprint={self.input_fingerprint} */",
             '#include "efw_generated.h"',
             "",
+            '#include "efw/core/channel.h"',
+            '#include "efw/core/mailbox.h"',
             '#include "efw/module/module.h"',
             '#include "internal/scheduler.h"',
             "",
         ]
+        channels = self._channel_declarations()
+        if channels:
+            lines.extend(channels + [""])
         prototypes = self._prototypes()
         if prototypes:
             lines.extend(prototypes + [""])
@@ -292,6 +388,10 @@ class _Codegen:
     def _step_source(self, step: Mapping[str, object], gate_tokens: set[str]) -> list[str]:
         if step["op"]["kind"] == "branch":
             return self._branch_source(step, gate_tokens)
+        if step["op"]["kind"] == "publish":
+            return self._publish_source(step, gate_tokens)
+        if step["op"]["kind"] == "poll":
+            return self._poll_source(step, gate_tokens)
         node = self.nodes[step["node_id"]]
         binding = self.bindings.get((step["node_id"], "run"))
         if binding is None:
@@ -355,6 +455,129 @@ class _Codegen:
             token = f"{success['node']}_{success['port']}"
             if token in gate_tokens:
                 lines.append(f"        tok_{token} = 1;")
+        lines.extend(["    }", ""])
+        return lines
+
+    def _input_lines(
+        self, step: Mapping[str, object], only_port: str | None = None
+    ) -> tuple[list[str], dict[str, str]]:
+        lines: list[str] = []
+        names: dict[str, str] = {}
+        for item in step["inputs"]:
+            if only_port is not None and item["port"] != only_port:
+                continue
+            slot = self.slots.get(item["slot_id"])
+            if slot is None:
+                continue
+            c_type = SCALAR_C[slot["value_type"]]
+            local = f"in_{item['port']}"
+            names[item["port"]] = local
+            if item["read"] == "previous":
+                lines.append(f"        {c_type} {local} = cap_{self._slot_symbol(slot)};")
+            else:
+                lines.append(f"        {c_type} {local} = {self._slot_symbol(slot)}_get();")
+        return lines, names
+
+    def _publish_source(self, step: Mapping[str, object], gate_tokens: set[str]) -> list[str]:
+        topic = self.topics.get(step["op"]["topic_id"])
+        if topic is None:
+            self.error(
+                EFW0340,
+                f"节点 {step['node_id']} 的 publish 话题不存在",
+                "检查 topic_ref 与根图路由",
+                "topic-not-found",
+                node_id=step["node_id"],
+            )
+            return []
+        symbol = self._topic_symbol(topic)
+        lines = [f"    if ({self._effective_gate(step)})", "    {"]
+        if topic["payload_type"] == "void":
+            lines.append("        uint8_t marker = 1u;")
+            data, size = "&marker", "1u"
+        else:
+            inputs, _ = self._input_lines(step, "payload")
+            lines.extend(inputs)
+            data, size = "&in_payload", "(uint16_t)sizeof(in_payload)"
+        if topic["mode"] == "latest":
+            lines.append(
+                f"        efw_status_t status = efw_mailbox_publish_owned(&{symbol}, &{symbol}, "
+                f"{data}, {size}, 0u);"
+            )
+            lines.append("        if (status != EFW_OK) { return status; }")
+        else:
+            lines.append(
+                f"        efw_status_t status = efw_spsc_channel_push_owned(&{symbol}, &{symbol}, "
+                f"{data}, (uint32_t)({size}));"
+            )
+            if topic["overflow"] == "drop_newest":
+                lines.append("        if (status != EFW_OK && status != EFW_ERR_FULL) { return status; }")
+            else:
+                lines.append("        if (status != EFW_OK) { return status; }")
+        success = step["success_event"]
+        if success is not None:
+            token = f"{success['node']}_{success['port']}"
+            if token in gate_tokens:
+                lines.append(f"        tok_{token} = 1;")
+        lines.extend(["    }", ""])
+        return lines
+
+    def _poll_source(self, step: Mapping[str, object], gate_tokens: set[str]) -> list[str]:
+        topic = self.topics.get(step["op"]["topic_id"])
+        inbox = self.inboxes.get(step["op"]["inbox_id"])
+        if topic is None or inbox is None:
+            self.error(
+                EFW0340,
+                f"节点 {step['node_id']} 的 poll 话题或 inbox 不存在",
+                "检查 topic_ref、订阅节点归属与根图路由",
+                "topic-not-found",
+                node_id=step["node_id"],
+            )
+            return []
+        symbol = self._topic_symbol(topic)
+        lines = [f"    if ({self._effective_gate(step)})", "    {"]
+        if topic["payload_type"] == "void":
+            lines.append("        uint8_t marker = 0u;")
+            value, size = "&marker", "1u"
+            slot = None
+        else:
+            node = self.nodes[step["node_id"]]
+            slot_id = self._output_slot(node, "payload")
+            slot = self.slots.get(slot_id) if slot_id else None
+            if slot is None:
+                self.error(
+                    EFW0301,
+                    f"订阅节点 {step['node_id']} 的 payload 没有槽位",
+                    "在模型里保留订阅 payload 输出",
+                    "poll-slot-missing",
+                    node_id=step["node_id"],
+                )
+                return []
+            lines.append(f"        {SCALAR_C[slot['value_type']]} value = 0;")
+            value, size = "&value", "(uint16_t)sizeof(value)"
+        if topic["mode"] == "latest":
+            read = (
+                f"efw_mailbox_read_new_owned(&{symbol}, &efw_reader_{inbox['subscriber_id']}, "
+                f"&efw_reader_{inbox['subscriber_id']}, {value}, {size}, NULL)"
+            )
+        else:
+            read = f"efw_spsc_channel_pop_owned(&{symbol}, &{symbol}, {value}, (uint32_t)({size}))"
+        lines.append(f"        efw_status_t status = {read};")
+        lines.append("        if (status == EFW_OK)")
+        lines.append("        {")
+        if slot is not None:
+            slot_symbol = self._slot_symbol(slot)
+            lines.append(f"            {slot_symbol}_set(value);")
+            lines.append(f"            dirty_{slot_symbol} = 1;")
+        success = step["success_event"]
+        if success is not None:
+            token = f"{success['node']}_{success['port']}"
+            if token in gate_tokens:
+                lines.append(f"            tok_{token} = 1;")
+        lines.append("        }")
+        lines.append("        else if (status != EFW_ERR_NOT_FOUND && status != EFW_ERR_NOT_READY)")
+        lines.append("        {")
+        lines.append("            return status;")
+        lines.append("        }")
         lines.extend(["    }", ""])
         return lines
 
@@ -516,17 +739,26 @@ class _Codegen:
         return lines
 
     def _lifecycle(self, functions: list[tuple[Mapping[str, object], str]]) -> list[str]:
+        prepare = self._channel_prepare()
         lines = [
             "efw_status_t efw_generated_prepare(void)",
             "{",
-            "    return EFW_OK;",
-            "}",
-            "",
-            "efw_status_t efw_generated_configure(void)",
-            "{",
         ]
+        if prepare:
+            lines.append("    efw_status_t status;")
+            lines.extend(prepare)
+        lines.extend(
+            [
+                "    return EFW_OK;",
+                "}",
+                "",
+                "efw_status_t efw_generated_configure(void)",
+                "{",
+                "    efw_status_t status;",
+            ]
+        )
         for _, name in functions:
-            lines.append(f"    efw_status_t status = efw_scheduler_register_descriptor(&g_desc_{name});")
+            lines.append(f"    status = efw_scheduler_register_descriptor(&g_desc_{name});")
             lines.append("    if (status != EFW_OK)")
             lines.append("    {")
             lines.append("        return status;")

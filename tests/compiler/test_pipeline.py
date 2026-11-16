@@ -273,5 +273,35 @@ class BranchCodegenTest(unittest.TestCase):
         self.assertEqual(result.artifacts, ())
 
 
+class TopicCodegenTest(unittest.TestCase):
+    def test_latest_topic_uses_mailbox_and_reader(self) -> None:
+        from efw_studio.cli import load_snapshot
+
+        project = REPO / "schemas" / "fixtures" / "topic_latest_project"
+        result = compile_project(load_snapshot(project))
+        self.assertTrue(result.ok, msg="\n".join(item.message for item in result.diagnostics))
+        content = {item.name: item.content for item in result.artifacts}
+        app = content["generated/efw_app.c"]
+        self.assertIn("static efw_mailbox_t efw_topic_latest_bus;", app)
+        self.assertIn("efw_mailbox_init_owned(&efw_topic_latest_bus", app)
+        self.assertIn("efw_mailbox_publish_owned(&efw_topic_latest_bus", app)
+        self.assertIn("efw_mailbox_read_new_owned(&efw_topic_latest_bus, &efw_reader_sub", app)
+        schedule = json.loads(content["generated/schedule.json"])
+        self.assertEqual(schedule["tasks"][1]["inboxes"][0]["id"], "inbox/sub")
+
+    def test_queue_topic_drops_newest_without_failing_task(self) -> None:
+        from efw_studio.cli import load_snapshot
+
+        project = REPO / "schemas" / "fixtures" / "topic_queue_project"
+        result = compile_project(load_snapshot(project))
+        self.assertTrue(result.ok, msg="\n".join(item.message for item in result.diagnostics))
+        app = {item.name: item.content for item in result.artifacts}["generated/efw_app.c"]
+        self.assertIn("static efw_spsc_channel_t efw_topic_q_bus;", app)
+        self.assertIn("efw_spsc_channel_init_owned(&efw_topic_q_bus", app)
+        self.assertIn("efw_spsc_channel_push_owned(&efw_topic_q_bus", app)
+        self.assertIn("status != EFW_ERR_FULL", app)
+        self.assertIn("efw_spsc_channel_pop_owned(&efw_topic_q_bus", app)
+
+
 if __name__ == "__main__":
     unittest.main()

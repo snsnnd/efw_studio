@@ -1,0 +1,148 @@
+{
+  "version": 2,
+  "name": "topic_queue_demo",
+  "tick_ms": 1,
+  "platform": { "kind": "host", "profile": "host_default" },
+  "components": [
+    { "id": "qpm", "type": "module", "source_dir": "src/qpm" },
+    {
+      "id": "qpub_tick",
+      "type": "task.tick",
+      "parent": "qpm",
+      "props": { "period_ms": 10, "budget_us": 500, "deadline_ms": 10 }
+    },
+    {
+      "id": "qcounter",
+      "type": "sensor.custom",
+      "parent": "qpm",
+      "ports": {
+        "inputs": [],
+        "outputs": [{ "name": "value", "value_type": "f32", "label": "计数" }]
+      },
+      "bindings": {
+        "run": {
+          "function": "next_value",
+          "args": [],
+          "returns": { "kind": "value", "port": "value" }
+        }
+      }
+    },
+    {
+      "id": "qpub",
+      "type": "event.publisher",
+      "parent": "qpm",
+      "props": { "topic_ref": "q_bus" }
+    },
+    { "id": "qsm", "type": "module", "source_dir": "src/qsm" },
+    {
+      "id": "qsub_tick",
+      "type": "task.tick",
+      "parent": "qsm",
+      "props": { "period_ms": 50, "budget_us": 500, "deadline_ms": 50 }
+    },
+    {
+      "id": "qsub",
+      "type": "event.subscriber",
+      "parent": "qsm",
+      "props": { "topic_ref": "q_bus" }
+    },
+    {
+      "id": "qsink",
+      "type": "processor.custom",
+      "parent": "qsm",
+      "ports": {
+        "inputs": [{ "name": "in", "value_type": "f32", "label": "队列值" }],
+        "outputs": []
+      },
+      "bindings": {
+        "run": {
+          "function": "record_value",
+          "args": [{ "param": 0, "source": { "kind": "port", "name": "in" } }],
+          "returns": { "kind": "void" }
+        }
+      }
+    },
+    {
+      "id": "q_bus",
+      "type": "event.topic",
+      "props": {
+        "name": "queue",
+        "mode": "queue",
+        "payload_type": "f32",
+        "queue_depth": 2,
+        "overflow": "drop_newest"
+      }
+    }
+  ],
+  "links": [
+    {
+      "id": "l_qpub_tick",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "qpub_tick", "port": "tick" },
+      "to": { "node": "qcounter", "port": "run" }
+    },
+    {
+      "id": "l_qcounter_pub",
+      "kind": "connection",
+      "channel": "data",
+      "read": "current",
+      "from": { "node": "qcounter", "port": "value" },
+      "to": { "node": "qpub", "port": "payload" }
+    },
+    {
+      "id": "l_qpub_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "qpub_tick", "port": "tick" },
+      "to": { "node": "qpub", "port": "run" }
+    },
+    {
+      "id": "l_q_route_pub",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "qpm", "port": "publish_qpub" },
+      "to": { "node": "q_bus", "port": "pub" }
+    },
+    {
+      "id": "l_q_route_pub_payload",
+      "kind": "connection",
+      "channel": "data",
+      "from": { "node": "qpm", "port": "publish_qpub_payload" },
+      "to": { "node": "q_bus", "port": "payload" }
+    },
+    {
+      "id": "l_q_route_sub",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "q_bus", "port": "sub" },
+      "to": { "node": "qsm", "port": "subscribe_qsub" }
+    },
+    {
+      "id": "l_q_route_sub_payload",
+      "kind": "connection",
+      "channel": "data",
+      "from": { "node": "q_bus", "port": "payload" },
+      "to": { "node": "qsm", "port": "subscribe_qsub_payload" }
+    },
+    {
+      "id": "l_qsub_poll",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "qsub_tick", "port": "tick" },
+      "to": { "node": "qsub", "port": "poll" }
+    },
+    {
+      "id": "l_qsub_sink",
+      "kind": "connection",
+      "channel": "data",
+      "read": "current",
+      "from": { "node": "qsub", "port": "payload" },
+      "to": { "node": "qsink", "port": "in" }
+    }
+  ],
+  "slots": [
+    { "owner": { "node": "qcounter", "port": "value" }, "observable": true },
+    { "owner": { "node": "qsub", "port": "payload" }, "observable": true }
+  ]
+}

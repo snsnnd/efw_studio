@@ -26,6 +26,8 @@ MODEL_FILE = "efw.json"
 STRUCTURAL_TYPES = frozenset({"module", "task.tick", "task.init"})
 CALL_ROLES = frozenset({"adapter", "preset"})
 BRANCH_TYPES = frozenset({"logic.if"})
+TOPIC_NODE_TYPES = frozenset({"event.publisher", "event.subscriber"})
+SUPPORTED_TYPES = BRANCH_TYPES | TOPIC_NODE_TYPES
 SCALAR_BYTES = {"bool": 1, "i8": 1, "u8": 1, "i16": 2, "u16": 2, "i32": 4, "u32": 4, "f32": 4}
 
 
@@ -134,10 +136,22 @@ class _Planner:
             "config": dict(task["config"]),
             "entry": container["entry"],
             "previous_captures": container["previous_captures"],
-            "inboxes": [],
+            "inboxes": self._inboxes(task_id),
             "state_regions": [],
             "steps": container["steps"],
         }
+
+    def _inboxes(self, task_id: str) -> list[dict]:
+        return [
+            {
+                "id": f"inbox/{node_id}",
+                "subscriber_id": node_id,
+                "topic_id": node["props"].get("topic_ref", ""),
+            }
+            for node_id, node in sorted(self.nodes.items())
+            if node["type"] == "event.subscriber"
+            and node.get("task_id") == task_id
+        ]
 
     # ---- 任务内部 ---------------------------------------------------------
     def _container(self, task_id: str, root: str, module: str) -> dict:
@@ -149,7 +163,7 @@ class _Planner:
         executable = [node_id for node_id in owned if self.nodes[node_id]["type"] not in STRUCTURAL_TYPES]
         for node_id in owned:
             node = self.nodes[node_id]
-            if node_id in executable and node["role"] not in CALL_ROLES and node["type"] not in BRANCH_TYPES:
+            if node_id in executable and node["role"] not in CALL_ROLES and node["type"] not in SUPPORTED_TYPES:
                 self.error(
                     EFW0340,
                     f"节点 {node_id} 类型 {node['type']} 的执行语义尚未实现",
@@ -235,7 +249,7 @@ class _Planner:
 
     def _step_ready(self, node_id: str) -> bool:
         node = self.nodes[node_id]
-        return node["type"] in BRANCH_TYPES or node.get("binding_status") == "valid"
+        return node["type"] in SUPPORTED_TYPES or node.get("binding_status") == "valid"
 
     def _step(self, node_id: str) -> dict:
         node = self.nodes[node_id]
@@ -280,6 +294,16 @@ class _Planner:
         else:
             gate = {"kind": "any_current", "slot_ids": sorted(current_slots)}
         self._check_required(node_id, node, inputs)
+        if node["type"] == "event.publisher":
+            payload = next((port for port in node["inputs"] if port["name"] == "payload"), None)
+            if payload is not None and not any(item["port"] == "payload" for item in inputs):
+                self.error(
+                    EFW0303,
+                    f"发布节点 {node_id} 的 payload 未连接",
+                    "非 void 话题必须把数据输出连接到 publisher.payload",
+                    "publisher-payload-missing",
+                    node_id=node_id,
+                )
         events = sorted(port["name"] for port in node["outputs"] if port["channel"] == EVENT)
         if node["type"] in BRANCH_TYPES:
             op = {
@@ -289,6 +313,16 @@ class _Planner:
                 "on_false": {"node": node_id, "port": "false"},
             }
             success_event = None
+        elif node["type"] == "event.publisher":
+            op = {"kind": "publish", "topic_id": node["props"].get("topic_ref", "")}
+            success_event = {"node": node_id, "port": events[0]} if events else None
+        elif node["type"] == "event.subscriber":
+            op = {
+                "kind": "poll",
+                "topic_id": node["props"].get("topic_ref", ""),
+                "inbox_id": f"inbox/{node_id}",
+            }
+            success_event = {"node": node_id, "port": events[0]} if events else None
         else:
             op = {"kind": "call", "binding_phase": "run"}
             success_event = {"node": node_id, "port": events[0]} if events else None

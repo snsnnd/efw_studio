@@ -131,6 +131,13 @@ class TopicResolveTest(unittest.TestCase):
                     "to": {"node": "pub", "port": "run"},
                 },
                 {
+                    "id": "l_b",
+                    "kind": "connection",
+                    "channel": "event",
+                    "from": {"node": "tick_b", "port": "tick"},
+                    "to": {"node": "sub", "port": "poll"},
+                },
+                {
                     "id": "l_pub",
                     "kind": "connection",
                     "channel": "event",
@@ -204,6 +211,40 @@ class TopicResolveTest(unittest.TestCase):
         model = self.model()
         node(model, "sub")["props"]["payload_type"] = "i32"
         self.assertIn("EFW0311", codes(model))
+
+    def test_latest_rejects_queue_props(self) -> None:
+        model = self.model()
+        node(model, "bus")["props"]["queue_depth"] = 2
+        self.assertIn("latest-mode-props", reasons(model))
+
+    def test_duplicate_topic_name_rejected(self) -> None:
+        model = self.model()
+        model["components"].append(
+            {"id": "bus2", "type": "event.topic", "props": {"name": "bus", "mode": "latest"}}
+        )
+        self.assertIn("duplicate-topic-name", reasons(model))
+
+    def test_queue_requires_single_subscriber(self) -> None:
+        model = self.model()
+        node(model, "bus")["props"]["mode"] = "queue"
+        model["components"] = [item for item in model["components"] if item["id"] != "sub"]
+        model["links"] = [
+            link for link in model["links"]
+            if link["id"] not in ("l_b", "l_sub", "l_sub_payload")
+        ]
+        self.assertIn("queue-subscriber-count", reasons(model))
+
+    def test_route_must_match_topic_ref(self) -> None:
+        model = self.model()
+        model["links"] = [link for link in model["links"] if link["id"] != "l_pub_payload"]
+        self.assertIn("topic-route-mismatch", reasons(model))
+
+    def test_subscriber_poll_must_follow_tick(self) -> None:
+        model = self.model()
+        for link in model["links"]:
+            if link["id"] == "l_b":
+                link["from"] = {"node": "tick_a", "port": "tick"}
+        self.assertIn("subscriber-poll-not-tick", reasons(model))
 
 
 class ResolveNegativeTest(unittest.TestCase):

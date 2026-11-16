@@ -13,6 +13,7 @@ from efw_studio.compiler.schema import validate_execution_plan
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURE = REPO / "schemas" / "fixtures" / "sensor_demo.efw.json"
+TOPIC_FIXTURE = REPO / "schemas" / "fixtures" / "topic_latest_project" / "efw.json"
 REGISTRY, REGISTRY_DIAGNOSTICS = load_registry()
 FINGERPRINT = "0" * 64
 
@@ -263,6 +264,53 @@ class BranchPlanTest(unittest.TestCase):
         self.assertLess(order.index("step/flag"), order.index("step/gate"))
         self.assertLess(order.index("step/gate"), order.index("step/no"))
         self.assertLess(order.index("step/gate"), order.index("step/yes"))
+
+
+class TopicPlanTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.assertEqual(REGISTRY_DIAGNOSTICS, ())
+        model = json.loads(TOPIC_FIXTURE.read_text(encoding="utf-8"))
+        self.plan, self.diagnostics, self.resolve_diagnostics = plan_for(model)
+
+    def test_topic_plan_is_clean_and_schema_valid(self) -> None:
+        self.assertEqual(self.resolve_diagnostics, ())
+        self.assertEqual(self.diagnostics, ())
+        self.assertEqual(validate_execution_plan(self.plan), ())
+
+    def test_publish_and_poll_steps(self) -> None:
+        tasks = {task["id"]: task for task in self.plan["tasks"]}
+        publisher = {step["node_id"]: step for step in tasks["task/am_pub/pub_tick"]["steps"]}
+        self.assertEqual(publisher["pub"]["op"], {"kind": "publish", "topic_id": "latest_bus"})
+        self.assertEqual(
+            publisher["pub"]["inputs"], [{"port": "payload", "slot_id": "slot/counter/value", "read": "current"}]
+        )
+        subscriber = {step["node_id"]: step for step in tasks["task/bm_sub/sub_tick"]["steps"]}
+        self.assertEqual(
+            subscriber["sub"]["op"],
+            {"kind": "poll", "topic_id": "latest_bus", "inbox_id": "inbox/sub"},
+        )
+        self.assertEqual(subscriber["sub"]["outputs"], ["slot/sub/payload"])
+        self.assertEqual(tasks["task/bm_sub/sub_tick"]["inboxes"], [
+            {"id": "inbox/sub", "subscriber_id": "sub", "topic_id": "latest_bus"}
+        ])
+
+    def test_channel_descriptor_uses_topic_mode(self) -> None:
+        self.assertEqual(
+            self.plan["channels"],
+            [
+                {
+                    "id": "latest_bus",
+                    "name": "latest",
+                    "mode": "latest",
+                    "payload_type": "f32",
+                    "publisher": "am_pub",
+                    "subscribers": ["bm_sub"],
+                    "capacity": 1,
+                    "overflow": None,
+                }
+            ],
+        )
+        self.assertEqual(self.plan["resources"]["channel_count"], 1)
 
 
 class PlanDiagnosticsTest(unittest.TestCase):

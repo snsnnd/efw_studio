@@ -140,6 +140,121 @@ int main(void)
 '''
 
 
+LATEST_HARNESS = r'''#include <stdio.h>
+
+#include "efw/efw.h"
+#include "efw/core/lifecycle.h"
+#include "efw/platform/host.h"
+#include "efw_generated.h"
+#include "internal/scheduler.h"
+
+int efw_demo_record_count(void);
+float efw_demo_last_value(void);
+
+static uint32_t g_now_ms;
+
+static uint32_t clock_ms(void *user)
+{
+    (void)user;
+    return g_now_ms;
+}
+
+static uint32_t clock_us(void *user)
+{
+    (void)user;
+    return g_now_ms * 1000u;
+}
+
+static void report(const char *label)
+{
+    printf("%s records=%d last=%.1f\n", label,
+           efw_demo_record_count(), (double)efw_demo_last_value());
+}
+
+int main(void)
+{
+    if (efw_init() != EFW_OK) return 1;
+    if (efw_platform_host_init() != EFW_OK) return 2;
+    if (efw_scheduler_set_time_providers(clock_ms, clock_us, NULL) != EFW_OK) return 3;
+    if (efw_generated_prepare() != EFW_OK) return 4;
+    if (efw_generated_configure() != EFW_OK) return 5;
+    if (efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) != EFW_OK) return 6;
+    if (efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING) != EFW_OK) return 7;
+
+    g_now_ms = 10u;
+    efw_scheduler_tick(0u);
+    report("t=10");
+    g_now_ms = 20u;
+    efw_scheduler_tick(0u);
+    report("t=20");
+    g_now_ms = 30u;
+    efw_scheduler_tick(0u);
+    report("t=30");
+    return 0;
+}
+'''
+
+QUEUE_HARNESS = r'''#include <stdio.h>
+
+#include "efw/efw.h"
+#include "efw/core/lifecycle.h"
+#include "efw/platform/host.h"
+#include "efw_generated.h"
+#include "internal/scheduler.h"
+
+int efw_demo_record_count(void);
+float efw_demo_last_value(void);
+
+static uint32_t g_now_ms;
+
+static uint32_t clock_ms(void *user)
+{
+    (void)user;
+    return g_now_ms;
+}
+
+static uint32_t clock_us(void *user)
+{
+    (void)user;
+    return g_now_ms * 1000u;
+}
+
+static void report(const char *label)
+{
+    printf("%s records=%d last=%.1f\n", label,
+           efw_demo_record_count(), (double)efw_demo_last_value());
+}
+
+int main(void)
+{
+    if (efw_init() != EFW_OK) return 1;
+    if (efw_platform_host_init() != EFW_OK) return 2;
+    if (efw_scheduler_set_time_providers(clock_ms, clock_us, NULL) != EFW_OK) return 3;
+    if (efw_generated_prepare() != EFW_OK) return 4;
+    if (efw_generated_configure() != EFW_OK) return 5;
+    if (efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) != EFW_OK) return 6;
+    if (efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING) != EFW_OK) return 7;
+
+    g_now_ms = 10u;
+    efw_scheduler_tick(0u);
+    report("t=10");
+    g_now_ms = 20u;
+    efw_scheduler_tick(0u);
+    report("t=20");
+    g_now_ms = 30u;
+    efw_scheduler_tick(0u);
+    report("t=30");
+    g_now_ms = 40u;
+    efw_scheduler_tick(0u);
+    report("t=40");
+    g_now_ms = 50u;
+    efw_scheduler_tick(0u);
+    report("t=50");
+    return 0;
+}
+'''
+
+
 def _detect_compiler() -> list[str] | None:
     """返回编译命令前缀：本机 gcc 或 WSL 内的 gcc。"""
     for prefix in (["gcc"], ["wsl", "-e", "gcc"]):
@@ -265,4 +380,26 @@ class BranchDemoTest(HostCase):
         "t=10 flag=1 true=1 false=0 last_true=0 last_false=0",
         "t=20 flag=2 true=1 false=1 last_true=0 last_false=1",
         "t=30 flag=3 true=2 false=1 last_true=0 last_false=1",
+    ]
+
+
+class LatestTopicTest(HostCase):
+    project = REPO / "schemas" / "fixtures" / "topic_latest_project"
+    harness = LATEST_HARNESS
+    expected = [
+        "t=10 records=1 last=1.0",
+        "t=20 records=2 last=2.0",
+        "t=30 records=3 last=3.0",
+    ]
+
+
+class QueueTopicTest(HostCase):
+    project = REPO / "schemas" / "fixtures" / "topic_queue_project"
+    harness = QUEUE_HARNESS
+    expected = [
+        "t=10 records=0 last=0.0",
+        "t=20 records=0 last=0.0",
+        "t=30 records=0 last=0.0",
+        "t=40 records=0 last=0.0",
+        "t=50 records=1 last=1.0",
     ]
