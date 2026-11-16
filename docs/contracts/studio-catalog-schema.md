@@ -19,15 +19,27 @@ depends_on: [studio-project-schema]
 
 catalog **不描述实例**，因此没有“绑到哪个 HAL”这类信息。
 
-## 2. 位置
+## 2. 位置与源文件结构
 
-`efw/catalog/components.json`，随库一起演进。
+对外读取入口固定为 `efw/catalog/components.json`，随库一起演进。该文件是**生成物**：单条组件以源文件维护，聚合文件由工具生成后入库，Studio 仍只读聚合文件，契约与读取路径不变。
+
+```text
+efw/catalog/
+  manifest.json                  # schema 与 efw_version
+  components/<kind>/<id>.json    # 一条组件一个文件，可手工编辑
+  components.json                # 生成物：不要手改
+```
+
+- 源文件路径必须是 `components/<kind>/<id>.json`；文件名等于组件 id，父目录名等于组件 kind。
+- 新增组件只增加一个源文件，不改 `components.json`。
+- 生成：`python tools/build_catalog.py`；校验：`python tools/build_catalog.py --check`（仓库门禁已接入）。
+- 聚合数组按组件 id 排序，JSON 使用 UTF-8、两空格缩进、LF 与结尾换行。
 
 放库内的理由：
 
 1. 库新增算法或修改宏时，catalog 必须同步，同仓库才能做一致性测试
 2. 它是纯数据，不参与编译，不引入构建期依赖
-3. studio 只读取，不生成、不修改
+3. studio 只读取聚合文件，不生成、不修改
 
 ## 3. 顶层结构
 
@@ -38,6 +50,8 @@ catalog **不描述实例**，因此没有“绑到哪个 HAL”这类信息。
   "components": [ /* 条目数组 */ ]
 }
 ```
+
+`schema` 与 `efw_version` 来自 `efw/catalog/manifest.json`；`components` 由源文件按 id 排序聚合，不接受手工插入条目。
 
 ## 4. 条目结构
 

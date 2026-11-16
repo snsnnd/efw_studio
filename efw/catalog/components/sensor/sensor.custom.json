@@ -1,0 +1,47 @@
+{
+  "id": "sensor.custom",
+  "kind": "sensor",
+  "title": "自定义传感器",
+  "version": "1.0.0",
+  "requires": {
+    "modules": [
+      "hal",
+      "sensor"
+    ],
+    "components": []
+  },
+  "io": {
+    "main": {
+      "roles": [
+        "hal",
+        "comm"
+      ],
+      "required": false
+    },
+    "extra": []
+  },
+  "params": [
+    {
+      "key": "channel_count",
+      "scope": "instance",
+      "type": "int",
+      "min": 1,
+      "max": 16,
+      "default": 1
+    }
+  ],
+  "emit": {
+    "header": "efw/device/sensor/custom.h",
+    "base_header": "efw/device/sensor.h",
+    "ops_type": "efw_sensor_ops_t",
+    "data_type": "efw_custom_sensor_data_t",
+    "type_const": "EFW_SENSOR_CUSTOM",
+    "ops_symbol": "{id}_ops",
+    "register": "efw_sensor_register",
+    "callbacks": [
+      "init",
+      "read"
+    ]
+  },
+  "resources": []
+}

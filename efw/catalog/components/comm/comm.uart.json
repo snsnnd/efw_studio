@@ -1,0 +1,38 @@
+{
+  "id": "comm.uart",
+  "kind": "comm",
+  "title": "UART 串口协议（透传）",
+  "version": "1.0.0",
+  "requires": {
+    "modules": [
+      "hal",
+      "comm"
+    ],
+    "components": []
+  },
+  "io": {
+    "main": {
+      "roles": [
+        "hal"
+      ],
+      "required": true
+    },
+    "extra": []
+  },
+  "params": [],
+  "emit": {
+    "header": "efw/comm/comm.h",
+    "base_header": "efw/comm/comm.h",
+    "ops_type": "efw_comm_ops_t",
+    "type_const": "EFW_COMM_UART",
+    "ops_symbol": "{id}_ops",
+    "register": "efw_comm_register",
+    "callbacks": [
+      "open",
+      "close",
+      "send",
+      "recv"
+    ]
+  },
+  "resources": []
+}

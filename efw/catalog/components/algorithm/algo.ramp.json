@@ -1,0 +1,41 @@
+{
+  "id": "algo.ramp",
+  "kind": "algorithm",
+  "title": "斜坡限速",
+  "version": "1.0.0",
+  "requires": {
+    "modules": [
+      "algorithm",
+      "algo_ramp"
+    ],
+    "components": []
+  },
+  "io": null,
+  "params": [
+    {
+      "key": "rise_rate",
+      "scope": "instance",
+      "type": "float",
+      "min": 0.0,
+      "default": 100.0
+    },
+    {
+      "key": "fall_rate",
+      "scope": "instance",
+      "type": "float",
+      "min": 0.0,
+      "default": 100.0
+    }
+  ],
+  "emit": {
+    "header": "efw/algorithm/control/ramp.h",
+    "base_header": "efw/algorithm/registry.h",
+    "ops_type": "efw_algo_ops_t",
+    "type_const": "EFW_ALGO_PLANNING",
+    "ops_symbol": "{id}_ops",
+    "register": "efw_algo_register",
+    "callbacks": [],
+    "ctx_type": "efw_ramp_t"
+  },
+  "resources": []
+}

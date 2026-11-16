@@ -1,0 +1,45 @@
+{
+  "id": "hal.pwm",
+  "kind": "hal",
+  "title": "PWM 输出",
+  "version": "1.0.0",
+  "requires": {
+    "modules": [
+      "hal"
+    ],
+    "components": []
+  },
+  "io": null,
+  "params": [
+    {
+      "key": "bus_id",
+      "scope": "instance",
+      "type": "int",
+      "min": 0,
+      "max": 255,
+      "default": 0
+    }
+  ],
+  "emit": {
+    "header": "efw/hal/hal.h",
+    "base_header": "efw/hal/hal.h",
+    "ops_type": "efw_hal_ops_t",
+    "type_const": "EFW_HAL_PWM",
+    "ops_symbol": "{id}_ops",
+    "register": "efw_hal_register",
+    "callbacks": [
+      "init",
+      "read",
+      "write",
+      "ioctl"
+    ]
+  },
+  "resources": [
+    {
+      "kind": "timer",
+      "from": [
+        "bus_id"
+      ]
+    }
+  ]
+}

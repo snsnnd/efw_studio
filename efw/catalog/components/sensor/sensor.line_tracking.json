@@ -1,0 +1,55 @@
+{
+  "id": "sensor.line_tracking",
+  "kind": "sensor",
+  "title": "循迹传感器组",
+  "version": "1.0.0",
+  "requires": {
+    "modules": [
+      "hal",
+      "sensor"
+    ],
+    "components": []
+  },
+  "io": {
+    "main": {
+      "roles": [
+        "hal"
+      ],
+      "required": true
+    },
+    "extra": []
+  },
+  "params": [
+    {
+      "key": "channels",
+      "scope": "config",
+      "type": "int",
+      "min": 1,
+      "max": 8,
+      "default": 8,
+      "maps_to": "EFW_LINE_TRACKING_MAX_CHANNELS"
+    },
+    {
+      "key": "channel_count",
+      "scope": "instance",
+      "type": "int",
+      "min": 1,
+      "max": 8,
+      "default": 8
+    }
+  ],
+  "emit": {
+    "header": "efw/device/sensor/line_tracking.h",
+    "base_header": "efw/device/sensor.h",
+    "ops_type": "efw_sensor_ops_t",
+    "data_type": "efw_line_tracking_data_t",
+    "type_const": "EFW_SENSOR_LINE_TRACKING",
+    "ops_symbol": "{id}_ops",
+    "register": "efw_sensor_register",
+    "callbacks": [
+      "init",
+      "read"
+    ]
+  },
+  "resources": []
+}

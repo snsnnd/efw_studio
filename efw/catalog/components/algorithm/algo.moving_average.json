@@ -1,0 +1,40 @@
+{
+  "id": "algo.moving_average",
+  "kind": "algorithm",
+  "title": "滑动均值滤波",
+  "version": "1.0.0",
+  "requires": {
+    "modules": [
+      "algorithm",
+      "algo_moving_avg"
+    ],
+    "components": []
+  },
+  "io": null,
+  "params": [
+    {
+      "key": "capacity",
+      "scope": "instance",
+      "type": "int",
+      "min": 1,
+      "max": 64,
+      "default": 8
+    }
+  ],
+  "emit": {
+    "header": "efw/algorithm/filter/moving_average.h",
+    "base_header": "efw/algorithm/registry.h",
+    "ops_type": "efw_algo_ops_t",
+    "type_const": "EFW_ALGO_FILTER",
+    "ops_symbol": "{id}_ops",
+    "register": "efw_algo_register",
+    "callbacks": [],
+    "ctx_type": "efw_moving_avg_t",
+    "ctx_buffer": {
+      "field": "buffer",
+      "size_param": "capacity",
+      "c_type": "float"
+    }
+  },
+  "resources": []
+}
