@@ -241,7 +241,7 @@ class _Codegen:
 
     def _task_source(self, task: Mapping[str, object], name: str) -> list[str]:
         lines = [f"static efw_status_t {name}(void *ctx)", "{", "    EFW_UNUSED(ctx);"]
-        for slot in self._written_slots(task):
+        for slot in self._dirty_slots(task):
             lines.append(f"    int dirty_{self._slot_symbol(slot)} = 0;")
         for slot_id in task["previous_captures"]:
             if slot_id not in self.slots:
@@ -277,7 +277,21 @@ class _Codegen:
                     slots[slot_id] = self.slots[slot_id]
         return [slots[key] for key in sorted(slots)]
 
+    def _dirty_slots(self, task: Mapping[str, object]) -> list[dict]:
+        """写出槽位与 current 读取槽位都需要本 release 的 dirty 位。"""
+        slots = {slot["id"]: slot for slot in self._written_slots(task)}
+        for step in task["steps"]:
+            for item in step["inputs"]:
+                if item["read"] != "current":
+                    continue
+                slot = self.slots.get(item["slot_id"])
+                if slot is not None:
+                    slots[slot["id"]] = slot
+        return [slots[key] for key in sorted(slots)]
+
     def _step_source(self, step: Mapping[str, object], gate_tokens: set[str]) -> list[str]:
+        if step["op"]["kind"] == "branch":
+            return self._branch_source(step, gate_tokens)
         node = self.nodes[step["node_id"]]
         binding = self.bindings.get((step["node_id"], "run"))
         if binding is None:
@@ -291,7 +305,7 @@ class _Codegen:
             return []
         if not self._check_signature(node, binding):
             return []
-        condition = self._gate_condition(step["gate"])
+        condition = self._effective_gate(step)
         lines = [f"    if ({condition})", "    {"]
         local_names: dict[str, str] = {}
         for item in step["inputs"]:
@@ -393,6 +407,58 @@ class _Codegen:
             if slot is not None:
                 conditions.append(f"dirty_{self._slot_symbol(slot)}")
         return " || ".join(conditions) or "0"
+
+    def _effective_gate(self, step: Mapping[str, object]) -> str:
+        """gate 之外，所有 current 输入还必须在本次 release 更新（§7.1 规则 4）。"""
+        conditions = [self._gate_condition(step["gate"])]
+        for item in step["inputs"]:
+            if item["read"] != "current":
+                continue
+            slot = self.slots.get(item["slot_id"])
+            if slot is not None:
+                conditions.append(f"dirty_{self._slot_symbol(slot)}")
+        seen: set[str] = set()
+        unique = [item for item in conditions if not (item in seen or seen.add(item))]
+        return " && ".join(unique)
+
+    def _branch_source(self, step: Mapping[str, object], gate_tokens: set[str]) -> list[str]:
+        condition = self._effective_gate(step)
+        lines = [f"    if ({condition})", "    {"]
+        local: str | None = None
+        for item in step["inputs"]:
+            if item["port"] != step["op"]["condition_port"]:
+                continue
+            slot = self.slots.get(item["slot_id"])
+            if slot is None:
+                continue
+            c_type = SCALAR_C[slot["value_type"]]
+            local = f"in_{item['port']}"
+            if item["read"] == "previous":
+                lines.append(f"        {c_type} {local} = cap_{self._slot_symbol(slot)};")
+            else:
+                lines.append(f"        {c_type} {local} = {self._slot_symbol(slot)}_get();")
+        if local is None:
+            self.error(
+                EFW0303,
+                f"分支 {step['node_id']} 缺少 condition 输入",
+                "把 bool 数据输出连接到 condition 端口",
+                "branch-condition-missing",
+                node_id=step["node_id"],
+            )
+            return []
+        true_token = f"{step['op']['on_true']['node']}_{step['op']['on_true']['port']}"
+        false_token = f"{step['op']['on_false']['node']}_{step['op']['on_false']['port']}"
+        lines.extend([f"        if ({local})", "        {"])
+        if true_token in gate_tokens:
+            lines.append(f"            tok_{true_token} = 1;")
+        lines.append("        }")
+        lines.append("        else")
+        lines.append("        {")
+        if false_token in gate_tokens:
+            lines.append(f"            tok_{false_token} = 1;")
+        lines.append("        }")
+        lines.extend(["    }", ""])
+        return lines
 
     def _call_expression(
         self, node: Mapping[str, object], binding: Mapping[str, object], local_names: Mapping[str, str]

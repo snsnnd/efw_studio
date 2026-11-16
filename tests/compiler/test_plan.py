@@ -147,6 +147,124 @@ class SensorDemoPlanTest(unittest.TestCase):
         self.assertEqual(plan, self.plan)
 
 
+def branch_model() -> dict:
+    """logic.if 两个互斥出口，condition 来自 bool 数据输出。"""
+    return {
+        "version": 2,
+        "name": "branch",
+        "tick_ms": 1,
+        "platform": {"kind": "host", "profile": "host_default"},
+        "components": [
+            {"id": "m", "type": "module", "source_dir": "src/m"},
+            {"id": "tick", "type": "task.tick", "parent": "m"},
+            {
+                "id": "flag",
+                "type": "sensor.custom",
+                "parent": "m",
+                "ports": {"inputs": [], "outputs": [{"name": "flag", "value_type": "bool"}]},
+                "bindings": {"run": binding("read_flag", returns={"kind": "value", "port": "flag"})},
+            },
+            {"id": "gate", "type": "logic.if", "parent": "m"},
+            {
+                "id": "no",
+                "type": "processor.custom",
+                "parent": "m",
+                "ports": {"inputs": [], "outputs": []},
+                "bindings": {"run": binding("record_false")},
+            },
+            {
+                "id": "yes",
+                "type": "processor.custom",
+                "parent": "m",
+                "ports": {"inputs": [], "outputs": []},
+                "bindings": {"run": binding("record_true")},
+            },
+        ],
+        "links": [
+            {
+                "id": "l_tick_flag",
+                "kind": "connection",
+                "channel": "event",
+                "from": {"node": "tick", "port": "tick"},
+                "to": {"node": "flag", "port": "run"},
+            },
+            {
+                "id": "l_tick_gate",
+                "kind": "connection",
+                "channel": "event",
+                "from": {"node": "tick", "port": "tick"},
+                "to": {"node": "gate", "port": "run"},
+            },
+            {
+                "id": "l_flag_gate",
+                "kind": "connection",
+                "channel": "data",
+                "read": "current",
+                "from": {"node": "flag", "port": "flag"},
+                "to": {"node": "gate", "port": "condition"},
+            },
+            {
+                "id": "l_gate_yes",
+                "kind": "connection",
+                "channel": "event",
+                "from": {"node": "gate", "port": "true"},
+                "to": {"node": "yes", "port": "run"},
+            },
+            {
+                "id": "l_gate_no",
+                "kind": "connection",
+                "channel": "event",
+                "from": {"node": "gate", "port": "false"},
+                "to": {"node": "no", "port": "run"},
+            },
+        ],
+    }
+
+
+class BranchPlanTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.assertEqual(REGISTRY_DIAGNOSTICS, ())
+        self.plan, self.diagnostics, self.resolve_diagnostics = plan_for(branch_model())
+
+    def test_plan_is_clean_and_schema_valid(self) -> None:
+        self.assertEqual(self.resolve_diagnostics, ())
+        self.assertEqual(self.diagnostics, ())
+        self.assertEqual(validate_execution_plan(self.plan), ())
+
+    def test_branch_step_has_no_success_event(self) -> None:
+        steps = {step["id"]: step for step in self.plan["tasks"][0]["steps"]}
+        gate = steps["step/gate"]
+        self.assertEqual(
+            gate["op"],
+            {
+                "kind": "branch",
+                "condition_port": "condition",
+                "on_true": {"node": "gate", "port": "true"},
+                "on_false": {"node": "gate", "port": "false"},
+            },
+        )
+        self.assertIsNone(gate["success_event"])
+        self.assertEqual(gate["gate"], {"kind": "event", "source": {"node": "tick", "port": "tick"}})
+        self.assertEqual(
+            gate["inputs"], [{"port": "condition", "slot_id": "slot/flag/flag", "read": "current"}]
+        )
+
+    def test_branches_are_gated_by_exclusive_tokens(self) -> None:
+        steps = {step["id"]: step for step in self.plan["tasks"][0]["steps"]}
+        self.assertEqual(
+            steps["step/yes"]["gate"], {"kind": "event", "source": {"node": "gate", "port": "true"}}
+        )
+        self.assertEqual(
+            steps["step/no"]["gate"], {"kind": "event", "source": {"node": "gate", "port": "false"}}
+        )
+
+    def test_condition_producer_runs_before_branch(self) -> None:
+        order = [step["id"] for step in self.plan["tasks"][0]["steps"]]
+        self.assertLess(order.index("step/flag"), order.index("step/gate"))
+        self.assertLess(order.index("step/gate"), order.index("step/no"))
+        self.assertLess(order.index("step/gate"), order.index("step/yes"))
+
+
 class PlanDiagnosticsTest(unittest.TestCase):
     def test_cycle_reports(self) -> None:
         plan, diagnostics, _ = plan_for(loop_model())
@@ -188,6 +306,14 @@ class PlanDiagnosticsTest(unittest.TestCase):
         self.assertEqual(reasons(diagnostics), ["required-input-missing"])
         self.assertEqual(diagnostics[0].code, "EFW0303")
 
+    def test_branch_condition_missing(self) -> None:
+        model = branch_model()
+        model["links"] = [link for link in model["links"] if link["id"] != "l_flag_gate"]
+        plan, diagnostics, _ = plan_for(model)
+        self.assertIsNone(plan)
+        self.assertIn("required-input-missing", reasons(diagnostics))
+        self.assertEqual({item.code for item in diagnostics}, {"EFW0303"})
+
     def test_unowned_node_reports(self) -> None:
         model = fixture()
         model["components"] = [item for item in model["components"] if item["id"] != "sample_tick"]
@@ -198,14 +324,16 @@ class PlanDiagnosticsTest(unittest.TestCase):
 
     def test_primitive_node_is_not_silently_skipped(self) -> None:
         model = fixture()
-        model["components"].append({"id": "gate", "type": "logic.if", "parent": "sensing"})
+        model["components"].append(
+            {"id": "idle", "type": "state.state", "parent": "sensing", "props": {"machine": "m1", "initial": True}}
+        )
         model["links"].append(
             {
-                "id": "l_tick_gate",
+                "id": "l_tick_idle",
                 "kind": "connection",
                 "channel": "event",
                 "from": {"node": "sample_tick", "port": "tick"},
-                "to": {"node": "gate", "port": "run"},
+                "to": {"node": "idle", "port": "enter"},
             }
         )
         plan, diagnostics, _ = plan_for(model)

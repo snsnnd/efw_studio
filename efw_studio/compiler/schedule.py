@@ -3,8 +3,8 @@
 边界：
 - 只消费 graph 与已通过的连线；不回查原始模型、不读源码、不写盘、不生成 C。
 - Kahn 拓扑按节点 ID 稳定决胜；没有完整计划时返回 None，调用方不得生成产物。
-- M2 只支持 adapter/preset 的 run 调用与静态槽位；primitive/native/algorithm、
-  previous 之外的 M3 能力一律 EFW0340，不降级为空操作。
+- M2 只支持 adapter/preset 的 run 调用与静态槽位；M3 起加入 logic.if guarded
+  region；尚未实现的 primitive/native/algorithm 一律 EFW0340，不降级为空操作。
 """
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ PLAN_VERSION = 1
 MODEL_FILE = "efw.json"
 STRUCTURAL_TYPES = frozenset({"module", "task.tick", "task.init"})
 CALL_ROLES = frozenset({"adapter", "preset"})
+BRANCH_TYPES = frozenset({"logic.if"})
 SCALAR_BYTES = {"bool": 1, "i8": 1, "u8": 1, "i16": 2, "u16": 2, "i32": 4, "u32": 4, "f32": 4}
 
 
@@ -148,11 +149,11 @@ class _Planner:
         executable = [node_id for node_id in owned if self.nodes[node_id]["type"] not in STRUCTURAL_TYPES]
         for node_id in owned:
             node = self.nodes[node_id]
-            if node_id in executable and node["role"] not in CALL_ROLES:
+            if node_id in executable and node["role"] not in CALL_ROLES and node["type"] not in BRANCH_TYPES:
                 self.error(
                     EFW0340,
-                    f"节点 {node_id} 类型 {node['type']} 的执行语义在 M2 尚未实现",
-                    "首版只生成 adapter/preset 的 run 调用；分支/状态/原生节点保持未支持",
+                    f"节点 {node_id} 类型 {node['type']} 的执行语义尚未实现",
+                    "当前阶段只生成 adapter/preset 调用与 logic.if 分支；其余节点保持未支持",
                     "node-unsupported",
                     node_id=node_id,
                 )
@@ -233,7 +234,8 @@ class _Planner:
         return order
 
     def _step_ready(self, node_id: str) -> bool:
-        return self.nodes[node_id].get("binding_status") == "valid"
+        node = self.nodes[node_id]
+        return node["type"] in BRANCH_TYPES or node.get("binding_status") == "valid"
 
     def _step(self, node_id: str) -> dict:
         node = self.nodes[node_id]
@@ -272,21 +274,32 @@ class _Planner:
                 "multi-event-gate",
                 node_id=node_id,
             )
-        if current_slots:
-            gate: dict = {"kind": "any_current", "slot_ids": sorted(current_slots)}
-        else:
+        if gate_sources:
             source = sorted(gate_sources)[0]
-            gate = {"kind": "event", "source": {"node": source[0], "port": source[1]}}
+            gate: dict = {"kind": "event", "source": {"node": source[0], "port": source[1]}}
+        else:
+            gate = {"kind": "any_current", "slot_ids": sorted(current_slots)}
         self._check_required(node_id, node, inputs)
         events = sorted(port["name"] for port in node["outputs"] if port["channel"] == EVENT)
+        if node["type"] in BRANCH_TYPES:
+            op = {
+                "kind": "branch",
+                "condition_port": "condition",
+                "on_true": {"node": node_id, "port": "true"},
+                "on_false": {"node": node_id, "port": "false"},
+            }
+            success_event = None
+        else:
+            op = {"kind": "call", "binding_phase": "run"}
+            success_event = {"node": node_id, "port": events[0]} if events else None
         return {
             "id": f"step/{node_id}",
             "node_id": node_id,
             "gate": gate,
             "inputs": sorted(inputs, key=lambda item: item["port"]),
             "outputs": self._outputs(node),
-            "success_event": {"node": node_id, "port": events[0]} if events else None,
-            "op": {"kind": "call", "binding_phase": "run"},
+            "success_event": success_event,
+            "op": op,
         }
 
     def _check_required(self, node_id: str, node: Mapping[str, object], inputs: list[dict]) -> None:

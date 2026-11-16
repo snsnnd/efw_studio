@@ -22,10 +22,12 @@ def fixture() -> dict:
     return json.loads(FIXTURE.read_text(encoding="utf-8"))
 
 
-def fact(name: str, params: tuple[str, ...] = (), return_type: str = "void") -> FunctionFact:
+def fact(
+    name: str, params: tuple[str, ...] = (), return_type: str = "void", path: str = SOURCE_PATH
+) -> FunctionFact:
     return FunctionFact(
         name=name,
-        path=SOURCE_PATH,
+        path=path,
         line=1,
         return_type=return_type,
         params=params,
@@ -135,6 +137,138 @@ class CompileProjectTest(unittest.TestCase):
         model = fixture()
         model["links"] = []
         result = compile_project(snapshot(model))
+        self.assertFalse(result.ok)
+        self.assertEqual(result.artifacts, ())
+
+
+def branch_model() -> dict:
+    def call(function: str, returns: dict | None = None) -> dict:
+        return {"function": function, "args": [], "returns": returns or {"kind": "void"}}
+
+    return {
+        "version": 2,
+        "name": "branch",
+        "tick_ms": 1,
+        "platform": {"kind": "host", "profile": "host_default"},
+        "components": [
+            {"id": "m", "type": "module", "source_dir": "src/m"},
+            {"id": "tick", "type": "task.tick", "parent": "m"},
+            {
+                "id": "flag",
+                "type": "sensor.custom",
+                "parent": "m",
+                "ports": {"inputs": [], "outputs": [{"name": "flag", "value_type": "bool"}]},
+                "bindings": {"run": call("read_flag", {"kind": "value", "port": "flag"})},
+            },
+            {"id": "gate", "type": "logic.if", "parent": "m"},
+            {
+                "id": "no",
+                "type": "processor.custom",
+                "parent": "m",
+                "ports": {"inputs": [], "outputs": []},
+                "bindings": {"run": call("record_false")},
+            },
+            {
+                "id": "yes",
+                "type": "processor.custom",
+                "parent": "m",
+                "ports": {"inputs": [], "outputs": []},
+                "bindings": {"run": call("record_true")},
+            },
+        ],
+        "links": [
+            {
+                "id": "l_tick_flag",
+                "kind": "connection",
+                "channel": "event",
+                "from": {"node": "tick", "port": "tick"},
+                "to": {"node": "flag", "port": "run"},
+            },
+            {
+                "id": "l_tick_gate",
+                "kind": "connection",
+                "channel": "event",
+                "from": {"node": "tick", "port": "tick"},
+                "to": {"node": "gate", "port": "run"},
+            },
+            {
+                "id": "l_flag_gate",
+                "kind": "connection",
+                "channel": "data",
+                "read": "current",
+                "from": {"node": "flag", "port": "flag"},
+                "to": {"node": "gate", "port": "condition"},
+            },
+            {
+                "id": "l_gate_yes",
+                "kind": "connection",
+                "channel": "event",
+                "from": {"node": "gate", "port": "true"},
+                "to": {"node": "yes", "port": "run"},
+            },
+            {
+                "id": "l_gate_no",
+                "kind": "connection",
+                "channel": "event",
+                "from": {"node": "gate", "port": "false"},
+                "to": {"node": "no", "port": "run"},
+            },
+        ],
+    }
+
+
+class BranchCodegenTest(unittest.TestCase):
+    def compile(self):
+        content = "/* branch fixture */\n"
+        source = SourceFile(path="src/m/branch.c", sha256=sha256_hex(content.encode("utf-8")), content=content)
+        facts = (
+            fact("read_flag", return_type="bool", path="src/m/branch.c"),
+            fact("record_false", path="src/m/branch.c"),
+            fact("record_true", path="src/m/branch.c"),
+        )
+        index = build_index((source,), facts, BUILD_HASH)
+        snapshot = ProjectSnapshot(
+            model=branch_model(),
+            model_revision="rev-1",
+            sources=(source,),
+            source_index=index,
+            profile={"kind": "host", "profile": "host_default"},
+            registry=REGISTRY,
+        )
+        return compile_project(snapshot)
+
+    def test_branch_generates_exclusive_tokens(self) -> None:
+        result = self.compile()
+        self.assertTrue(result.ok, msg="\n".join(item.message for item in result.diagnostics))
+        app = {item.name: item.content for item in result.artifacts}["generated/efw_app.c"]
+        self.assertIn("if (tok_tick_tick && dirty_efw_slot_flag_flag)", app)
+        self.assertIn("if (in_condition)", app)
+        self.assertIn("tok_gate_true = 1;", app)
+        self.assertIn("tok_gate_false = 1;", app)
+        self.assertIn("int tok_gate_true = 0;", app)
+        self.assertIn("int tok_gate_false = 0;", app)
+
+    def test_condition_missing_yields_no_artifacts(self) -> None:
+        model = branch_model()
+        model["links"] = [link for link in model["links"] if link["id"] != "l_flag_gate"]
+        content = "/* branch fixture */\n"
+        source = SourceFile(path="src/m/branch.c", sha256=sha256_hex(content.encode("utf-8")), content=content)
+        facts = (
+            fact("read_flag", return_type="bool", path="src/m/branch.c"),
+            fact("record_false", path="src/m/branch.c"),
+            fact("record_true", path="src/m/branch.c"),
+        )
+        index = build_index((source,), facts, BUILD_HASH)
+        result = compile_project(
+            ProjectSnapshot(
+                model=model,
+                model_revision="rev-1",
+                sources=(source,),
+                source_index=index,
+                profile={"kind": "host", "profile": "host_default"},
+                registry=REGISTRY,
+            )
+        )
         self.assertFalse(result.ok)
         self.assertEqual(result.artifacts, ())
 

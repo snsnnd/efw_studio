@@ -1,4 +1,8 @@
-"""Host 行为验证（§8.3）：从模型生成 C，编译链接真实 EFW 核心并跑确定性时钟。
+"""Host 行为验证：从模型生成 C，编译链接真实 EFW 核心并跑确定性时钟。
+
+覆盖：
+- sensor_demo：9/10/20/45 ms 的周期与值传播（§8.3）。
+- branch_demo：logic.if 两个出口互斥，previous 读取上一 release 的值。
 
 没有 gcc（或可用的 ``wsl -e gcc``）时跳过，不把"未编译"伪装成通过。
 """
@@ -15,9 +19,8 @@ from efw_studio.compiler.api import CompileOptions
 from efw_studio.compiler.pipeline import compile_project
 
 REPO = Path(__file__).resolve().parents[2]
-PROJECT = REPO / "schemas" / "fixtures" / "sensor_demo_project"
 
-HARNESS = r'''#include <stdio.h>
+SENSOR_HARNESS = r'''#include <stdio.h>
 
 #include "efw/efw.h"
 #include "efw/platform/host.h"
@@ -80,12 +83,61 @@ int main(void)
 }
 '''
 
-EXPECTED = [
-    "t=9 read=0 write=0 last=0.0 missed=0 slot=0.0",
-    "t=10 read=1 write=1 last=3.5 missed=0 slot=3.5",
-    "t=20 read=2 write=2 last=3.5 missed=0 slot=3.5",
-    "t=45 read=3 write=3 last=3.5 missed=1 slot=3.5",
-]
+BRANCH_HARNESS = r'''#include <stdio.h>
+
+#include "efw/efw.h"
+#include "efw/platform/host.h"
+#include "efw_generated.h"
+#include "internal/scheduler.h"
+
+int efw_demo_flag_calls(void);
+int efw_demo_true_count(void);
+int efw_demo_false_count(void);
+bool efw_demo_last_true(void);
+bool efw_demo_last_false(void);
+
+static uint32_t g_now_ms;
+
+static uint32_t clock_ms(void *user)
+{
+    (void)user;
+    return g_now_ms;
+}
+
+static uint32_t clock_us(void *user)
+{
+    (void)user;
+    return g_now_ms * 1000u;
+}
+
+static void report(const char *label)
+{
+    printf("%s flag=%d true=%d false=%d last_true=%d last_false=%d\n",
+           label, efw_demo_flag_calls(), efw_demo_true_count(),
+           efw_demo_false_count(), (int)efw_demo_last_true(),
+           (int)efw_demo_last_false());
+}
+
+int main(void)
+{
+    if (efw_init() != EFW_OK) return 1;
+    if (efw_platform_host_init() != EFW_OK) return 2;
+    if (efw_scheduler_set_time_providers(clock_ms, clock_us, NULL) != EFW_OK) return 3;
+    if (efw_generated_prepare() != EFW_OK) return 4;
+    if (efw_generated_configure() != EFW_OK) return 5;
+
+    g_now_ms = 10u;
+    efw_scheduler_tick(0u);
+    report("t=10");
+    g_now_ms = 20u;
+    efw_scheduler_tick(0u);
+    report("t=20");
+    g_now_ms = 30u;
+    efw_scheduler_tick(0u);
+    report("t=30");
+    return 0;
+}
+'''
 
 
 def _detect_compiler() -> list[str] | None:
@@ -107,61 +159,110 @@ def _detect_compiler() -> list[str] | None:
 COMPILER = _detect_compiler()
 
 
-class HostExecutionTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        if COMPILER is None:
-            raise unittest.SkipTest("未找到 gcc 或 wsl -e gcc，跳过 Host 行为验证")
-        cls.wsl = COMPILER[0] == "wsl"
-        cls.work = tempfile.TemporaryDirectory(prefix="efw_runtime_")
-        cls.addClassCleanup(cls.work.cleanup)
-        cls.root = Path(cls.work.name)
+class _HostBuild:
+    """把 fixture 生成的 C 与 harness 编译成可执行文件。"""
 
-        snapshot = load_snapshot(PROJECT)
+    def __init__(self, project: Path, harness: str):
+        self.project = project
+        self.wsl = COMPILER is not None and COMPILER[0] == "wsl"
+        self.work = tempfile.TemporaryDirectory(prefix="efw_runtime_")
+        self.root = Path(self.work.name)
+
+        snapshot = load_snapshot(project)
         result = compile_project(snapshot, CompileOptions())
         if not result.ok:
+            self.work.cleanup()
             raise AssertionError("\n".join(item.message for item in result.diagnostics))
         for artifact in result.artifacts:
-            target = cls.root / artifact.name
+            target = self.root / artifact.name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(artifact.content, encoding="utf-8", newline="\n")
-        (cls.root / "main.c").write_text(HARNESS, encoding="utf-8", newline="\n")
+        (self.root / "main.c").write_text(harness, encoding="utf-8", newline="\n")
 
         sources = [
             REPO / "efw" / "src" / "efw_all.c",
             REPO / "efw" / "src" / "platform" / "host.c",
-            cls.root / "generated" / "efw_app.c",
-            cls.root / "generated" / "efw_slots.c",
-            PROJECT / "src" / "sensing" / "sensor.c",
-            cls.root / "main.c",
+            self.root / "generated" / "efw_app.c",
+            self.root / "generated" / "efw_slots.c",
         ]
+        sources.extend(self._user_sources())
+        sources.append(self.root / "main.c")
         command = [
             *COMPILER,
             "-std=c11",
             "-O1",
-            f"-I{cls._path(REPO / 'efw' / 'include')}",
-            f"-I{cls._path(REPO / 'efw' / 'src')}",
-            f"-I{cls._path(cls.root / 'generated')}",
-            *(cls._path(item) for item in sources),
+            f"-I{self.path(REPO / 'efw' / 'include')}",
+            f"-I{self.path(REPO / 'efw' / 'src')}",
+            f"-I{self.path(self.root / 'generated')}",
+            *(self.path(item) for item in sources),
             "-lm",
             "-o",
-            cls._path(cls.root / "app"),
+            self.path(self.root / "app"),
         ]
         build = subprocess.run(command, capture_output=True, text=True, timeout=300, check=False)
         if build.returncode != 0:
+            self.work.cleanup()
             raise AssertionError(f"Host 编译失败：\n{build.stdout}\n{build.stderr}")
 
-    @classmethod
-    def _path(cls, path: Path) -> str:
-        if not cls.wsl:
+    def _user_sources(self) -> list[Path]:
+        root = self.project
+        return sorted(
+            path for path in root.rglob("*") if path.is_file() and path.suffix in {".c", ".h"}
+        )
+
+    def path(self, path: Path) -> str:
+        if not self.wsl:
             return str(path)
         normalized = Path(path).resolve().as_posix()
         drive, _, rest = normalized.partition(":/")
         return f"/mnt/{drive.lower()}/{rest}"
 
-    def test_host_timing_and_value_propagation(self) -> None:
-        target = self._path(self.root / "app")
+    def run(self) -> str:
+        target = self.path(self.root / "app")
         command = ["wsl", "-e", target] if self.wsl else [target]
-        run = subprocess.run(command, capture_output=True, text=True, timeout=120, check=False)
-        self.assertEqual(run.returncode, 0, msg=run.stderr)
-        self.assertEqual(run.stdout.strip().splitlines(), EXPECTED)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=120, check=False)
+        if result.returncode != 0:
+            raise AssertionError(f"Host 运行失败：{result.stderr}")
+        return result.stdout
+
+    def cleanup(self) -> None:
+        self.work.cleanup()
+
+
+class HostCase(unittest.TestCase):
+    project = Path()
+    harness = ""
+    expected: list[str] = []
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if cls is HostCase:
+            raise unittest.SkipTest("HostCase 是共享基类")
+        if COMPILER is None:
+            raise unittest.SkipTest("未找到 gcc 或 wsl -e gcc，跳过 Host 行为验证")
+        cls.build = _HostBuild(cls.project, cls.harness)
+        cls.addClassCleanup(cls.build.cleanup)
+
+    def test_behavior(self) -> None:
+        self.assertEqual(self.build.run().strip().splitlines(), self.expected)
+
+
+class SensorDemoTest(HostCase):
+    project = REPO / "schemas" / "fixtures" / "sensor_demo_project"
+    harness = SENSOR_HARNESS
+    expected = [
+        "t=9 read=0 write=0 last=0.0 missed=0 slot=0.0",
+        "t=10 read=1 write=1 last=3.5 missed=0 slot=3.5",
+        "t=20 read=2 write=2 last=3.5 missed=0 slot=3.5",
+        "t=45 read=3 write=3 last=3.5 missed=1 slot=3.5",
+    ]
+
+
+class BranchDemoTest(HostCase):
+    project = REPO / "schemas" / "fixtures" / "branch_demo_project"
+    harness = BRANCH_HARNESS
+    expected = [
+        "t=10 flag=1 true=1 false=0 last_true=0 last_false=0",
+        "t=20 flag=2 true=1 false=1 last_true=0 last_false=1",
+        "t=30 flag=3 true=2 false=1 last_true=0 last_false=1",
+    ]

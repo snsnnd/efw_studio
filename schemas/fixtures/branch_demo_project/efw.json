@@ -1,0 +1,121 @@
+{
+  "version": 2,
+  "name": "branch_demo",
+  "tick_ms": 1,
+  "platform": { "kind": "host", "profile": "host_default" },
+  "components": [
+    { "id": "control", "type": "module", "source_dir": "src/control" },
+    {
+      "id": "sample_tick",
+      "type": "task.tick",
+      "parent": "control",
+      "props": { "period_ms": 10, "budget_us": 500, "deadline_ms": 10 }
+    },
+    {
+      "id": "flag",
+      "type": "sensor.custom",
+      "parent": "control",
+      "ports": {
+        "inputs": [],
+        "outputs": [{ "name": "flag", "value_type": "bool", "label": "条件" }]
+      },
+      "bindings": {
+        "run": {
+          "function": "read_flag",
+          "args": [],
+          "returns": { "kind": "value", "port": "flag" }
+        }
+      }
+    },
+    { "id": "gate", "type": "logic.if", "parent": "control" },
+    {
+      "id": "no",
+      "type": "processor.custom",
+      "parent": "control",
+      "ports": {
+        "inputs": [{ "name": "in", "value_type": "bool", "label": "上一轮条件" }],
+        "outputs": []
+      },
+      "bindings": {
+        "run": {
+          "function": "record_false",
+          "args": [{ "param": 0, "source": { "kind": "port", "name": "in" } }],
+          "returns": { "kind": "void" }
+        }
+      }
+    },
+    {
+      "id": "yes",
+      "type": "processor.custom",
+      "parent": "control",
+      "ports": {
+        "inputs": [{ "name": "in", "value_type": "bool", "label": "上一轮条件" }],
+        "outputs": []
+      },
+      "bindings": {
+        "run": {
+          "function": "record_true",
+          "args": [{ "param": 0, "source": { "kind": "port", "name": "in" } }],
+          "returns": { "kind": "void" }
+        }
+      }
+    }
+  ],
+  "links": [
+    {
+      "id": "l_tick_flag",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "sample_tick", "port": "tick" },
+      "to": { "node": "flag", "port": "run" }
+    },
+    {
+      "id": "l_tick_gate",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "sample_tick", "port": "tick" },
+      "to": { "node": "gate", "port": "run" }
+    },
+    {
+      "id": "l_flag_gate",
+      "kind": "connection",
+      "channel": "data",
+      "read": "current",
+      "from": { "node": "flag", "port": "flag" },
+      "to": { "node": "gate", "port": "condition" }
+    },
+    {
+      "id": "l_gate_yes",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "gate", "port": "true" },
+      "to": { "node": "yes", "port": "run" }
+    },
+    {
+      "id": "l_gate_no",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "gate", "port": "false" },
+      "to": { "node": "no", "port": "run" }
+    },
+    {
+      "id": "l_flag_yes",
+      "kind": "connection",
+      "channel": "data",
+      "read": "previous",
+      "from": { "node": "flag", "port": "flag" },
+      "to": { "node": "yes", "port": "in" }
+    },
+    {
+      "id": "l_flag_no",
+      "kind": "connection",
+      "channel": "data",
+      "read": "previous",
+      "from": { "node": "flag", "port": "flag" },
+      "to": { "node": "no", "port": "in" }
+    }
+  ],
+  "slots": [
+    { "owner": { "node": "flag", "port": "flag" }, "observable": true }
+  ]
+}
