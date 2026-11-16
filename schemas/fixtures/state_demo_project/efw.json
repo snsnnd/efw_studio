@@ -1,0 +1,102 @@
+{
+  "version": 2,
+  "name": "state_demo",
+  "tick_ms": 1,
+  "platform": { "kind": "host", "profile": "host_default" },
+  "components": [
+    { "id": "fsm", "type": "module", "source_dir": "src/fsm" },
+    {
+      "id": "fsm_tick",
+      "type": "task.tick",
+      "parent": "fsm",
+      "props": { "period_ms": 50, "budget_us": 500, "deadline_ms": 50 }
+    },
+    {
+      "id": "idle",
+      "type": "state.state",
+      "parent": "fsm",
+      "props": { "machine": "main", "initial": true }
+    },
+    {
+      "id": "running",
+      "type": "state.state",
+      "parent": "fsm",
+      "props": { "machine": "main", "initial": false }
+    },
+    {
+      "id": "stopped",
+      "type": "state.state",
+      "parent": "fsm",
+      "props": { "machine": "main", "initial": false }
+    },
+    {
+      "id": "start_br",
+      "type": "state.branch",
+      "parent": "fsm",
+      "props": { "machine": "main", "true_event": "start", "false_event": "" }
+    },
+    {
+      "id": "run_br",
+      "type": "state.branch",
+      "parent": "fsm",
+      "props": { "machine": "main", "true_event": "stop", "false_event": "reset" }
+    }
+  ],
+  "links": [
+    {
+      "id": "l_idle_start",
+      "kind": "transition",
+      "channel": "event",
+      "from": { "node": "idle", "port": "run" },
+      "to": { "node": "start_br", "port": "in" }
+    },
+    {
+      "id": "l_start_true",
+      "kind": "transition",
+      "channel": "event",
+      "priority": 1,
+      "from": { "node": "start_br", "port": "true" },
+      "to": { "node": "running", "port": "enter" }
+    },
+    {
+      "id": "l_start_false",
+      "kind": "transition",
+      "channel": "event",
+      "priority": 2,
+      "from": { "node": "start_br", "port": "false" },
+      "to": { "node": "idle", "port": "enter" }
+    },
+    {
+      "id": "l_running_run",
+      "kind": "transition",
+      "channel": "event",
+      "from": { "node": "running", "port": "run" },
+      "to": { "node": "run_br", "port": "in" }
+    },
+    {
+      "id": "l_run_stop",
+      "kind": "transition",
+      "channel": "event",
+      "priority": 1,
+      "from": { "node": "run_br", "port": "true" },
+      "to": { "node": "stopped", "port": "enter" }
+    },
+    {
+      "id": "l_run_reset",
+      "kind": "transition",
+      "channel": "event",
+      "priority": 2,
+      "from": { "node": "run_br", "port": "false" },
+      "to": { "node": "idle", "port": "enter" }
+    },
+    {
+      "id": "l_stopped_run",
+      "kind": "transition",
+      "channel": "event",
+      "priority": 0,
+      "from": { "node": "stopped", "port": "run" },
+      "to": { "node": "running", "port": "enter" }
+    }
+  ],
+  "slots": []
+}

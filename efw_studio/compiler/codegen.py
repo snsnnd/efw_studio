@@ -67,6 +67,20 @@ class _Codegen:
         self.inboxes: dict[str, dict] = {
             inbox["id"]: inbox for task in plan["tasks"] for inbox in task["inboxes"]
         }
+        self.machines: list[dict] = []
+        for task in plan["tasks"]:
+            for region in task["state_regions"]:
+                self.machines.append(
+                    {
+                        "module": task["module"],
+                        "region": region,
+                        "index": len(self.machines),
+                        "name": region["id"].split("/")[-1],
+                    }
+                )
+        self.module_machines: dict[str, list[dict]] = {}
+        for machine in self.machines:
+            self.module_machines.setdefault(machine["module"], []).append(machine)
 
     def error(self, code: str, message: str, hint: str, reason: str, node_id: str | None = None) -> None:
         self.diagnostics.append(
@@ -214,6 +228,140 @@ class _Codegen:
             lines.append("    }")
         return lines
 
+    # ---- 状态机 -----------------------------------------------------------
+    def _machine_symbol(self, machine: Mapping[str, object]) -> str:
+        return f"efw_state_{machine['module']}_{machine['name']}"
+
+    def _machine_pending(self, machine: Mapping[str, object]) -> str:
+        return f"efw_state_pending_{machine['module']}_{machine['name']}"
+
+    def _state_const(self, machine: Mapping[str, object], state: object) -> str:
+        return f"EFW_STATE_{machine['module']}_{machine['name']}_{state}".upper()
+
+    def _state_step(self, machine: Mapping[str, object]) -> str:
+        return f"efw_state_step_{machine['module']}_{machine['name']}"
+
+    def _state_declarations(self) -> list[str]:
+        lines: list[str] = []
+        for machine in self.machines:
+            region = machine["region"]
+            enum = f"efw_state_enum_{machine['module']}_{machine['name']}"
+            lines.append("typedef enum")
+            lines.append("{")
+            for state in region["states"]:
+                index = region["states"].index(state)
+                lines.append(f"    {self._state_const(machine, state)} = {index},")
+            lines.append(f"}} {enum};")
+            lines.append(
+                f"static {enum} {self._machine_symbol(machine)} = "
+                f"{self._state_const(machine, region['initial_state'])};"
+            )
+            lines.append(f"static volatile uint32_t {self._machine_pending(machine)};")
+            lines.append("")
+        return lines
+
+    def _state_step_source(self, machine: Mapping[str, object]) -> list[str]:
+        region = machine["region"]
+        symbol = self._machine_symbol(machine)
+        pending = self._machine_pending(machine)
+        lines = [
+            f"static void {self._state_step(machine)}(void)",
+            "{",
+            "    uint32_t pending;",
+            "    efw_platform_critical_state_t critical;",
+            "",
+            "    critical = efw_platform_critical_enter();",
+            f"    pending = {pending};",
+            f"    {pending} = 0u;",
+            "    efw_platform_memory_barrier();",
+            "    efw_platform_critical_exit(critical);",
+            "",
+            f"    switch ({symbol})",
+            "    {",
+        ]
+        for state in region["states"]:
+            transitions = [item for item in region["transitions"] if item["from"] == state]
+            lines.append(f"    case {self._state_const(machine, state)}:")
+            for position, transition in enumerate(transitions):
+                keyword = "if" if position == 0 else "else if"
+                event = transition["event"]
+                if event is None:
+                    condition = "1"
+                else:
+                    bit = region["events"].index(event)
+                    condition = f"(pending & (1u << {bit}u)) != 0u"
+                lines.append(f"        {keyword} ({condition})")
+                lines.append("        {")
+                lines.append(
+                    f"            {symbol} = {self._state_const(machine, transition['to'])};"
+                )
+                if event is not None:
+                    bit = region["events"].index(event)
+                    lines.append(f"            pending &= ~(1u << {bit}u);")
+                lines.append("        }")
+            lines.append("        break;")
+        lines.extend(
+            [
+                "    default:",
+                "        break;",
+                "    }",
+                "",
+                "    if (pending != 0u)",
+                "    {",
+                "        critical = efw_platform_critical_enter();",
+                f"        {pending} |= pending;",
+                "        efw_platform_memory_barrier();",
+                "        efw_platform_critical_exit(critical);",
+                "    }",
+                "}",
+                "",
+            ]
+        )
+        return lines
+
+    def _state_services(self) -> list[str]:
+        lines: list[str] = []
+        lines.extend(
+            [
+                "uint16_t efw_generated_state_current(uint16_t machine_index)",
+                "{",
+                "    switch (machine_index)",
+                "    {",
+            ]
+        )
+        for machine in self.machines:
+            lines.append(
+                f"    case {machine['index']}u: return (uint16_t){self._machine_symbol(machine)};"
+            )
+        lines.extend(["    default: return UINT16_MAX;", "    }", "}", ""])
+        lines.extend(
+            [
+                "efw_status_t efw_generated_state_post(uint16_t machine_index, uint16_t event_index)",
+                "{",
+                "    efw_platform_critical_state_t critical;",
+                "    if (efw_lifecycle_get_state() != EFW_LIFECYCLE_RUNNING) return EFW_ERR_INVALID_STATE;",
+                "    if (efw_platform_is_initialized() && efw_platform_in_isr())",
+                "    {",
+                "        return EFW_ERR_INVALID_STATE;",
+                "    }",
+                "    switch (machine_index)",
+                "    {",
+            ]
+        )
+        for machine in self.machines:
+            region = machine["region"]
+            lines.append(f"    case {machine['index']}u:")
+            lines.append(f"        if (event_index >= {len(region['events'])}u) return EFW_ERR_RANGE;")
+            lines.append("        critical = efw_platform_critical_enter();")
+            lines.append(
+                f"        {self._machine_pending(machine)} |= (1u << event_index);"
+            )
+            lines.append("        efw_platform_memory_barrier();")
+            lines.append("        efw_platform_critical_exit(critical);")
+            lines.append("        return EFW_OK;")
+        lines.extend(["    default: return EFW_ERR_RANGE;", "    }", "}", ""])
+        return lines
+
     # ---- 槽位 -------------------------------------------------------------
     def _slot_symbol(self, slot: Mapping[str, object]) -> str:
         return f"efw_slot_{slot['owner']['node']}_{slot['owner']['port']}"
@@ -274,20 +422,47 @@ class _Codegen:
 
     # ---- 应用 -------------------------------------------------------------
     def _app_header(self) -> str:
-        return (
-            f"/* 由 {GENERATOR} 生成，请勿手改。input_fingerprint={self.input_fingerprint} */\n"
-            "#ifndef EFW_GENERATED_H\n"
-            "#define EFW_GENERATED_H\n\n"
-            '#include "efw/core/common.h"\n'
-            '#include "efw_slots.h"\n\n'
-            "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n"
-            "efw_status_t efw_generated_prepare(void);\n"
-            "efw_status_t efw_generated_configure(void);\n"
-            "efw_status_t efw_generated_shutdown(void);\n"
-            "const char *efw_generated_input_fingerprint(void);\n\n"
-            "#ifdef __cplusplus\n}\n#endif\n\n"
-            "#endif /* EFW_GENERATED_H */\n"
+        lines = [
+            f"/* 由 {GENERATOR} 生成，请勿手改。input_fingerprint={self.input_fingerprint} */",
+            "#ifndef EFW_GENERATED_H",
+            "#define EFW_GENERATED_H",
+            "",
+            '#include "efw/core/common.h"',
+            '#include "efw_slots.h"',
+            "",
+            "#ifdef __cplusplus",
+            'extern "C" {',
+            "#endif",
+            "",
+            "efw_status_t efw_generated_prepare(void);",
+            "efw_status_t efw_generated_configure(void);",
+            "efw_status_t efw_generated_shutdown(void);",
+            "const char *efw_generated_input_fingerprint(void);",
+        ]
+        if self.machines:
+            lines.append("uint16_t efw_generated_state_current(uint16_t machine_index);")
+            lines.append("efw_status_t efw_generated_state_post(uint16_t machine_index, uint16_t event_index);")
+            lines.append("")
+            for machine in self.machines:
+                region = machine["region"]
+                prefix = f"EFW_GENERATED_{machine['module']}_{machine['name']}".upper()
+                lines.append(f"#define {prefix}_MACHINE {machine['index']}u")
+                for index, state in enumerate(region["states"]):
+                    lines.append(f"#define {prefix}_STATE_{state.upper()} {index}u")
+                for index, event in enumerate(region["events"]):
+                    lines.append(f"#define {prefix}_EVENT_{event.upper()} {index}u")
+        lines.extend(
+            [
+                "",
+                "#ifdef __cplusplus",
+                "}",
+                "#endif",
+                "",
+                "#endif /* EFW_GENERATED_H */",
+                "",
+            ]
         )
+        return "\n".join(lines)
 
     def _app_source(self) -> str:
         lines = [
@@ -295,14 +470,21 @@ class _Codegen:
             '#include "efw_generated.h"',
             "",
             '#include "efw/core/channel.h"',
+            '#include "efw/core/lifecycle.h"',
             '#include "efw/core/mailbox.h"',
             '#include "efw/module/module.h"',
+            '#include "efw/platform/platform.h"',
             '#include "internal/scheduler.h"',
             "",
         ]
         channels = self._channel_declarations()
         if channels:
             lines.extend(channels + [""])
+        states = self._state_declarations()
+        if states:
+            lines.extend(states)
+        for machine in self.machines:
+            lines.extend(self._state_step_source(machine))
         prototypes = self._prototypes()
         if prototypes:
             lines.extend(prototypes + [""])
@@ -310,6 +492,7 @@ class _Codegen:
         for task, name in functions:
             lines.extend(self._task_source(task, name))
         lines.extend(self._descriptors(functions))
+        lines.extend(self._state_services())
         lines.extend(self._lifecycle(functions))
         return "\n".join(lines).rstrip("\n") + "\n"
 
@@ -337,6 +520,9 @@ class _Codegen:
 
     def _task_source(self, task: Mapping[str, object], name: str) -> list[str]:
         lines = [f"static efw_status_t {name}(void *ctx)", "{", "    EFW_UNUSED(ctx);"]
+        if str(task["id"]).startswith("task/"):
+            for machine in self.module_machines.get(str(task["module"]), []):
+                lines.append(f"    {self._state_step(machine)}();")
         for slot in self._dirty_slots(task):
             lines.append(f"    int dirty_{self._slot_symbol(slot)} = 0;")
         for slot_id in task["previous_captures"]:

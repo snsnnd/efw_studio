@@ -14,6 +14,7 @@ from efw_studio.compiler.schema import validate_execution_plan
 REPO = Path(__file__).resolve().parents[2]
 FIXTURE = REPO / "schemas" / "fixtures" / "sensor_demo.efw.json"
 TOPIC_FIXTURE = REPO / "schemas" / "fixtures" / "topic_latest_project" / "efw.json"
+STATE_FIXTURE = REPO / "schemas" / "fixtures" / "state_demo_project" / "efw.json"
 REGISTRY, REGISTRY_DIAGNOSTICS = load_registry()
 FINGERPRINT = "0" * 64
 
@@ -313,6 +314,38 @@ class TopicPlanTest(unittest.TestCase):
         self.assertEqual(self.plan["resources"]["channel_count"], 1)
 
 
+class StatePlanTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.assertEqual(REGISTRY_DIAGNOSTICS, ())
+        model = json.loads(STATE_FIXTURE.read_text(encoding="utf-8"))
+        self.plan, self.diagnostics, self.resolve_diagnostics = plan_for(model)
+
+    def test_state_plan_is_clean_and_schema_valid(self) -> None:
+        self.assertEqual(self.resolve_diagnostics, ())
+        self.assertEqual(self.diagnostics, ())
+        self.assertEqual(validate_execution_plan(self.plan), ())
+        task = self.plan["tasks"][0]
+        self.assertEqual(task["steps"], [])
+
+    def test_region_folds_branch_paths_and_sorts_priority(self) -> None:
+        region = self.plan["tasks"][0]["state_regions"][0]
+        self.assertEqual(region["id"], "machine/fsm/main")
+        self.assertEqual(region["initial_state"], "idle")
+        self.assertEqual(region["states"], ["idle", "running", "stopped"])
+        self.assertEqual(region["events"], ["reset", "start", "stop"])
+        self.assertEqual(
+            [(item["id"], item["from"], item["to"], item["event"], item["priority"])
+             for item in region["transitions"]],
+            [
+                ("l_stopped_run", "stopped", "running", None, 0),
+                ("l_run_stop", "running", "stopped", "stop", 1),
+                ("l_start_true", "idle", "running", "start", 1),
+                ("l_run_reset", "running", "idle", "reset", 2),
+                ("l_start_false", "idle", "idle", None, 2),
+            ],
+        )
+
+
 class PlanDiagnosticsTest(unittest.TestCase):
     def test_cycle_reports(self) -> None:
         plan, diagnostics, _ = plan_for(loop_model())
@@ -369,25 +402,6 @@ class PlanDiagnosticsTest(unittest.TestCase):
         plan, diagnostics, _ = plan_for(model)
         self.assertIsNone(plan)
         self.assertEqual(reasons(diagnostics), ["unowned-node", "unowned-node"])
-
-    def test_primitive_node_is_not_silently_skipped(self) -> None:
-        model = fixture()
-        model["components"].append(
-            {"id": "idle", "type": "state.state", "parent": "sensing", "props": {"machine": "m1", "initial": True}}
-        )
-        model["links"].append(
-            {
-                "id": "l_tick_idle",
-                "kind": "connection",
-                "channel": "event",
-                "from": {"node": "sample_tick", "port": "tick"},
-                "to": {"node": "idle", "port": "enter"},
-            }
-        )
-        plan, diagnostics, _ = plan_for(model)
-        self.assertIsNone(plan)
-        self.assertIn("node-unsupported", reasons(diagnostics))
-        self.assertEqual({item.code for item in diagnostics}, {"EFW0340"})
 
 
 if __name__ == "__main__":

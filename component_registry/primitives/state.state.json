@@ -5,7 +5,7 @@
   "label": "状态",
   "category": "状态机",
   "inputs": [{ "name": "enter", "channel": "event", "value_type": "void", "label": "进入" }],
-  "outputs": [{ "name": "active", "channel": "event", "value_type": "void", "label": "当前状态" }],
+  "outputs": [{ "name": "run", "channel": "event", "value_type": "void", "label": "当前状态" }],
   "props": [
     { "name": "machine", "kind": "text", "label": "状态组", "default": "" },
     { "name": "initial", "kind": "bool", "label": "初始状态", "default": false }

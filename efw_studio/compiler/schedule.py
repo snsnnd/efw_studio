@@ -24,6 +24,7 @@ from efw_studio.compiler.resolve import DATA, EVENT, ResolvedGraph
 PLAN_VERSION = 1
 MODEL_FILE = "efw.json"
 STRUCTURAL_TYPES = frozenset({"module", "task.tick", "task.init"})
+STATE_TYPES = frozenset({"state.state", "state.branch"})
 CALL_ROLES = frozenset({"adapter", "preset"})
 BRANCH_TYPES = frozenset({"logic.if"})
 TOPIC_NODE_TYPES = frozenset({"event.publisher", "event.subscriber"})
@@ -67,6 +68,8 @@ class _Planner:
         modules = sorted(node["id"] for node in self.graph.nodes if node["type"] == "module")
         for node in self.graph.nodes:
             if node.get("parent") is None or node["type"] in STRUCTURAL_TYPES:
+                continue
+            if node["type"] in STATE_TYPES:
                 continue
             if "task_id" not in node:
                 self.error(
@@ -137,8 +140,80 @@ class _Planner:
             "entry": container["entry"],
             "previous_captures": container["previous_captures"],
             "inboxes": self._inboxes(task_id),
-            "state_regions": [],
+            "state_regions": self._state_regions(module) if task_id.startswith("task/") else [],
             "steps": container["steps"],
+        }
+
+    def _state_regions(self, module: str) -> list[dict]:
+        groups: dict[str, dict[str, list[str]]] = {}
+        for node_id, node in sorted(self.nodes.items()):
+            if node.get("parent") != module or node["type"] not in STATE_TYPES:
+                continue
+            machine = node["props"].get("machine")
+            if not isinstance(machine, str) or not machine:
+                continue
+            group = groups.setdefault(machine, {"states": [], "branches": []})
+            group["states" if node["type"] == "state.state" else "branches"].append(node_id)
+
+        regions: list[dict] = []
+        for machine in sorted(groups):
+            group = groups[machine]
+            states = sorted(group["states"])
+            branches = sorted(group["branches"])
+            members = set(states) | set(branches)
+            transitions: list[dict] = []
+            outgoing: dict[tuple[str, str], list[Mapping]] = {}
+            for link in self.graph.links:
+                if link.get("kind") != "transition":
+                    continue
+                if (link.get("from") or {}).get("node") not in members:
+                    continue
+                outgoing.setdefault(
+                    ((link.get("from") or {}).get("node"), (link.get("from") or {}).get("port")), []
+                ).append(link)
+            for state in states:
+                for link in outgoing.get((state, "run"), []):
+                    target = link.get("to") or {}
+                    if self.nodes.get(target.get("node"), {}).get("type") == "state.state":
+                        transitions.append(self._transition(link, state, target.get("node"), None))
+                        continue
+                    branch = target.get("node")
+                    if self.nodes.get(branch, {}).get("type") != "state.branch":
+                        continue
+                    for port, prop in (("true", "true_event"), ("false", "false_event")):
+                        event = self.nodes[branch]["props"].get(prop)
+                        event = event if isinstance(event, str) and event else None
+                        for terminal in outgoing.get((branch, port), []):
+                            end = terminal.get("to") or {}
+                            if self.nodes.get(end.get("node"), {}).get("type") != "state.state":
+                                continue
+                            transitions.append(self._transition(terminal, state, end.get("node"), event))
+            initial = next(
+                (state for state in states if self.nodes[state]["props"].get("initial") is True),
+                states[0] if states else module,
+            )
+            regions.append(
+                {
+                    "id": f"machine/{module}/{machine}",
+                    "initial_state": initial,
+                    "states": states,
+                    "events": sorted({item["event"] for item in transitions if item["event"] is not None}),
+                    "transitions": sorted(transitions, key=lambda item: (item["priority"], item["id"])),
+                }
+            )
+        return sorted(regions, key=lambda item: item["id"])
+
+    @staticmethod
+    def _transition(link: Mapping[str, object], source: str, target: object, event: str | None) -> dict:
+        priority = link.get("priority", 0)
+        if isinstance(priority, bool) or not isinstance(priority, int):
+            priority = 0
+        return {
+            "id": link.get("id"),
+            "from": source,
+            "to": target,
+            "event": event,
+            "priority": priority,
         }
 
     def _inboxes(self, task_id: str) -> list[dict]:
@@ -160,7 +235,12 @@ class _Planner:
             for node_id, node in self.nodes.items()
             if node.get("task_id") == task_id and node_id != root
         )
-        executable = [node_id for node_id in owned if self.nodes[node_id]["type"] not in STRUCTURAL_TYPES]
+        executable = [
+            node_id
+            for node_id in owned
+            if self.nodes[node_id]["type"] not in STRUCTURAL_TYPES
+            and self.nodes[node_id]["type"] not in STATE_TYPES
+        ]
         for node_id in owned:
             node = self.nodes[node_id]
             if node_id in executable and node["role"] not in CALL_ROLES and node["type"] not in SUPPORTED_TYPES:

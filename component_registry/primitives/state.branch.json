@@ -4,14 +4,15 @@
   "role": "primitive",
   "label": "状态判定",
   "category": "状态机",
-  "inputs": [{ "name": "run", "channel": "event", "value_type": "void", "label": "判定" }],
+  "inputs": [{ "name": "in", "channel": "event", "value_type": "void", "label": "判定" }],
   "outputs": [
     { "name": "true", "channel": "event", "value_type": "void", "label": "满足" },
     { "name": "false", "channel": "event", "value_type": "void", "label": "不满足" }
   ],
   "props": [
     { "name": "machine", "kind": "text", "label": "状态组", "default": "" },
-    { "name": "state", "kind": "text", "label": "判定状态", "default": "" }
+    { "name": "true_event", "kind": "text", "label": "成立事件", "default": "" },
+    { "name": "false_event", "kind": "text", "label": "否事件", "default": "" }
   ],
   "port_policy": "fixed"
 }

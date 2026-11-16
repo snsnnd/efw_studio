@@ -13,6 +13,7 @@ from efw_studio.compiler.schema import validate_resolved_graph
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURE = REPO / "schemas" / "fixtures" / "sensor_demo.efw.json"
+STATE_FIXTURE = REPO / "schemas" / "fixtures" / "state_demo_project" / "efw.json"
 REGISTRY, REGISTRY_DIAGNOSTICS = load_registry()
 
 
@@ -245,6 +246,39 @@ class TopicResolveTest(unittest.TestCase):
             if link["id"] == "l_b":
                 link["from"] = {"node": "tick_a", "port": "tick"}
         self.assertIn("subscriber-poll-not-tick", reasons(model))
+
+
+class StateResolveTest(unittest.TestCase):
+    def model(self) -> dict:
+        return json.loads(STATE_FIXTURE.read_text(encoding="utf-8"))
+
+    def test_state_machine_allows_loop_and_fan_in(self) -> None:
+        result = resolve(self.model())
+        self.assertEqual([item.message for item in result.diagnostics], [])
+        self.assertEqual(validate_resolved_graph(result.graph.as_dict()), ())
+
+    def test_initial_count_enforced(self) -> None:
+        model = self.model()
+        node(model, "running")["props"]["initial"] = True
+        self.assertIn("initial-count", reasons(model))
+
+    def test_branch_requires_event(self) -> None:
+        model = self.model()
+        node(model, "run_br")["props"]["true_event"] = ""
+        node(model, "run_br")["props"]["false_event"] = ""
+        self.assertIn("branch-without-event", reasons(model))
+
+    def test_priority_only_on_terminal_edge(self) -> None:
+        model = self.model()
+        for link in model["links"]:
+            if link["id"] == "l_idle_start":
+                link["priority"] = 1
+        self.assertIn("priority-not-terminal", reasons(model))
+
+    def test_machine_requires_tick(self) -> None:
+        model = self.model()
+        remove(model, "fsm_tick")
+        self.assertIn("machine-without-tick", reasons(model))
 
 
 class ResolveNegativeTest(unittest.TestCase):

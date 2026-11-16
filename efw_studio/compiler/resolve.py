@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Mapping
 
@@ -45,6 +46,8 @@ BINDING_ROLES = frozenset({"adapter", "preset"})
 DATA = "data"
 EVENT = "event"
 NUMERIC_TYPES = frozenset({"i8", "u8", "i16", "u16", "i32", "u32", "f32"})
+STATE_TYPES = frozenset({"state.state", "state.branch"})
+_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
 
 @dataclass(frozen=True)
@@ -149,6 +152,7 @@ class _Resolver:
         self._validate_links()
         self._assign_tasks()
         self._check_topic_runtime()
+        self._validate_state_groups()
         self._build_slots()
         self._check_records()
         return ResolvedGraph(
@@ -1293,6 +1297,211 @@ class _Resolver:
                     "subscriber-poll-not-tick",
                     node_id=node_id,
                 )
+
+
+    def _validate_state_groups(self) -> None:
+        groups: dict[tuple[str, str], dict[str, list[str]]] = {}
+        for node_id in sorted(self.nodes):
+            node = self.nodes[node_id]
+            if node["type"] not in STATE_TYPES:
+                continue
+            module = node.get("parent")
+            if not isinstance(module, str):
+                continue
+            machine = node["props"].get("machine", "")
+            if not isinstance(machine, str) or not machine:
+                self.error(
+                    EFW0321,
+                    f"状态节点 {node_id} 缺少 machine",
+                    "同组状态与分支必须声明相同的状态组名",
+                    "machine-missing",
+                    node_id=node_id,
+                )
+                continue
+            if not _ID_RE.match(machine):
+                self.error(
+                    EFW0321,
+                    f"状态组名 {machine} 不合法",
+                    "状态组名以小写字母开头，只含小写字母、数字和下划线",
+                    "machine-invalid",
+                    node_id=node_id,
+                )
+                continue
+            group = groups.setdefault((module, machine), {"states": [], "branches": []})
+            group["states" if node["type"] == "state.state" else "branches"].append(node_id)
+
+        for (module, machine), group in sorted(groups.items()):
+            states = sorted(group["states"])
+            branches = sorted(group["branches"])
+            if not states:
+                self.error(
+                    EFW0321,
+                    f"状态组 {module}/{machine} 没有 state.state",
+                    "每个状态组至少需要一个状态节点",
+                    "state-missing",
+                    node_id=branches[0] if branches else module,
+                )
+                continue
+            initial = [
+                node_id for node_id in states if self.nodes[node_id]["props"].get("initial") is True
+            ]
+            if len(initial) != 1:
+                self.error(
+                    EFW0321,
+                    f"状态组 {module}/{machine} 必须且只能有一个初始状态",
+                    "把一个 state.state 的 initial 设为 true，其余保持 false",
+                    "initial-count",
+                    node_id=states[0],
+                )
+            if not self._children(module, "task.tick"):
+                self.error(
+                    EFW0321,
+                    f"状态组 {module}/{machine} 所在模块没有 task.tick",
+                    "状态机每个 release 执行一次，必须归属周期任务",
+                    "machine-without-tick",
+                    node_id=states[0],
+                )
+            outgoing: dict[tuple[str, str], list[Mapping]] = {}
+            incoming: dict[tuple[str, str], list[Mapping]] = {}
+            for link in self.links:
+                if link.get("kind") != "transition":
+                    continue
+                source = link.get("from") or {}
+                target = link.get("to") or {}
+                if source.get("node") not in states + branches:
+                    continue
+                outgoing.setdefault((source.get("node"), source.get("port")), []).append(link)
+                incoming.setdefault((target.get("node"), target.get("port")), []).append(link)
+            for state in states:
+                routes = outgoing.get((state, "run"), [])
+                if len(routes) > 1:
+                    self.error(
+                        EFW0321,
+                        f"状态 {state}.run 有多个下游",
+                        "用一个 state.branch 汇总条件，不要让 run 直接分叉",
+                        "state-run-fanout",
+                        node_id=state,
+                    )
+                for link in routes:
+                    target = link.get("to") or {}
+                    target_type = self.nodes.get(target.get("node"), {}).get("type")
+                    if not (
+                        (target_type == "state.state" and target.get("port") == "enter")
+                        or (target_type == "state.branch" and target.get("port") == "in")
+                    ):
+                        self.error(
+                            EFW0321,
+                            f"{state}.run 只能连接 state.enter 或 branch.in",
+                            "中间分支用 state.branch 表示",
+                            "state-run-target",
+                            link_id=link.get("id"),
+                            node_id=state,
+                        )
+            for branch in branches:
+                inputs = incoming.get((branch, "in"), [])
+                if len(inputs) != 1:
+                    self.error(
+                        EFW0321,
+                        f"状态分支 {branch} 必须且只能接收一个 state.run",
+                        "把一个状态的 run 连接到 branch.in",
+                        "branch-input-count",
+                        node_id=branch,
+                    )
+                elif (inputs[0].get("from") or {}).get("port") != "run":
+                    self.error(
+                        EFW0321,
+                        f"{branch}.in 只能接收 state.run",
+                        "分支输入必须来自状态的 run 端口",
+                        "branch-input-source",
+                        node_id=branch,
+                    )
+                props = self.nodes[branch]["props"]
+                events = {}
+                for port, prop in (("true", "true_event"), ("false", "false_event")):
+                    value = props.get(prop, "")
+                    if not isinstance(value, str) or not value:
+                        events[port] = None
+                        continue
+                    if not _ID_RE.match(value):
+                        self.error(
+                            EFW0321,
+                            f"{branch} 的事件名 {value} 不合法",
+                            "事件名以小写字母开头，只含小写字母、数字和下划线",
+                            "event-name-invalid",
+                            node_id=branch,
+                        )
+                        continue
+                    events[port] = value
+                if events.get("true") is None and events.get("false") is None:
+                    self.error(
+                        EFW0321,
+                        f"状态分支 {branch} 至少需要一个事件条件",
+                        "填写 true_event 或 false_event；未填写的出口是默认路径",
+                        "branch-without-event",
+                        node_id=branch,
+                    )
+                targets: dict[str, set[str]] = {"true": set(), "false": set()}
+                for port in ("true", "false"):
+                    routes = outgoing.get((branch, port), [])
+                    if len(routes) > 1:
+                        self.error(
+                            EFW0321,
+                            f"{branch}.{port} 只能连接一个状态",
+                            "一个分支出口只保留一条迁移",
+                            "branch-fanout",
+                            node_id=branch,
+                        )
+                    for link in routes:
+                        target = link.get("to") or {}
+                        target_node = target.get("node")
+                        target_type = self.nodes.get(target_node, {}).get("type")
+                        if target_type != "state.state" or target.get("port") != "enter":
+                            self.error(
+                                EFW0321,
+                                f"{branch}.{port} 只能连接 state.enter",
+                                "分支出口指向同一状态组内的状态",
+                                "branch-target",
+                                link_id=link.get("id"),
+                                node_id=branch,
+                            )
+                            continue
+                        targets[port].add(str(target_node))
+                if targets["true"] & targets["false"]:
+                    self.error(
+                        EFW0321,
+                        f"状态分支 {branch} 的 true/false 不能汇入同一状态",
+                        "让两个出口连接不同状态，或删除多余路径",
+                        "branch-same-target",
+                        node_id=branch,
+                    )
+            for state in states:
+                for link in incoming.get((state, "enter"), []):
+                    source = link.get("from") or {}
+                    source_type = self.nodes.get(source.get("node"), {}).get("type")
+                    allowed = (source_type == "state.state" and source.get("port") == "run") or (
+                        source_type == "state.branch" and source.get("port") in ("true", "false")
+                    )
+                    if not allowed:
+                        self.error(
+                            EFW0321,
+                            f"{state}.enter 的来源不合法",
+                            "进入端口只接收 state.run 或 branch.true/false",
+                            "enter-source",
+                            link_id=link.get("id"),
+                            node_id=state,
+                        )
+            for link in self.links:
+                if link.get("kind") != "transition" or "priority" not in link:
+                    continue
+                target_port = (link.get("to") or {}).get("port")
+                if target_port != "enter":
+                    self.error(
+                        EFW0321,
+                        "priority 只允许写在最终指向 state.enter 的迁移边",
+                        "中间 state.run → branch.in 不接受 priority",
+                        "priority-not-terminal",
+                        link_id=link.get("id"),
+                    )
 
 
 def resolve_model(

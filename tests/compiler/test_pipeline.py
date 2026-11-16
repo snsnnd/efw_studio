@@ -303,5 +303,23 @@ class TopicCodegenTest(unittest.TestCase):
         self.assertIn("efw_spsc_channel_pop_owned(&efw_topic_q_bus", app)
 
 
+    def test_state_region_generates_priority_and_pending(self) -> None:
+        from efw_studio.cli import load_snapshot
+
+        project = REPO / "schemas" / "fixtures" / "state_demo_project"
+        result = compile_project(load_snapshot(project))
+        self.assertTrue(result.ok, msg="\n".join(item.message for item in result.diagnostics))
+        content = {item.name: item.content for item in result.artifacts}
+        header = content["generated/efw_generated.h"]
+        app = content["generated/efw_app.c"]
+        self.assertIn("#define EFW_GENERATED_FSM_MAIN_MACHINE 0u", header)
+        self.assertIn("#define EFW_GENERATED_FSM_MAIN_EVENT_RESET 0u", header)
+        self.assertIn("efw_generated_state_post(uint16_t machine_index, uint16_t event_index);", header)
+        self.assertIn("static void efw_state_step_fsm_main(void)", app)
+        self.assertIn("case EFW_STATE_FSM_MAIN_IDLE:", app)
+        self.assertIn("pending &= ~(1u << 1u);", app)
+        self.assertIn("efw_state_step_fsm_main();", app)
+
+
 if __name__ == "__main__":
     unittest.main()

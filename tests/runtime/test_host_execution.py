@@ -255,6 +255,74 @@ int main(void)
 '''
 
 
+STATE_HARNESS = r'''#include <stdio.h>
+
+#include "efw/efw.h"
+#include "efw/core/lifecycle.h"
+#include "efw/platform/host.h"
+#include "efw_generated.h"
+#include "internal/scheduler.h"
+
+static uint32_t g_now_ms;
+
+static uint32_t clock_ms(void *user)
+{
+    (void)user;
+    return g_now_ms;
+}
+
+static uint32_t clock_us(void *user)
+{
+    (void)user;
+    return g_now_ms * 1000u;
+}
+
+static void report(const char *label)
+{
+    printf("%s state=%u\n", label,
+           (unsigned)efw_generated_state_current(EFW_GENERATED_FSM_MAIN_MACHINE));
+}
+
+int main(void)
+{
+    if (efw_init() != EFW_OK) return 1;
+    if (efw_platform_host_init() != EFW_OK) return 2;
+    if (efw_scheduler_set_time_providers(clock_ms, clock_us, NULL) != EFW_OK) return 3;
+    if (efw_generated_prepare() != EFW_OK) return 4;
+    if (efw_generated_configure() != EFW_OK) return 5;
+    if (efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) != EFW_OK) return 6;
+    if (efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING) != EFW_OK) return 7;
+
+    g_now_ms = 50u;
+    efw_scheduler_tick(0u);
+    report("t=50");
+
+    if (efw_generated_state_post(EFW_GENERATED_FSM_MAIN_MACHINE,
+                                 EFW_GENERATED_FSM_MAIN_EVENT_START) != EFW_OK) return 8;
+    g_now_ms = 100u;
+    efw_scheduler_tick(0u);
+    report("t=100");
+
+    if (efw_generated_state_post(EFW_GENERATED_FSM_MAIN_MACHINE,
+                                 EFW_GENERATED_FSM_MAIN_EVENT_STOP) != EFW_OK) return 9;
+    if (efw_generated_state_post(EFW_GENERATED_FSM_MAIN_MACHINE,
+                                 EFW_GENERATED_FSM_MAIN_EVENT_RESET) != EFW_OK) return 10;
+    g_now_ms = 150u;
+    efw_scheduler_tick(0u);
+    report("t=150");
+
+    g_now_ms = 200u;
+    efw_scheduler_tick(0u);
+    report("t=200");
+
+    g_now_ms = 250u;
+    efw_scheduler_tick(0u);
+    report("t=250");
+    return 0;
+}
+'''
+
+
 def _detect_compiler() -> list[str] | None:
     """返回编译命令前缀：本机 gcc 或 WSL 内的 gcc。"""
     for prefix in (["gcc"], ["wsl", "-e", "gcc"]):
@@ -402,4 +470,16 @@ class QueueTopicTest(HostCase):
         "t=30 records=0 last=0.0",
         "t=40 records=0 last=0.0",
         "t=50 records=1 last=1.0",
+    ]
+
+
+class StateMachineTest(HostCase):
+    project = REPO / "schemas" / "fixtures" / "state_demo_project"
+    harness = STATE_HARNESS
+    expected = [
+        "t=50 state=0",
+        "t=100 state=1",
+        "t=150 state=2",
+        "t=200 state=1",
+        "t=250 state=0",
     ]
