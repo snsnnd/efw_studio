@@ -57,6 +57,7 @@ export interface ResolvedNode {
   role: "structural" | "primitive" | "adapter" | "preset" | "native" | "algorithm";
   parent?: Id;
   task_id?: string;
+  init_after?: Id[];
   props: {
     [k: string]: string | number | boolean;
   };

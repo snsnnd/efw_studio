@@ -15,6 +15,7 @@ REPO = Path(__file__).resolve().parents[2]
 FIXTURE = REPO / "schemas" / "fixtures" / "sensor_demo.efw.json"
 TOPIC_FIXTURE = REPO / "schemas" / "fixtures" / "topic_latest_project" / "efw.json"
 STATE_FIXTURE = REPO / "schemas" / "fixtures" / "state_demo_project" / "efw.json"
+LIFECYCLE_FIXTURE = REPO / "schemas" / "fixtures" / "lifecycle_demo_project" / "efw.json"
 REGISTRY, REGISTRY_DIAGNOSTICS = load_registry()
 FINGERPRINT = "0" * 64
 
@@ -344,6 +345,24 @@ class StatePlanTest(unittest.TestCase):
                 ("l_start_false", "idle", "idle", None, 2),
             ],
         )
+
+
+class LifecyclePlanTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.assertEqual(REGISTRY_DIAGNOSTICS, ())
+        model = json.loads(LIFECYCLE_FIXTURE.read_text(encoding="utf-8"))
+        self.plan, self.diagnostics, self.resolve_diagnostics = plan_for(model)
+
+    def test_module_init_after_orders_initialization(self) -> None:
+        self.assertEqual(self.resolve_diagnostics, ())
+        self.assertEqual(self.diagnostics, ())
+        initialization = self.plan["initialization"]
+        self.assertEqual(initialization["module_order"], ["zzz_mod", "aaa_mod"])
+        self.assertEqual([item["module"] for item in initialization["modules"]], ["zzz_mod", "aaa_mod"])
+        self.assertEqual(initialization["modules"][0]["task_init"]["id"], "init/zzz_mod/z_boot")
+        self.assertEqual(initialization["modules"][0]["binding_order"], ["sa", "z_boot_action"])
+        self.assertEqual(self.plan["shutdown"], ["aaa_mod/sb", "aaa_mod/a_boot_action", "zzz_mod/z_boot_action", "zzz_mod/sa"])
+        self.assertEqual(validate_execution_plan(self.plan), ())
 
 
 class PlanDiagnosticsTest(unittest.TestCase):

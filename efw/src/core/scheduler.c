@@ -107,6 +107,19 @@ static efw_status_t scheduler_require_tickable_state(void)
         : EFW_OK;
 }
 
+/* Unregister is a quiescent cleanup operation: CONFIGURING, or a stopped
+ * MAINTENANCE/SAFE_STOP boundary where no tick can run concurrently. */
+static efw_status_t scheduler_require_unregister(void)
+{
+    efw_lifecycle_state_t state = efw_lifecycle_get_state();
+    if (state == EFW_LIFECYCLE_RESET) return EFW_ERR_NOT_READY;
+    return state == EFW_LIFECYCLE_CONFIGURING
+        || state == EFW_LIFECYCLE_MAINTENANCE
+        || state == EFW_LIFECYCLE_SAFE_STOP
+        ? EFW_OK
+        : EFW_ERR_INVALID_STATE;
+}
+
 static efw_status_t scheduler_require_tickable(void)
 {
     /* Tick is the scheduler's bounded execution entry point and may be driven
@@ -391,7 +404,7 @@ efw_status_t efw_scheduler_register_descriptor_at(
 
 // 注销任务
 efw_status_t efw_scheduler_unregister(const char *name) {
-    efw_status_t lifecycle_status = efw_lifecycle_require_configuring();
+    efw_status_t lifecycle_status = scheduler_require_unregister();
     efw_platform_critical_state_t critical_state;
     if (lifecycle_status != EFW_OK) return lifecycle_status;
     if (!efw_name_valid(name)) return EFW_ERR_INVALID;

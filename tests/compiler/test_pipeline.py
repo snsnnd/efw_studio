@@ -321,5 +321,24 @@ class TopicCodegenTest(unittest.TestCase):
         self.assertIn("efw_state_step_fsm_main();", app)
 
 
+    def test_lifecycle_generates_init_task_init_and_reverse_stop(self) -> None:
+        from efw_studio.cli import load_snapshot
+
+        project = REPO / "schemas" / "fixtures" / "lifecycle_demo_project"
+        result = compile_project(load_snapshot(project))
+        self.assertTrue(result.ok, msg="\n".join(item.message for item in result.diagnostics))
+        content = {item.name: item.content for item in result.artifacts}
+        app = content["generated/efw_app.c"]
+        configure = app[app.index("efw_generated_configure"):app.index("efw_generated_shutdown")]
+        self.assertLess(configure.index("init_a();"), configure.index("efw_init_zzz_mod_z_boot(NULL)"))
+        self.assertLess(configure.index("efw_init_zzz_mod_z_boot(NULL)"), configure.index("init_b();"))
+        self.assertLess(configure.index("init_b();"), configure.index("efw_init_aaa_mod_a_boot(NULL)"))
+        self.assertLess(configure.index("efw_init_aaa_mod_a_boot(NULL)"), configure.index("register_descriptor"))
+        cleanup = app[app.index("efw_generated_cleanup"):app.index("efw_generated_configure")]
+        self.assertLess(cleanup.index("stop_b();"), cleanup.index("stop_a();"))
+        schedule = json.loads(content["generated/schedule.json"])
+        self.assertEqual(schedule["initialization"]["module_order"], ["zzz_mod", "aaa_mod"])
+
+
 if __name__ == "__main__":
     unittest.main()

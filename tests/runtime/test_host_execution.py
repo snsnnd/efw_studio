@@ -323,6 +323,71 @@ int main(void)
 '''
 
 
+LIFECYCLE_HARNESS = r'''#include <stdio.h>
+
+#include "efw/efw.h"
+#include "efw/core/lifecycle.h"
+#include "efw/platform/host.h"
+#include "efw_generated.h"
+#include "internal/scheduler.h"
+
+int efw_demo_log_count(void);
+int efw_demo_log_at(int index);
+
+static uint32_t g_now_ms;
+
+static uint32_t clock_ms(void *user)
+{
+    (void)user;
+    return g_now_ms;
+}
+
+static uint32_t clock_us(void *user)
+{
+    (void)user;
+    return g_now_ms * 1000u;
+}
+
+static void report_log(const char *label)
+{
+    int count = efw_demo_log_count();
+    int index;
+    printf("%s=", label);
+    for (index = 0; index < count; ++index) {
+        printf("%s%d", index == 0 ? "" : ",", efw_demo_log_at(index));
+    }
+    printf("\n");
+}
+
+int main(void)
+{
+    efw_status_t status;
+
+    if (efw_init() != EFW_OK) return 1;
+    if (efw_platform_host_init() != EFW_OK) return 2;
+    if (efw_scheduler_set_time_providers(clock_ms, clock_us, NULL) != EFW_OK) return 3;
+    if (efw_generated_prepare() != EFW_OK) return 4;
+
+    status = efw_generated_configure();
+    printf("configure=%d\n", (int)status);
+    report_log("configure_log");
+
+    if (status == EFW_OK) {
+        if (efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) != EFW_OK) return 5;
+        if (efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING) != EFW_OK) return 6;
+        g_now_ms = 10u;
+        efw_scheduler_tick(0u);
+        if (efw_lifecycle_transition(EFW_LIFECYCLE_MAINTENANCE) != EFW_OK) return 7;
+    }
+
+    status = efw_generated_shutdown();
+    printf("shutdown=%d\n", (int)status);
+    report_log("shutdown_log");
+    return 0;
+}
+'''
+
+
 def _detect_compiler() -> list[str] | None:
     """返回编译命令前缀：本机 gcc 或 WSL 内的 gcc。"""
     for prefix in (["gcc"], ["wsl", "-e", "gcc"]):
@@ -482,4 +547,26 @@ class StateMachineTest(HostCase):
         "t=150 state=2",
         "t=200 state=1",
         "t=250 state=0",
+    ]
+
+
+class LifecycleOrderTest(HostCase):
+    project = REPO / "schemas" / "fixtures" / "lifecycle_demo_project"
+    harness = LIFECYCLE_HARNESS
+    expected = [
+        "configure=0",
+        "configure_log=1,2,3,4",
+        "shutdown=0",
+        "shutdown_log=1,2,3,4,8,9",
+    ]
+
+
+class LifecycleRollbackTest(HostCase):
+    project = REPO / "schemas" / "fixtures" / "lifecycle_fail_project"
+    harness = LIFECYCLE_HARNESS
+    expected = [
+        "configure=-1",
+        "configure_log=1,2,3,9",
+        "shutdown=0",
+        "shutdown_log=1,2,3,9",
     ]

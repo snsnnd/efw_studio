@@ -73,6 +73,10 @@
         },
         "parent": { "$ref": "#/$defs/id" },
         "task_id": { "type": "string", "minLength": 1, "maxLength": 96 },
+        "init_after": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/id" }
+        },
         "props": {
           "type": "object",
           "additionalProperties": { "type": ["string", "number", "boolean"] }

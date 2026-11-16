@@ -1,0 +1,120 @@
+{
+  "version": 2,
+  "name": "lifecycle_fail_demo",
+  "tick_ms": 1,
+  "platform": { "kind": "host", "profile": "host_default" },
+  "components": [
+    { "id": "zzz_mod", "type": "module", "source_dir": "src/zzz" },
+    {
+      "id": "z_tick",
+      "type": "task.tick",
+      "parent": "zzz_mod",
+      "props": { "period_ms": 10, "budget_us": 500, "deadline_ms": 10 }
+    },
+    {
+      "id": "z_boot",
+      "type": "task.init",
+      "parent": "zzz_mod"
+    },
+    {
+      "id": "z_boot_action",
+      "type": "system.action",
+      "parent": "zzz_mod",
+      "bindings": {
+        "run": { "function": "boot_a_fn", "args": [], "returns": { "kind": "void" } }
+      }
+    },
+    {
+      "id": "sa",
+      "type": "sensor.custom",
+      "parent": "zzz_mod",
+      "ports": {
+        "inputs": [],
+        "outputs": [{ "name": "value", "value_type": "f32", "label": "值" }]
+      },
+      "bindings": {
+        "init": { "function": "init_a", "args": [], "returns": { "kind": "void" } },
+        "run": {
+          "function": "read_a",
+          "args": [],
+          "returns": { "kind": "value", "port": "value" }
+        },
+        "stop": { "function": "stop_a", "args": [], "returns": { "kind": "void" } }
+      }
+    },
+    {
+      "id": "aaa_mod",
+      "type": "module",
+      "source_dir": "src/aaa",
+      "init_after": ["zzz_mod"]
+    },
+    {
+      "id": "a_tick",
+      "type": "task.tick",
+      "parent": "aaa_mod",
+      "props": { "period_ms": 10, "budget_us": 500, "deadline_ms": 10 }
+    },
+    {
+      "id": "a_boot",
+      "type": "task.init",
+      "parent": "aaa_mod"
+    },
+    {
+      "id": "a_boot_action",
+      "type": "system.action",
+      "parent": "aaa_mod",
+      "bindings": {
+        "run": { "function": "boot_b_fn", "args": [], "returns": { "kind": "void" } }
+      }
+    },
+    {
+      "id": "sb",
+      "type": "sensor.custom",
+      "parent": "aaa_mod",
+      "ports": {
+        "inputs": [],
+        "outputs": [{ "name": "value", "value_type": "f32", "label": "值" }]
+      },
+      "bindings": {
+        "init": { "function": "init_b", "args": [], "returns": { "kind": "status" } },
+        "run": {
+          "function": "read_b",
+          "args": [],
+          "returns": { "kind": "value", "port": "value" }
+        },
+        "stop": { "function": "stop_b", "args": [], "returns": { "kind": "void" } }
+      }
+    }
+  ],
+  "links": [
+    {
+      "id": "l_z_tick",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "z_tick", "port": "tick" },
+      "to": { "node": "sa", "port": "run" }
+    },
+    {
+      "id": "l_z_boot",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "z_boot", "port": "init" },
+      "to": { "node": "z_boot_action", "port": "run" }
+    },
+    {
+      "id": "l_a_tick",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "a_tick", "port": "tick" },
+      "to": { "node": "sb", "port": "run" }
+    },
+    {
+      "id": "l_a_boot",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "a_boot", "port": "init" },
+      "to": { "node": "a_boot_action", "port": "run" }
+    }
+  ],
+  "slots": []
+}

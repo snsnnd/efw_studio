@@ -510,7 +510,7 @@ class _Codegen:
         lines: list[str] = []
         seen: set[str] = set()
         for (node_id, phase), entry in sorted(self.bindings.items()):
-            if phase != "run" or entry["binding"]["function"] in seen:
+            if entry["binding"]["function"] in seen:
                 continue
             seen.add(entry["binding"]["function"])
             signature = entry["signature"]
@@ -924,39 +924,200 @@ class _Codegen:
             )
         return lines
 
+    def _binding_call(self, node_id: str, phase: str) -> str | None:
+        binding = self.bindings.get((node_id, phase))
+        if binding is None:
+            return None
+        node = self.nodes[node_id]
+        if not self._check_signature(node, binding):
+            return None
+        args: list[str] = []
+        for item in sorted(binding["binding"]["args"], key=lambda entry: entry["param"]):
+            source = item["source"]
+            if source["kind"] == "prop":
+                args.append(_prop_literal(node.get("props", {}).get(source["name"])))
+            elif source["kind"] == "context":
+                self.error(
+                    EFW0340,
+                    f"节点 {node_id} 的 {phase} 绑定 context 生成尚未实现",
+                    "lifecycle 绑定先只用 prop 参数",
+                    "context-unsupported",
+                    node_id=node_id,
+                )
+                return None
+            else:
+                self.error(
+                    EFW0211,
+                    f"节点 {node_id} 的 {phase} 绑定依赖运行期数据",
+                    "init/stop 只允许 context 或 prop 参数",
+                    "lifecycle-data-arg",
+                    node_id=node_id,
+                )
+                return None
+        return f"{binding['binding']['function']}({', '.join(args)})"
+
+    def _lifecycle_nodes(self) -> list[dict]:
+        entries: list[dict] = []
+        for module_entry in self.plan["initialization"]["modules"]:
+            for node_id in module_entry["binding_order"]:
+                init = self.bindings.get((node_id, "init"))
+                stop = self.bindings.get((node_id, "stop"))
+                if init is None and stop is None:
+                    continue
+                entries.append(
+                    {
+                        "module": module_entry["module"],
+                        "node": node_id,
+                        "init": init,
+                        "stop": stop,
+                    }
+                )
+        return entries
+
+    def _unregister_lines(self, count: int) -> list[str]:
+        lines: list[str] = []
+        tasks = self.plan["task_order"]
+        for index in range(min(count, len(tasks)) - 1, -1, -1):
+            lines.append(f"    if (efw_task_registered_{index})")
+            lines.append("    {")
+            lines.append(f'        current = efw_scheduler_unregister("{tasks[index]}");')
+            lines.append("        efw_task_registered_" + str(index) + " = 0u;")
+            lines.append("        if (current != EFW_OK && status == EFW_OK) status = current;")
+            lines.append("    }")
+        return lines
+
     def _lifecycle(self, functions: list[tuple[Mapping[str, object], str]]) -> list[str]:
         prepare = self._channel_prepare()
-        lines = [
-            "efw_status_t efw_generated_prepare(void)",
-            "{",
-        ]
+        lifecycle = self._lifecycle_nodes()
+        tasks = self.plan["task_order"]
+        lines: list[str] = []
+        for entry in lifecycle:
+            lines.append(f"static uint8_t efw_lifecycle_{entry['node']};")
+        for index in range(len(tasks)):
+            lines.append(f"static uint8_t efw_task_registered_{index};")
+        lines.extend(
+            [
+                "static uint8_t efw_configure_done;",
+                "static uint8_t efw_configure_failed;",
+                "static uint8_t efw_shutdown_done;",
+                "static efw_status_t efw_shutdown_status;",
+                "",
+            ]
+        )
+
+        lines.extend(["efw_status_t efw_generated_prepare(void)", "{"])
         if prepare:
             lines.append("    efw_status_t status;")
             lines.extend(prepare)
-        lines.extend(
-            [
-                "    return EFW_OK;",
-                "}",
-                "",
-                "efw_status_t efw_generated_configure(void)",
-                "{",
-                "    efw_status_t status;",
-            ]
-        )
-        for _, name in functions:
-            lines.append(f"    status = efw_scheduler_register_descriptor(&g_desc_{name});")
+        lines.extend(["    return EFW_OK;", "}", ""])
+
+        stops = [entry for entry in lifecycle if entry["stop"] is not None]
+        lines.extend(["static efw_status_t efw_generated_cleanup(void)", "{"])
+        if stops:
+            lines.append("    efw_status_t status = EFW_OK;")
+            lines.append("    efw_status_t current;")
+        for entry in reversed(lifecycle):
+            lines.append(f"    if (efw_lifecycle_{entry['node']})")
+            lines.append("    {")
+            lines.append(f"        efw_lifecycle_{entry['node']} = 0u;")
+            call = self._binding_call(entry["node"], "stop") if entry["stop"] is not None else None
+            if call is not None:
+                returns = entry["stop"]["binding"]["returns"]["kind"]
+                if returns == "status":
+                    lines.append(f"        current = {call};")
+                    lines.append("        if (current != EFW_OK && status == EFW_OK) status = current;")
+                else:
+                    lines.append(f"        {call};")
+            lines.append("    }")
+        if stops:
+            lines.append("    return status;")
+        else:
+            lines.append("    return EFW_OK;")
+        lines.extend(["}", ""])
+
+        lines.extend(["efw_status_t efw_generated_configure(void)", "{"])
+        if lifecycle or tasks:
+            lines.append("    efw_status_t status;")
+        if tasks:
+            lines.append("    efw_status_t current;")
+        lines.append("    if (efw_configure_done) return EFW_ERR_ALREADY_EXISTS;")
+        lines.append("    if (efw_configure_failed) return EFW_ERR_INVALID_STATE;")
+        for module_entry in self.plan["initialization"]["modules"]:
+            for node_id in module_entry["binding_order"]:
+                entry = next((item for item in lifecycle if item["node"] == node_id), None)
+                if entry is None or entry["init"] is None:
+                    continue
+                call = self._binding_call(node_id, "init")
+                if call is None:
+                    lines.append("    efw_generated_cleanup();")
+                    lines.append("    efw_configure_failed = 1u;")
+                    lines.append("    return EFW_ERR_INVALID;")
+                    break
+                returns = entry["init"]["binding"]["returns"]["kind"]
+                if returns == "status":
+                    lines.append(f"    status = {call};")
+                    lines.append("    if (status != EFW_OK)")
+                    lines.append("    {")
+                    lines.append("        efw_generated_cleanup();")
+                    lines.append("        efw_configure_failed = 1u;")
+                    lines.append("        return status;")
+                    lines.append("    }")
+                else:
+                    lines.append(f"    {call};")
+                lines.append(f"    efw_lifecycle_{node_id} = 1u;")
+            for node_id in module_entry["binding_order"]:
+                entry = next((item for item in lifecycle if item["node"] == node_id), None)
+                if entry is not None and entry["init"] is None:
+                    lines.append(f"    efw_lifecycle_{node_id} = 1u;")
+            init = module_entry.get("task_init")
+            if init is not None:
+                root = init["id"].split("/")[2]
+                lines.append(f"    status = efw_init_{module_entry['module']}_{root}(NULL);")
+                lines.append("    if (status != EFW_OK)")
+                lines.append("    {")
+                lines.append("        efw_generated_cleanup();")
+                lines.append("        efw_configure_failed = 1u;")
+                lines.append("        return status;")
+                lines.append("    }")
+        for index, task_id in enumerate(tasks):
+            root = task_id.split("/")[2]
+            module = task_id.split("/")[1]
+            lines.append(
+                f"    status = efw_scheduler_register_descriptor(&g_desc_efw_task_{module}_{root});"
+            )
             lines.append("    if (status != EFW_OK)")
             lines.append("    {")
+            if index:
+                lines.extend(self._unregister_lines(index))
+            lines.append("        efw_generated_cleanup();")
+            lines.append("        efw_configure_failed = 1u;")
             lines.append("        return status;")
             lines.append("    }")
+            lines.append(f"    efw_task_registered_{index} = 1u;")
+        lines.append("    efw_configure_done = 1u;")
         lines.extend(["    return EFW_OK;", "}", ""])
+
+        lines.extend(["efw_status_t efw_generated_shutdown(void)", "{"])
+        if tasks:
+            lines.append("    efw_status_t status = EFW_OK;")
+            lines.append("    efw_status_t current;")
+            lines.append("    efw_status_t cleanup_status;")
+        lines.append("    if (efw_shutdown_done) return efw_shutdown_status;")
+        if tasks:
+            lines.extend(self._unregister_lines(len(tasks)))
+            lines.append("    cleanup_status = efw_generated_cleanup();")
+            lines.append("    if (status == EFW_OK) status = cleanup_status;")
+            lines.append("    efw_shutdown_done = 1u;")
+            lines.append("    efw_shutdown_status = status;")
+            lines.append("    return status;")
+        else:
+            lines.append("    efw_generated_cleanup();")
+            lines.append("    efw_shutdown_done = 1u;")
+            lines.append("    efw_shutdown_status = EFW_OK;")
+            lines.append("    return EFW_OK;")
+        lines.extend(["}", ""])
         lines.extend(
             [
-                "efw_status_t efw_generated_shutdown(void)",
-                "{",
-                "    return EFW_OK;",
-                "}",
-                "",
                 "const char *efw_generated_input_fingerprint(void)",
                 "{",
                 f'    return "{self.input_fingerprint}";',

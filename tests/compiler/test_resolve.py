@@ -281,6 +281,68 @@ class StateResolveTest(unittest.TestCase):
         self.assertIn("machine-without-tick", reasons(model))
 
 
+class LifecycleResolveTest(unittest.TestCase):
+    def model(self, init_binding: dict | None = None) -> dict:
+        components = [
+            {"id": "m", "type": "module", "source_dir": "src/m"},
+            {"id": "tick", "type": "task.tick", "parent": "m"},
+            {
+                "id": "sensor",
+                "type": "sensor.custom",
+                "parent": "m",
+                "ports": {
+                    "inputs": [{"name": "in", "value_type": "f32"}],
+                    "outputs": [{"name": "value", "value_type": "f32"}],
+                },
+                "bindings": {
+                    "run": {
+                        "function": "read_x",
+                        "args": [],
+                        "returns": {"kind": "value", "port": "value"},
+                    }
+                },
+            },
+        ]
+        if init_binding is not None:
+            components[-1]["bindings"]["init"] = init_binding
+        return {
+            "version": 2,
+            "name": "lifecycle",
+            "tick_ms": 1,
+            "platform": {"kind": "host", "profile": "host_default"},
+            "components": components,
+            "links": [],
+        }
+
+    def test_init_after_unknown_and_self(self) -> None:
+        model = self.model()
+        node(model, "m")["init_after"] = ["missing"]
+        self.assertIn("init-after-unknown", reasons(model))
+
+        model = self.model()
+        node(model, "m")["init_after"] = ["m"]
+        self.assertIn("init-after-self", reasons(model))
+
+    def test_init_after_cycle_reports_efw0322(self) -> None:
+        model = self.model()
+        model["components"].append({"id": "m2", "type": "module", "source_dir": "src/m2"})
+        node(model, "m")["init_after"] = ["m2"]
+        node(model, "m2")["init_after"] = ["m"]
+        self.assertIn("init-after-cycle", reasons(model))
+
+    def test_lifecycle_binding_cannot_read_runtime_data(self) -> None:
+        model = self.model(
+            {"function": "init_x", "args": [{"param": 0, "source": {"kind": "port", "name": "in"}}], "returns": {"kind": "void"}}
+        )
+        self.assertIn("lifecycle-data-arg", reasons(model))
+
+    def test_lifecycle_binding_cannot_return_value(self) -> None:
+        model = self.model(
+            {"function": "init_x", "args": [], "returns": {"kind": "value", "port": "value"}}
+        )
+        self.assertIn("lifecycle-value-return", reasons(model))
+
+
 class ResolveNegativeTest(unittest.TestCase):
     def test_missing_run_binding_reports_efw0210(self) -> None:
         model = fixture()

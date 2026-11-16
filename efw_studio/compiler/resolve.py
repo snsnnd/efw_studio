@@ -148,6 +148,7 @@ class _Resolver:
             )
         self._index_components()
         self._resolve_nodes()
+        self._validate_module_init_after()
         self._project_modules()
         self._validate_links()
         self._assign_tasks()
@@ -248,6 +249,13 @@ class _Resolver:
             }
             if isinstance(parent, str):
                 node["parent"] = parent
+            if definition.id == "module":
+                declared_after = component.get("init_after")
+                node["init_after"] = (
+                    sorted({item for item in declared_after if isinstance(item, str)})
+                    if isinstance(declared_after, list)
+                    else []
+                )
             self.nodes[identifier] = node
             self.inputs[identifier] = {port["name"]: port for port in inputs}
             self.outputs[identifier] = {port["name"]: port for port in outputs}
@@ -398,6 +406,50 @@ class _Resolver:
             "required": port.required,
         }
 
+    def _validate_module_init_after(self) -> None:
+        modules = set(self.module_ids())
+        state: dict[str, int] = {}
+
+        def visit(module: str, path: tuple[str, ...]) -> None:
+            if state.get(module) == 2:
+                return
+            if state.get(module) == 1:
+                cycle = path[path.index(module):] if module in path else (module,)
+                self.error(
+                    EFW0322,
+                    f"模块初始化依赖形成环：{' -> '.join(cycle + (module,))}",
+                    "删除 init_after 中的循环引用",
+                    "init-after-cycle",
+                    node_id=module,
+                )
+                return
+            state[module] = 1
+            for dependency in self.nodes[module].get("init_after", []):
+                if dependency in self.nodes:
+                    visit(dependency, path + (module,))
+            state[module] = 2
+
+        for module in sorted(modules):
+            for dependency in self.nodes[module].get("init_after", []):
+                if dependency == module:
+                    self.error(
+                        EFW0322,
+                        f"模块 {module} 不能 init_after 自己",
+                        "删除自引用",
+                        "init-after-self",
+                        node_id=module,
+                    )
+                elif dependency not in modules:
+                    self.error(
+                        EFW0322,
+                        f"模块 {module} 的 init_after 引用了不存在的模块 {dependency}",
+                        "init_after 只能引用本文件中的 module ID",
+                        "init-after-unknown",
+                        node_id=module,
+                    )
+        for module in sorted(modules):
+            visit(module, ())
+
     # ---- 绑定 -------------------------------------------------------------
     def _binding_status(
         self, identifier: str, definition: ComponentDefinition, component: Mapping[str, object]
@@ -456,6 +508,16 @@ class _Resolver:
             params.add(index)
             source = argument["source"]
             kind = source["kind"]
+            if phase != "run" and kind in ("port", "output"):
+                self.error(
+                    EFW0211,
+                    f"{phase} 绑定不能依赖运行期数据",
+                    "init/stop 只允许 context 或 prop 参数",
+                    "lifecycle-data-arg",
+                    node_id=identifier,
+                )
+                valid = False
+                continue
             if kind == "port":
                 port = inputs.get(source["name"])
                 if port is None or port["channel"] != DATA:
@@ -501,6 +563,15 @@ class _Resolver:
                 valid = False
         returns = binding["returns"]
         kind = returns["kind"]
+        if phase != "run" and kind == "value":
+            self.error(
+                EFW0211,
+                f"{phase} 绑定不能返回数据值",
+                "init/stop 只允许 void 或 status 返回",
+                "lifecycle-value-return",
+                node_id=identifier,
+            )
+            valid = False
         allowed = contract.run_returns if contract is not None else ("void", "value", "status")
         if kind not in allowed:
             self.error(

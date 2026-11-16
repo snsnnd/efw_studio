@@ -65,7 +65,9 @@ class _Planner:
 
     # ---- 入口 -------------------------------------------------------------
     def build(self) -> dict | None:
-        modules = sorted(node["id"] for node in self.graph.nodes if node["type"] == "module")
+        modules = self._module_order(
+            [node["id"] for node in self.graph.nodes if node["type"] == "module"]
+        )
         for node in self.graph.nodes:
             if node.get("parent") is None or node["type"] in STRUCTURAL_TYPES:
                 continue
@@ -109,6 +111,29 @@ class _Planner:
             return None
         return plan
 
+    def _module_order(self, modules: list[str]) -> list[str]:
+        """module.init_after 的稳定拓扑序；无依赖时按模块 ID。"""
+        members = set(modules)
+        dependencies = {
+            module: {item for item in self.nodes[module].get("init_after", []) if item in members}
+            for module in modules
+        }
+        remaining = set(modules)
+        ready = sorted(module for module in remaining if not dependencies[module])
+        order: list[str] = []
+        while remaining:
+            if not ready:
+                order.extend(sorted(remaining))
+                break
+            module = ready.pop(0)
+            remaining.discard(module)
+            order.append(module)
+            for candidate in sorted(remaining):
+                if dependencies[candidate] <= set(order) and candidate not in ready:
+                    ready.append(candidate)
+                    ready.sort()
+        return order
+
     def _binding_order(self, module: str) -> list[str]:
         return sorted(
             node_id
@@ -126,7 +151,8 @@ class _Planner:
             return None
         root = roots[0]
         task_id = f"init/{module}/{root}"
-        return self._container(task_id, root, module)
+        container = self._container(task_id, root, module)
+        return {"id": task_id, **container}
 
     def _task(self, task: Mapping[str, object]) -> dict:
         task_id = str(task["id"])

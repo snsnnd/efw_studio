@@ -43,6 +43,7 @@ class ResolvedNode(TypedDict, closed=True):
     role: Literal['structural', 'primitive', 'adapter', 'preset', 'native', 'algorithm']
     parent: NotRequired[Id]
     task_id: NotRequired[str]
+    init_after: NotRequired[list[Id]]
     props: dict[str, str | float | bool]
     inputs: list[ResolvedPort]
     outputs: list[ResolvedPort]
