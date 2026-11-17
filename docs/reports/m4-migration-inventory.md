@@ -7,8 +7,8 @@
 
 - 现有 4 个蓝图样本全部是 v1，**没有一个非空样本可以立即迁移**。
 - 唯一 `ready` 的是 `stm32_import_demo`，但它的模型只有平台元数据（components=0），不能算迁移成功。
-- 迁移前必须补齐的能力集中在三类：旧预设类型、record 转换的显式 context 声明、STM32 源码的 verified 索引。
-- record 载荷与 `payload_publish_fn/payload_subscribe_fn` 已能转换为 v2 的 record topic + hooks；转换函数仍要求显式 context 与 verified 定义。
+- 迁移前必须补齐的能力集中在两类：record 转换/绑定参数的显式 context 声明、STM32 源码的 verified 索引。
+- record 载荷与 `payload_publish_fn/payload_subscribe_fn` 已能转换为 v2 的 record topic + hooks；9 个 v1 preset 已在 v2 注册表补齐等价类型。
 - `line_car` 只有 `efw.project.json`（CLI v1 模型），按 §12.3 不计入蓝图迁移；`stm32_g431_cmd_demo` 没有蓝图模型。
 
 | 样本 | 版本 | 组件 | 模块/任务 | 话题（record） | 结果 | blocker 主因 |
@@ -16,16 +16,15 @@
 | `blink_demo` | v1 | 6 | 1/1 | 0 | BLOCKED(5) | 3 个空绑定、`scale` 属性、发布者无话题 |
 | `component_binding_demo` | v1 | 4 | 0/1 | 0 | BLOCKED(6) | 3 个函数无 verified 定义、2 条旧端口连线、`scale` |
 | `stm32_import_demo` | v1 | 0 | 0/0 | 0 | READY(empty) | 仅平台元数据 |
-| `zhixianxunji/mishiduobao_f103` | v1 | 40 | 6/6 | 3（3） | BLOCKED(28) | 9 种旧预设、3 个 record 转换缺 context、16 个函数无 verified 定义 |
+| `zhixianxunji/mishiduobao_f103` | v1 | 40 | 6/6 | 3（3） | BLOCKED(19) | 16 个函数无 verified 定义、3 个 record 转换缺 context |
 | `line_car` | CLI | - | - | - | 不计入 | `efw.project.json` 非蓝图 |
 
-汇总：蓝图 4 个（v1=4、v2=0、非法=0），就绪 1 个（空模型），blockers 39 个，CLI 工程 1 个。
+汇总：蓝图 4 个（v1=4、v2=0、非法=0），就绪 1 个（空模型），blockers 30 个，CLI 工程 1 个。
 
 blocker 分布：
 
 ```text
 binding-unverified           19
-unsupported-component-type    9
 binding-empty                 3
 context-required              3
 prop-unsupported              2
@@ -72,12 +71,20 @@ python -m efw_studio.cli migrate <project> --dry-run \
 
 `zhixianxunji` 的 3 个话题共用一个 `RobotContext`，用上述参数即可转换为 hooks；前提是相关函数先获得 verified 定义（见 3.4）。
 
-### 3.2 旧预设类型（阻塞 `zhixianxunji`，9 种）
+### 3.2 旧预设类型（已实现）
 
-`actuator.motor`、`control.line`、`input.command`、`sensor.encoder`、`sensor.imu`、`telemetry.command`、`telemetry.publish`、`ui.display`、`ui.service` 不在 v2 注册表。两个选择：
+9 个 v1 preset 已作为 `role: preset` 注册到 v2，统一 `extends: system.action`：
 
-1. 在 v2 注册表补齐等价 preset（保留类型身份，推荐）；
-2. 迁移时降级为通用适配件（会丢失 preset 语义，不推荐静默做）。
+| v1 类型 | v2 类型 | 类别 |
+|---|---|---|
+| `sensor.imu` / `sensor.encoder` / `input.command` | 同名 preset | 输入设备 |
+| `control.line` | 同名 preset | 处理逻辑 |
+| `actuator.motor` / `ui.display` / `ui.service` | 同名 preset | 输出设备 |
+| `telemetry.command` / `telemetry.publish` | 同名 preset | 通信 |
+
+v1 定义里这 9 个类型只有 `run`（event）与 `done`（event）两个控制端口，没有 data 端口，函数契约都是 `void f(void)`；`system.action` 恰好是同形状基类，因此保留类型名与标签、继承端口与绑定契约即可，不需要伪造专用组件。迁移后 `run_fn` 仍转换为 `bindings.run`，`unsupported-component-type` 全部消除。
+
+限制：preset 的 `port_policy` 为 `fixed`，实例不能再声明 data 端口；现有样本没有这种用法，若未来出现需要改用通用适配件或新增专用 preset。
 
 ### 3.3 context（阻塞 `component_binding_demo`）
 
@@ -101,7 +108,7 @@ v1 的 `first_record_pointer` 由函数卡推断，模型里没有 `context.c_ty
 ## 4. 建议顺序
 
 1. ~~**M3.5-a**：record 载荷 + 转换函数（直接解锁 `zhixianxunji` 的 3 个话题）。~~ 已完成：record 槽位/topic/codegen、topic hooks 与迁移映射。
-2. **M3.5-b**：9 个旧 preset 的 v2 等价类型（决定保留 preset 还是降级）。
+2. ~~**M3.5-b**：9 个旧 preset 的 v2 等价类型（决定保留 preset 还是降级）。~~ 已完成：同名 `role: preset` 继承 `system.action`。
 3. **M3.5-c**：绑定参数的显式 context 契约与生成（含 `RobotContext` 迁移规则）。
 4. **M3.5-d**：STM32 TU 的 verified 索引能力（目标宏/include/预处理）。
 5. 清理两个陈旧 demo，或在迁移报告中明确标注为“样本需更新”。
@@ -117,4 +124,4 @@ python -m efw_studio.cli inventory examples --json   # 机器可读
 python -m efw_studio.cli migrate examples/zhixianxunji/mishiduobao_f103 --dry-run --json
 ```
 
-对应测试：`tests/compiler/test_migration.py`（12 个用例，覆盖转换、阻断、record hooks、只读、token、盘点）。
+对应测试：`tests/compiler/test_migration.py`（13 个用例，覆盖转换、阻断、record hooks、preset、只读、token、盘点）。

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "sensor.encoder",
+  "role": "preset",
+  "label": "编码器采样",
+  "category": "输入设备",
+  "extends": "system.action",
+  "inputs": [],
+  "outputs": [],
+  "props": [],
+  "port_policy": "fixed"
+}

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "telemetry.publish",
+  "role": "preset",
+  "label": "遥测输出",
+  "category": "通信",
+  "extends": "system.action",
+  "inputs": [],
+  "outputs": [],
+  "props": [],
+  "port_policy": "fixed"
+}

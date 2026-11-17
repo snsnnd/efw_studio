@@ -14,19 +14,40 @@ from efw_studio.compiler.registry import (
 
 FROZEN_IDS = (
     "actuator.custom",
+    "actuator.motor",
+    "control.line",
     "event.publisher",
     "event.subscriber",
     "event.topic",
     "hal.gpio_in",
+    "input.command",
     "logic.if",
     "module",
     "processor.custom",
     "sensor.custom",
+    "sensor.encoder",
+    "sensor.imu",
     "state.branch",
     "state.state",
     "system.action",
     "task.init",
     "task.tick",
+    "telemetry.command",
+    "telemetry.publish",
+    "ui.display",
+    "ui.service",
+)
+
+PRESET_IDS = (
+    "actuator.motor",
+    "control.line",
+    "input.command",
+    "sensor.encoder",
+    "sensor.imu",
+    "telemetry.command",
+    "telemetry.publish",
+    "ui.display",
+    "ui.service",
 )
 
 
@@ -65,6 +86,26 @@ class BuiltInRegistryTest(unittest.TestCase):
     def test_descriptors_are_in_repo(self) -> None:
         files = sorted(path.name for path in REGISTRY_ROOT.rglob("*.json"))
         self.assertEqual(len(files), len(FROZEN_IDS))
+
+    def test_presets_inherit_system_action_ports(self) -> None:
+        registry, _ = load_registry()
+        for identifier in PRESET_IDS:
+            preset = registry.get(identifier)
+            assert preset is not None
+            self.assertEqual(preset.role, "preset")
+            self.assertEqual(preset.extends, "system.action")
+            self.assertEqual(identifier, preset.id)
+            self.assertEqual(
+                [(port.name, port.channel, port.value_type) for port in preset.inputs],
+                [("run", "event", "void")],
+            )
+            self.assertEqual(
+                [(port.name, port.channel, port.value_type) for port in preset.outputs],
+                [("done", "event", "void")],
+            )
+            self.assertIsNotNone(preset.binding_contract)
+            self.assertFalse(preset.binding_contract.context_allowed)
+        self.assertEqual(registry.get("system.action").outputs[0].name, "done")
 
 
 class InheritanceTest(unittest.TestCase):

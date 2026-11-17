@@ -2,8 +2,8 @@
 
 约束：
 - 注册表只描述契约，不含项目函数名、不注入可执行代码。
-- 首版只注册已冻结的 13 个通用/结构/原语类型与 1 个 native；其余预设由
-  resolve 明确报 EFW0200，不静默降级。
+- 首版注册 13 个通用/结构/原语类型、1 个 native 与 9 个 v1 等价 preset；
+  其余未知类型由 resolve 明确报 EFW0200，不静默降级。
 - 文档顺序不决定任何结果：定义按 id 排序后参与 registry_hash。
 """
 from __future__ import annotations

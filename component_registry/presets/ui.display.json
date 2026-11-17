@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "ui.display",
+  "role": "preset",
+  "label": "状态显示",
+  "category": "输出设备",
+  "extends": "system.action",
+  "inputs": [],
+  "outputs": [],
+  "props": [],
+  "port_policy": "fixed"
+}

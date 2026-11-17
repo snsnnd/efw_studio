@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "telemetry.command",
+  "role": "preset",
+  "label": "遥测命令",
+  "category": "通信",
+  "extends": "system.action",
+  "inputs": [],
+  "outputs": [],
+  "props": [],
+  "port_policy": "fixed"
+}

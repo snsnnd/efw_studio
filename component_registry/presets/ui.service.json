@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "ui.service",
+  "role": "preset",
+  "label": "蜂鸣器服务",
+  "category": "输出设备",
+  "extends": "system.action",
+  "inputs": [],
+  "outputs": [],
+  "props": [],
+  "port_policy": "fixed"
+}

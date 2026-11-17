@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "sensor.imu",
+  "role": "preset",
+  "label": "姿态采样",
+  "category": "输入设备",
+  "extends": "system.action",
+  "inputs": [],
+  "outputs": [],
+  "props": [],
+  "port_policy": "fixed"
+}

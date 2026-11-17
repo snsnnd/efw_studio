@@ -91,6 +91,31 @@ class MigrationDryRunTest(unittest.TestCase):
         self.assertIn("connection_sensor_value__act_in", links)
         self.assertEqual(links["connection_tick_tick__sensor_run"]["channel"], "event")
 
+    def test_v1_preset_keeps_type_and_run_binding(self) -> None:
+        model = {
+            "version": 1,
+            "name": "mig_preset",
+            "tick_ms": 1,
+            "platform": {"kind": "host"},
+            "components": [
+                {"id": "m", "type": "module", "source_dir": "src/m"},
+                {"id": "tick", "type": "task.tick", "parent": "m", "props": {"period_ms": 10}},
+                {"id": "imu", "type": "sensor.imu", "parent": "m", "props": {"run_fn": "read_imu"}},
+            ],
+            "links": [{"from": "tick.tick", "to": "imu.run"}],
+        }
+        write_model(self.root, model)
+        write_source(self.root, "src/m/code.c", "void read_imu(void);\nvoid read_imu(void) {}\n")
+        report = plan_migration(self.root)
+        self.assertTrue(report.ready, msg="\n".join(item.message for item in report.diagnostics))
+        imu = next(item for item in report.candidate["components"] if item["id"] == "imu")
+        self.assertEqual(imu["type"], "sensor.imu")
+        self.assertEqual(
+            imu["bindings"]["run"],
+            {"function": "read_imu", "args": [], "returns": {"kind": "void"}},
+        )
+        self.assertNotIn("unsupported-component-type", {item.reason for item in report.diagnostics})
+
     def test_dry_run_does_not_write(self) -> None:
         write_model(self.root, clean_model())
         write_source(self.root, "src/m/code.c", CLEAN_SOURCE)

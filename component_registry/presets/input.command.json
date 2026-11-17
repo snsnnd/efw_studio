@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "input.command",
+  "role": "preset",
+  "label": "按键命令",
+  "category": "输入设备",
+  "extends": "system.action",
+  "inputs": [],
+  "outputs": [],
+  "props": [],
+  "port_policy": "fixed"
+}

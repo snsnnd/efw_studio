@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "control.line",
+  "role": "preset",
+  "label": "循迹控制",
+  "category": "处理逻辑",
+  "extends": "system.action",
+  "inputs": [],
+  "outputs": [],
+  "props": [],
+  "port_policy": "fixed"
+}
