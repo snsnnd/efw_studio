@@ -272,10 +272,9 @@ class RealSampleApplyTest(unittest.TestCase):
         root = self.copy_sample("component_binding_demo")
         context = {"c_type": "SensorContext", "header": "src/components.h"}
         report = plan_migration(root, context=context)
-        self.assertTrue(report.ready, msg="\n".join(item.message for item in report.diagnostics))
-        self.assertTrue(report.check_ok)
+        self.assertEqual(report.source_version, 2)
         applied = apply_migration(root, token=report.token, operation_id="sample-component", context=context)
-        self.assertEqual(applied.status, "applied", msg=[item.message for item in applied.diagnostics])
+        self.assertEqual(applied.status, "noop", msg=[item.message for item in applied.diagnostics])
         snapshot = load_snapshot(root)
         self.assertTrue(check_project(snapshot).ok)
         compiled = compile_project(snapshot)
@@ -287,9 +286,9 @@ class RealSampleApplyTest(unittest.TestCase):
     def test_blink_demo_copy(self) -> None:
         root = self.copy_sample("blink_demo")
         report = plan_migration(root)
-        self.assertTrue(report.ready, msg="\n".join(item.message for item in report.diagnostics))
+        self.assertEqual(report.source_version, 2)
         applied = apply_migration(root, token=report.token, operation_id="sample-blink")
-        self.assertEqual(applied.status, "applied", msg=[item.message for item in applied.diagnostics])
+        self.assertEqual(applied.status, "noop", msg=[item.message for item in applied.diagnostics])
         self.assertTrue(check_project(load_snapshot(root)).ok)
 
     def test_zhixianxunji_copy(self) -> None:

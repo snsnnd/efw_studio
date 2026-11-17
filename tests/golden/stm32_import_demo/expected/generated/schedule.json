@@ -1,0 +1,20 @@
+{
+  "channels": [],
+  "initialization": {
+    "module_order": [],
+    "modules": []
+  },
+  "input_fingerprint": "b31d2a591d9dbf29353371834ee8a3c879edeafd71ae52da3d2c9b535bcdacef",
+  "resources": {
+    "channel_count": 0,
+    "context_count": 0,
+    "known_payload_bytes": 0,
+    "slot_count": 0,
+    "task_count": 0,
+    "unknown_items": []
+  },
+  "shutdown": [],
+  "task_order": [],
+  "tasks": [],
+  "version": 1
+}

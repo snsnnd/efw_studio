@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Blueprint, serializeBlueprint } from '../components/Blueprint';
-import { BlueprintTree } from '../components/BlueprintTree';
 import { MenuBar, type MenuDef } from '../components/MenuBar';
 import { MigrationPanel } from '../components/MigrationPanel';
 import { QuickOpen } from '../components/QuickOpen';
@@ -16,7 +14,7 @@ import { getActiveEditor } from '../editorBus';
 import { languageFor } from '../monaco';
 import { call, onEvent, RpcError } from '../rpc';
 import { useStore } from '../store';
-import type { Analysis, Diagnostic, EfwModel, FileData, Opened } from '../types';
+import type { BlueprintLayout, Diagnostic, FileData, Opened, V2Diagnostic } from '../types';
 
 interface Draft { content: string; rev: string; dirty: boolean }
 interface OutLine { at: number; text: string; error?: boolean }
@@ -53,33 +51,48 @@ function buildTree(files: string[], directories: string[] = []): TreeNode[] {
   return root;
 }
 
+/** v2 诊断 → 编辑器问题面板/Monaco 共用形状。 */
+function toEditorDiagnostic(item: V2Diagnostic): Diagnostic {
+  const at = item.file
+    ? `${item.file}${item.line ? `:${item.line}` : ''}`
+    : (item.json_pointer ?? item.node_id ?? item.code);
+  return {
+    level: item.level,
+    at,
+    message: item.message,
+    hint: item.hint,
+    file: item.file || undefined,
+    line: item.line ?? undefined,
+  };
+}
+
 export default function Editor({ project }: { project: Opened }) {
   const { closeProject, reload } = useStore();
   const modelVersion = project.model_version ?? (project.model as { version?: number }).version;
   const v2Mode = project.mode ? project.mode === 'v2' : modelVersion === 2;
+  const [v2Model, setV2Model] = useState<Record<string, unknown>>(project.model);
+  const [v2Layout, setV2Layout] = useState<BlueprintLayout>(project.layout ?? { version: 1, nodes: {}, views: {} });
+  const [v2Revisions, setV2Revisions] = useState({ model: project.revision, layout: project.layout_revision ?? '' });
   const [tabs, setTabs] = useState<string[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [files, setFiles] = useState<string[]>(project.files);
   const [directories, setDirectories] = useState<string[]>(project.directories);
   const [generated, setGenerated] = useState<string[]>(project.generated);
-  const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [panel, setPanel] = useState<'problems' | 'output' | null>(null);
   const [output, setOutput] = useState<OutLine[]>([]);
   const [newName, setNewName] = useState('');
   const [newing, setNewing] = useState(false);
   const [dirsOpen, setDirsOpen] = useState<Record<string, boolean>>({});
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [sideView, setSideView] = useState<'explorer' | 'search' | 'blueprint'>('explorer');
-  const [blueprintDraft, setBlueprintDraft] = useState<EfwModel>(project.model as unknown as EfwModel);
-  const [blueprintFocus, setBlueprintFocus] = useState<{ graphId?: string; nodeId?: string; token: number } | null>(null);
+  const [sideView, setSideView] = useState<'explorer' | 'search'>('explorer');
   const [gearOpen, setGearOpen] = useState(false);
   const [quick, setQuick] = useState<'files' | 'goto' | null>(null);
-  const [showBlueprint, setShowBlueprint] = useState(v2Mode);
-  const [showMigration, setShowMigration] = useState(false);
-  const [blueprintDirty, setBlueprintDirty] = useState(false);
+  const [showBlueprint, setShowBlueprint] = useState(true);
+  const [showMigration, setShowMigration] = useState(!v2Mode);
   const [functionCards, setFunctionCards] = useState(project.functions);
-  const blueprintSaveRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  const [v2Diagnostics, setV2Diagnostics] = useState<Diagnostic[]>([]);
+  const [checkToken, setCheckToken] = useState(0);
   const sideRef = useRef<HTMLElement | null>(null);
   const gearRef = useRef<HTMLSpanElement | null>(null);
   const [cursor, setCursor] = useState({ line: 1, col: 1 });
@@ -88,14 +101,13 @@ export default function Editor({ project }: { project: Opened }) {
   const newInputRef = useRef<HTMLInputElement | null>(null);
   const jumpTokenRef = useRef(0);
   const problemIdxRef = useRef(0);
-  // efw.json 保存后模型会变，分析始终用这份最新模型；重新载入/换项目时以磁盘为准
-  const modelRef = useRef<EfwModel>(project.model as unknown as EfwModel);
   useEffect(() => {
-    modelRef.current = project.model as unknown as EfwModel;
-    setBlueprintDraft(project.model as unknown as EfwModel);
-    setShowBlueprint(v2Mode);
-    setShowMigration(false);
-    setBlueprintDirty(false);
+    setShowBlueprint(true);
+    setShowMigration(!v2Mode);
+    setV2Model(project.model);
+    setV2Layout(project.layout ?? { version: 1, nodes: {}, views: {} });
+    setV2Revisions({ model: project.revision, layout: project.layout_revision ?? '' });
+    setV2Diagnostics([]);
   }, [project, v2Mode]);
 
   const log = useCallback((text: string, error = false) => {
@@ -110,54 +122,12 @@ export default function Editor({ project }: { project: Opened }) {
   }, [project]);
   useEffect(() => { if (newing) newInputRef.current?.focus(); }, [newing]);
 
-  const runAnalyze = useCallback(async (): Promise<Analysis | null> => {
-    if (v2Mode) return null;
-    const info = await call<Analysis>('project.analyze', { path: project.path, model: modelRef.current as unknown as Record<string, unknown> });
-    setAnalysis(info);
-    if (info.functions) setFunctionCards(info.functions);
-    if (info.diagnostics.some((d) => d.level === 'error')) setPanel((cur) => cur ?? 'problems');
-    return info;
-  }, [project.path, v2Mode]);
-
-  const ensureModuleDirectory = useCallback(async (moduleId: string, sourceDir: string) => {
-    try {
-      const result = await call<{ name: string; directories: string[] }>('project.ensure_dir', {
-        path: project.path, name: sourceDir,
-      });
-      setDirectories(result.directories);
-      log(`已创建模块源码目录 ${result.name}`);
-    } catch (e) {
-      log(`创建模块源码目录失败：${(e as Error).message}`, true);
-    }
-  }, [project.path, log]);
-
-  /** 蓝图保存：序列化后的 efw.json 内容走同一条 revision 链。 */
-  const blueprintSave = useCallback(async (content: string) => {
-    const rev = drafts['efw.json']?.rev ?? project.revision;
-    const saved = await call<FileData>('file.write', { path: project.path, name: 'efw.json', content, rev });
-    setDrafts((all) => ({ ...all, 'efw.json': { content: saved.content, rev: saved.revision, dirty: false } }));
-    const savedModel = JSON.parse(content) as EfwModel;
-    modelRef.current = savedModel;
-    setBlueprintDraft(savedModel);
-    setBlueprintDirty(false);
-    await runAnalyze();
-    setPanel('output');
-    log(`已保存 efw.json（蓝图）（${saved.revision}）`);
-  }, [drafts, project.path, project.revision, runAnalyze, log]);
-
-  const saveBlueprintDraft = useCallback(async () => {
-    if (!blueprintDirty) return;
-    await blueprintSave(serializeBlueprint(blueprintDraft));
-  }, [blueprintDirty, blueprintDraft, blueprintSave]);
-
-  // 打开项目即分析一次；之后每次保存也会重跑（C 签名诊断要跟着源码刷新）
+  // v1 只展示迁移面板；v2 诊断由蓝图页的 blueprint.check 提供。
   useEffect(() => {
     if (project.index && !project.index.fresh) {
       log(`源码索引构建中：${project.index.pending.length} 个文件待解析。`);
-      return;
     }
-    void runAnalyze().catch((e) => log(`分析失败：${(e as Error).message}`, true));
-  }, [project, runAnalyze, log]);
+  }, [project, log]);
 
   const patchDraft = useCallback((name: string, patch: Partial<Draft>) => {
     setDrafts((all) => ({ ...all, [name]: { ...all[name], ...patch } }));
@@ -165,6 +135,7 @@ export default function Editor({ project }: { project: Opened }) {
 
   const openFile = useCallback(async (name: string) => {
     setShowBlueprint(false);
+    setShowMigration(false);
     if (tabs.includes(name)) { setActive(name); setCursor({ line: 1, col: 1 }); return; }
     try {
       const data = await call<FileData>('file.read', { path: project.path, name });
@@ -203,13 +174,10 @@ export default function Editor({ project }: { project: Opened }) {
       setDrafts((all) => ({ ...all, [name]: { content: saved.content, rev: saved.revision, dirty: false } }));
       log(`已保存 ${name}（${saved.revision}）`);
       if (!files.includes(name)) setFiles((all) => [...all, name].sort());
-       if (name === 'efw.json') {
-         const savedModel = JSON.parse(draft.content) as EfwModel;
-         modelRef.current = savedModel;
-         setBlueprintDraft(savedModel);
-         setBlueprintDirty(false);
-       }
-       await runAnalyze();
+      if (name === 'efw.json') {
+        // 文本编辑模型后交给 v2 检查与画布重新载入。
+        void reload().then(() => setCheckToken((value) => value + 1));
+      }
     } catch (e) {
       const err = e as RpcError;
       log(`保存失败 ${name}：${err.message ?? (e as Error).message}`, true);
@@ -218,7 +186,7 @@ export default function Editor({ project }: { project: Opened }) {
     } finally {
       savingRef.current = false;
     }
-  }, [drafts, files, project.path, log, runAnalyze]);
+  }, [drafts, files, project.path, log, reload]);
 
   const saveActive = useCallback(async () => {
     if (active) await saveFile(active);
@@ -229,25 +197,6 @@ export default function Editor({ project }: { project: Opened }) {
       if (drafts[t]?.dirty) await saveFile(t);
     }
   }, [tabs, drafts, saveFile]);
-
-  const changeSourceProperty = useCallback(async (functionName: string, property: string, value: number | boolean) => {
-    const sourceFunction = functionCards.find((item) => item.name === functionName);
-    if (!sourceFunction) throw new Error(`未找到函数 ${functionName}`);
-    const draft = drafts[sourceFunction.file];
-    if (draft?.dirty) throw new Error(`请先保存 ${sourceFunction.file}，再修改源码属性`);
-    const file = draft ?? await call<FileData>('file.read', { path: project.path, name: sourceFunction.file });
-    const result = await call<{ file: FileData; functions: typeof functionCards }>('source.property.set', {
-      path: project.path,
-      function: functionName,
-      property,
-      value,
-      rev: file.rev,
-    });
-    if (draft) setDrafts((all) => ({ ...all, [sourceFunction.file]: { content: result.file.content, rev: result.file.revision, dirty: false } }));
-    setFunctionCards(result.functions);
-    await runAnalyze();
-    log(`已修改源码属性 ${functionName}.${property}`);
-  }, [drafts, functionCards, log, project.path, runAnalyze]);
 
   const closeTab = useCallback((name: string) => {
     const draft = drafts[name];
@@ -282,34 +231,13 @@ export default function Editor({ project }: { project: Opened }) {
     setNewing(false);
   }, [newName, tabs, log]);
 
-  /** 生成：预览 → 提交（generated/ 归工具，一键完成，两阶段协议保证不写旧预览）。 */
-  const generateNow = useCallback(async () => {
-    if (v2Mode) {
-      setShowMigration(false);
-      setShowBlueprint(true);
-      log('v2 工程请在“执行计划”中先预览，再显式提交生成。');
-      return;
-    }
-    try {
-      const textDraftDirty = !!drafts['efw.json']?.dirty;
-      if (textDraftDirty && blueprintDirty) {
-        throw new Error('efw.json 同时存在文本和蓝图未保存修改，请只保留一种编辑方式后再生成。');
-      }
-      for (const tab of tabs) {
-        if (tab !== 'efw.json' && drafts[tab]?.dirty) await saveFile(tab, true);
-      }
-      if (textDraftDirty) await saveFile('efw.json', true);
-      else if (blueprintDirty) await saveBlueprintDraft();
-      const preview = await call<{ token: string; files: { name: string; content: string }[] }>('generate.preview', { path: project.path });
-      const result = await call<{ files: string[]; generated: string[] }>('generate.commit', { path: project.path, token: preview.token });
-      setGenerated(result.generated);
-      log(`已生成：${result.files.join('、')}`);
-      setFiles((all) => all); // generated/ 组单独展示，files 不变
-    } catch (e) {
-      log(`生成失败：${(e as Error).message}`, true);
-      setPanel('output');
-    }
-  }, [blueprintDirty, drafts, project.path, saveBlueprintDraft, saveFile, tabs, log, v2Mode]);
+  /** v2 生成走蓝图页的“预览 → 显式提交”；v1 只能先迁移。 */
+  const generateNow = useCallback(() => {
+    setShowBlueprint(true);
+    setShowMigration(!v2Mode);
+    setPanel(null);
+    log(v2Mode ? '请在“蓝图 v2”中先预览，再显式提交生成。' : '请先迁移到 v2，再生成。');
+  }, [log, v2Mode]);
 
   /** 构建：cmake 子进程，日志经事件流实时进输出面板。 */
   const runBuild = useCallback(async () => {
@@ -335,18 +263,18 @@ export default function Editor({ project }: { project: Opened }) {
     else if (ev.event === 'index.start' && ev.path === project.path) log('源码索引更新中…');
     else if (ev.event === 'index.updated' && ev.path === project.path) {
       log(`源码索引已更新：${String(ev.files ?? 0)} 个文件。`);
-      void runAnalyze().catch((e) => log(`重新载入索引失败：${(e as Error).message}`, true));
+      void reload().then(() => setCheckToken((value) => value + 1));
     } else if (ev.event === 'index.error' && ev.path === project.path) {
       log(`源码索引失败：${String(ev.message ?? '未知错误')}`, true);
     }
-  }), [log, project.path, runAnalyze]);
+  }), [log, project.path, reload]);
 
   const stepProblem = useCallback((dir: 1 | -1) => {
-    const list = analysis?.diagnostics.filter((d) => d.file) ?? [];
+    const list = v2Diagnostics.filter((d) => d.file);
     if (!list.length) return;
     problemIdxRef.current = (problemIdxRef.current + dir + list.length) % list.length;
     void jumpTo(list[problemIdxRef.current]);
-  }, [analysis, jumpTo]);
+  }, [v2Diagnostics, jumpTo]);
 
   const gotoLine = useCallback((line: number) => {
     if (!active) return;
@@ -354,21 +282,19 @@ export default function Editor({ project }: { project: Opened }) {
     setCursor({ line, col: 1 });
   }, [active]);
 
-  const hasProblems = !!analysis?.diagnostics.some((d) => d.file);
+  const hasProblems = v2Diagnostics.some((d) => d.file);
 
   /** 活动栏行为照 VS Code：点非活动图标切换视图，点活动图标收起/展开侧栏。 */
-  const toggleSide = useCallback((view: 'explorer' | 'search' | 'blueprint') => {
+  const toggleSide = useCallback((view: 'explorer' | 'search') => {
     if (sideView === view && sidebarOpen) setSidebarOpen(false);
     else { setSideView(view); setSidebarOpen(true); }
   }, [sideView, sidebarOpen]);
 
-  /** 蓝图树导航：打开对应层级并选中目标。 */
-  const openBlueprint = useCallback((target?: { graphId?: string; nodeId?: string }) => {
+  const openCanvas = useCallback(() => {
     setShowBlueprint(true);
-    setSidebarOpen(true);
-    setSideView('blueprint');
-    setBlueprintFocus({ graphId: target?.graphId, nodeId: target?.nodeId, token: Date.now() });
-  }, []);
+    setShowMigration(!v2Mode);
+    setPanel(null);
+  }, [v2Mode]);
 
   const openSearch = useCallback(() => {
     setSideView('search');
@@ -397,7 +323,7 @@ export default function Editor({ project }: { project: Opened }) {
       }
       if (mod && !e.shiftKey && !e.altKey) {
         const k = e.key.toLowerCase();
-        if (k === 's') { e.preventDefault(); if (showBlueprint) void blueprintSaveRef.current(); else void saveActive(); return; }
+        if (k === 's') { e.preventDefault(); if (!showBlueprint) void saveActive(); return; }
         if (k === 'w') { e.preventDefault(); if (showBlueprint) setShowBlueprint(false); else if (active) closeTab(active); return; }
         if (k === 'b') { e.preventDefault(); setSidebarOpen((v) => !v); return; }
         if (k === 'p') { e.preventDefault(); setQuick('files'); return; }
@@ -420,23 +346,23 @@ export default function Editor({ project }: { project: Opened }) {
 
   const tree = useMemo(() => buildTree(['efw.json', ...files], directories), [files, directories]);
   const counts = useMemo(() => ({
-    errors: analysis?.diagnostics.filter((d) => d.level === 'error').length ?? 0,
-    warns: analysis?.diagnostics.filter((d) => d.level === 'warn').length ?? 0,
-  }), [analysis]);
+    errors: v2Diagnostics.filter((d) => d.level === 'error').length,
+    warns: v2Diagnostics.filter((d) => d.level === 'warn').length,
+  }), [v2Diagnostics]);
   // 活动文件的诊断 → Monaco 标记（错误/警告波浪线）
   const activeMarkers = useMemo(() => (
-    analysis && active
-      ? analysis.diagnostics
+    active
+      ? v2Diagnostics
         .filter((d) => d.file === active && d.line)
         .map((d) => ({ line: d.line as number, level: d.level, message: d.message }))
       : []
-  ), [analysis, active]);
+  ), [v2Diagnostics, active]);
   const crumbs = useMemo(() => {
     if (showMigration) return [project.name, '迁移到 v2'];
-    if (showBlueprint) return v2Mode ? [project.name, '执行计划'] : [project.name, 'efw.json', '蓝图'];
+    if (showBlueprint) return [project.name, '蓝图 v2'];
     return active ? [project.name, ...active.split('/')] : [];
-  }, [active, project.name, showBlueprint, showMigration, v2Mode]);
-  const langLabel = showMigration ? null : showBlueprint ? (v2Mode ? null : 'JSON') : !active ? null : active.endsWith('.json') ? 'JSON' : 'C';
+  }, [active, project.name, showBlueprint, showMigration]);
+  const langLabel = showMigration || showBlueprint ? null : !active ? null : active.endsWith('.json') ? 'JSON' : 'C';
 
   // 编辑类命令经 editorBus 下发给活动编辑器；没有打开文件时置灰
   const edRun = (id: string) => () => getActiveEditor()?.trigger('efw-menu', id, null);
@@ -474,7 +400,7 @@ export default function Editor({ project }: { project: Opened }) {
       { label: '移动行向上', kb: 'Alt+↑', run: edRun('editor.action.moveLinesUpAction'), disabled: !active },
     ] },
     { label: '查看', items: [
-      { label: '蓝图', run: () => openBlueprint() },
+      { label: v2Mode ? '蓝图 v2' : '迁移到 v2', run: () => openCanvas() },
       { label: '问题', kb: 'Ctrl+Shift+M', run: () => setPanel('problems') },
       { label: '输出', kb: 'Ctrl+Shift+U', run: () => setPanel('output') },
       { label: '搜索', kb: 'Ctrl+Shift+F', run: openSearch },
@@ -555,9 +481,6 @@ export default function Editor({ project }: { project: Opened }) {
 
       <div className={`body ${sidebarOpen ? '' : 'no-side'}`}>
         <nav className="activitybar" aria-label="活动栏">
-          <button className={`act ${sideView === 'blueprint' ? 'active' : ''}`} title={v2Mode ? '执行计划' : '蓝图'}
-            aria-label={v2Mode ? '执行计划' : '蓝图'} data-id="act-blueprint" hidden={v2Mode}
-            onClick={() => toggleSide('blueprint')}><DiagramIcon size={24} /></button>
           <button className={`act ${sideView === 'explorer' ? 'active' : ''}`} title="资源管理器"
             aria-label="资源管理器" data-id="act-explorer" onClick={() => toggleSide('explorer')}><FilesIcon size={24} /></button>
           <button className={`act ${sideView === 'search' ? 'active' : ''}`} title="搜索"
@@ -589,8 +512,6 @@ export default function Editor({ project }: { project: Opened }) {
         <aside ref={sideRef} tabIndex={-1} className="sidebar" aria-label="侧边栏" hidden={!sidebarOpen}>
           {sideView === 'search' ? (
             <SearchView projectPath={project.path} autoFocus onJump={(f, l, c) => void revealInFile(f, l, c)} />
-          ) : sideView === 'blueprint' ? (
-              <BlueprintTree model={blueprintDraft} currentGraphId={blueprintFocus?.graphId} onOpen={openBlueprint} />
           ) : (
             <>
           <div className="section-header">
@@ -640,16 +561,16 @@ export default function Editor({ project }: { project: Opened }) {
           <div className="tabsbar">
             <div className="tabs" role="tablist">
               <div role="tab" aria-selected={showBlueprint}
-                className={`tab pinned ${showBlueprint ? 'active' : ''} ${blueprintDirty ? 'dirty' : ''}`}
-                data-id="tab-blueprint" title={v2Mode ? '蓝图 v2 执行计划（只读）' : 'efw.json 蓝图（信号 / 数据流 / 状态机）'}
-                 onClick={() => { setShowBlueprint(true); setShowMigration(false); setPanel(null); }}>
+                className={`tab pinned ${showBlueprint ? 'active' : ''}`}
+                data-id="tab-blueprint" title={v2Mode ? '蓝图 v2（resolved 端口 + layout 坐标）' : '迁移到 v2（legacy 模型不再编辑）'}
+                 onClick={openCanvas}>
                 <span className="glyph"><DiagramIcon size={14} /></span>
-                <span className="tname">{v2Mode ? '执行计划' : '蓝图'}</span>
+                <span className="tname">{v2Mode ? '蓝图 v2' : '迁移到 v2'}</span>
               </div>
               {tabs.map((t) => (
                 <div key={t} role="tab" aria-selected={!showBlueprint && t === active}
                   className={`tab ${t === active ? 'active' : ''} ${drafts[t]?.dirty ? 'dirty' : ''}`}
-                  onClick={() => { setActive(t); setShowBlueprint(false); setCursor({ line: 1, col: 1 }); }}>
+                  onClick={() => { setActive(t); setShowBlueprint(false); setShowMigration(false); setCursor({ line: 1, col: 1 }); }}>
                   <span className="glyph">{fileGlyph(t, 14)}</span>
                   <span className="tname">{t.split('/').pop()}</span>
                   {drafts[t]?.dirty
@@ -672,31 +593,26 @@ export default function Editor({ project }: { project: Opened }) {
 
           <div className="monaco-wrap">
             {showMigration ? (
-              <MigrationPanel path={project.path} onMigrated={() => reload()} />
+              <MigrationPanel path={project.path} onMigrated={() => void reload()} />
             ) : showBlueprint ? (
-              v2Mode ? (
-                <V2PlanPanel
-                  path={project.path}
-                  layout={project.layout}
-                  layoutError={project.layout_error}
-                  layoutWarnings={project.layout_warnings}
-                  onGenerated={(list) => { setGenerated(list); setFiles((all) => all); }}
-                />
-              ) : (
-                <Blueprint
-                  model={modelRef.current as unknown as EfwModel}
-                  draft={blueprintDraft}
-                  functions={functionCards}
-                  locked={!!drafts['efw.json']?.dirty}
-                  registerSave={(fn) => { blueprintSaveRef.current = fn; }}
-                  onDirtyChange={setBlueprintDirty}
-                  onSave={(content) => blueprintSave(content)}
-                   onDraftChange={setBlueprintDraft}
-                   focus={blueprintFocus}
-                   onCreateModule={ensureModuleDirectory}
-                   onSourcePropertyChange={changeSourceProperty}
-                 />
-              )
+              <V2PlanPanel
+                path={project.path}
+                model={v2Model}
+                layout={v2Layout}
+                modelRevision={v2Revisions.model}
+                layoutRevision={v2Revisions.layout}
+                functions={functionCards}
+                layoutError={project.layout_error}
+                layoutWarnings={project.layout_warnings}
+                refreshToken={checkToken}
+                onDiagnostics={(items) => setV2Diagnostics(items.map(toEditorDiagnostic))}
+                onSaved={(next) => {
+                  setV2Model(next.model);
+                  setV2Layout(next.layout);
+                  setV2Revisions({ model: next.modelRevision, layout: next.layoutRevision });
+                }}
+                onGenerated={(list) => { setGenerated(list); setFiles((all) => all); }}
+              />
             ) : active && drafts[active] ? (
               <SourceEditor
                 key={active}
@@ -719,7 +635,7 @@ export default function Editor({ project }: { project: Opened }) {
             <div className="panel-head">
               <button className={`panel-tab ${panel === 'problems' ? 'active' : ''}`} data-id="tab-problems"
                 onClick={() => setPanel(panel === 'problems' ? null : 'problems')}>
-                问题{analysis && analysis.diagnostics.length ? <span data-id="problems-count">{analysis.diagnostics.length}</span> : null}
+                问题{v2Diagnostics.length ? <span data-id="problems-count">{v2Diagnostics.length}</span> : null}
               </button>
               <button className={`panel-tab ${panel === 'output' ? 'active' : ''}`} data-id="tab-output"
                 onClick={() => setPanel(panel === 'output' ? null : 'output')}>输出</button>
@@ -729,11 +645,9 @@ export default function Editor({ project }: { project: Opened }) {
             </div>
             {panel === 'problems' && (
               <div className="panel-body" data-id="problems-body">
-                {analysis === null
-                  ? <p className="empty-hint">正在分析…</p>
-                  : analysis.diagnostics.length === 0
-                    ? <p className="empty-hint">没有问题。模型分析通过。</p>
-                    : analysis.diagnostics.map((d, i) => (
+                {v2Diagnostics.length === 0
+                  ? <p className="empty-hint">没有问题。蓝图检查通过。</p>
+                  : v2Diagnostics.map((d, i) => (
                       <div key={i} className={`diag-row ${d.level} ${d.file ? 'clickable' : ''}`} title={d.hint}
                         data-id={d.file ? `problem-${i}` : undefined}
                         onClick={() => void jumpTo(d)}>
@@ -765,14 +679,13 @@ export default function Editor({ project }: { project: Opened }) {
           <WarningIcon size={13} /> {counts.warns}
         </span>
         <span className="right">
-          {showBlueprint && <span className="sb-item id" data-id="status-file">蓝图 · efw.json{blueprintDirty ? ' ●' : ''}</span>}
+          {showBlueprint && <span className="sb-item id" data-id="status-file">{showMigration ? '迁移到 v2' : '蓝图 v2'}</span>}
           {!showBlueprint && active && <span className="sb-item id" data-id="status-file">{drafts[active]?.dirty ? `${active} ●` : active}</span>}
           {!showBlueprint && active && <span className="sb-item">行 {cursor.line}，列 {cursor.col}</span>}
           <span className="sb-item">空格: 4</span>
           <span className="sb-item">UTF-8</span>
           <span className="sb-item">LF</span>
           {langLabel && <span className="sb-item" data-id="status-lang">{langLabel}</span>}
-          {analysis && <span className="sb-item id" title="模型 hash">{analysis.hash}</span>}
         </span>
       </footer>
 

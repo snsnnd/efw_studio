@@ -67,6 +67,7 @@ class StudioV2ServiceTest(unittest.TestCase):
         self.assertEqual(result["api_version"], 2)
         self.assertIn("project.migrate.preview", result["methods"])
         self.assertIn("generate.v2.commit", result["methods"])
+        self.assertIn("blueprint.connection.check", result["methods"])
 
     def test_v1_open_reports_legacy_mode(self) -> None:
         write_v1(self.root)

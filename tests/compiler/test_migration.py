@@ -401,7 +401,9 @@ class InventoryTest(unittest.TestCase):
         self.assertIn("blink_demo", paths)
         self.assertIn("component_binding_demo", paths)
         self.assertIn("zhixianxunji/mishiduobao_f103", paths)
-        self.assertGreaterEqual(data["totals"]["version_1"], 4)
+        self.assertGreaterEqual(data["totals"]["version_1"], 1)
+        self.assertGreaterEqual(data["totals"]["version_2"], 3)
+        self.assertGreaterEqual(data["totals"]["ready"], 3)
         self.assertEqual(
             [item["path"] for item in data["cli_projects"]], ["line_car"]
         )

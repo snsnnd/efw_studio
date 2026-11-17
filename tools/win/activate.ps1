@@ -27,5 +27,9 @@ foreach ($p in @($VenvScripts, $ArmBin)) {
 $rest = @($env:PATH -split ';' | Where-Object { $_ -and ($newPaths -notcontains $_) })
 $env:PATH = (($newPaths + $rest) -join ';')
 
+# 让 uv 在本会话使用 .venv-win：WSL 的 .venv 里有 lib64 符号链接，uv 在 Windows 上删不掉它。
+$env:UV_PROJECT_ENVIRONMENT = Join-Path $Root '.venv-win'
+
 Write-Host "[efw-win] PATH += $VenvScripts"
 Write-Host "[efw-win] PATH += $ArmBin"
+Write-Host "[efw-win] UV_PROJECT_ENVIRONMENT = $env:UV_PROJECT_ENVIRONMENT"

@@ -1110,6 +1110,8 @@ Golden 更新只是审查手段；行为测试必须独立验证真实执行，�
 **M5 阶段一实现状态（2026-11-17）**：Studio 按 `efw.json` 版本进入 `legacy/v2` 模式。v1 保留现有画布并显示迁移面板；v2 显示只读执行计划与 `generate.v2.preview/commit`，不再调用 legacy analyze/generate。RPC 新增 `service.capabilities`、`project.migrate.preview/commit`、`blueprint.check`、`generate.v2.preview/commit`。v2 画布编辑、`blueprint.save`、旧路径删除与默认示例全局切换列为 M5-b，避免后端硬切后界面不可编辑。
 
 **M5-b1 实现状态（2026-11-17）**：`layout.json` 有独立闭合 schema 与读取/警告；`blueprint.save` 已支持双 revision、operation_id 幂等、journal 回滚、`.efw/write.lock` 与 `prepared/committing` 恢复。UI 仅读取布局并展示损坏/过期警告，拖拽与画布编辑仍属于 M5-b2。
+
+**M5-b2 实现状态（2026-11-17）**：v2 页签默认进入可交互画布；节点/端口来自 `blueprint.check.resolved`，坐标与模块视图来自 `layout.json`。拖动节点只写 layout；连线先经 `blueprint.connection.check`，通过后才以 `blueprint.save` 写入 `efw.json`。检查器支持 props 与 adapter/preset 绑定编辑；主蓝图层视图不写 layout。节点新增/删除、状态机编辑与 legacy 画布删除仍不在本阶段。
 | M6 | L2、STM32 构建与资源报告；在线参数仅在独立契约冻结后加入 | 数值、权限、安全周期与目标编译门禁 |
 | M7 | flash/HIL 集成与目标证据 | 受保护 manifest、当前镜像验证；无硬件明确阻塞，不伪造通过 |
 
@@ -1296,7 +1298,7 @@ interface ServiceCapabilities {
 | `service.capabilities` | `{}` | 支持版本、方法与实际能力，无写盘 |
 | `blueprint.registry` | `{path}` | 有效注册表、hash、组件/参数/绑定契约；含合法项目扩展 |
 | `blueprint.check` | `{path, model?, options?, expected_revision?, include_ir?}` | CheckResponse；省略 model 则读磁盘，否则检查内存草稿；无模型/生成物写入 |
-| `blueprint.connection.check` | `{path, model, candidate}` | `{allowed, diagnostics}`；只判断候选连接及其造成的依赖/状态冲突，不修改草稿 |
+| `blueprint.connection.check` | `{path, from_node, from_port, to_node, to_port, channel?, model?, id?}` | `{ok, channel, link, from, to, diagnostics}`；只返回相对基线新增的诊断，不修改草稿；`model` 省略时读磁盘 |
 | `blueprint.save` | `{path, model, layout?, revisions, operation_id}` | 可恢复幂等写事务；返回新 revision 与保存后诊断 |
 | `generate.preview` | `{path, options?}` | 检查磁盘已保存模型；成功返回完整文件/token；失败零产物，无写盘 |
 | `generate.commit` | `{path, token, operation_id}` | 重新核对输入快照与旧生成区状态后事务提交；返回生成物/lock revision；幂等规则见 §23.6 |

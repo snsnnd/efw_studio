@@ -32,18 +32,15 @@ class Service:
             "project.import": project.import_stm32_project,
             "project.open": self.project_open,
             "project.ensure_dir": project.ensure_directory,
-            "project.analyze": project.analyze,
             "project.search": project.search,
-            "source.property.set": project.set_source_property,
             "file.read": project.read_file,
             "file.write": self.file_write,
-            "generate.preview": project.generate_preview,
-            "generate.commit": project.generate_commit,
             "service.capabilities": studio_v2.capabilities,
             "project.migrate.preview": studio_v2.migrate_preview,
             "project.migrate.commit": studio_v2.migrate_commit,
             "blueprint.check": studio_v2.blueprint_check,
             "blueprint.save": studio_v2.blueprint_save,
+            "blueprint.connection.check": studio_v2.connection_check,
             "generate.v2.preview": v2_generate.preview,
             "generate.v2.commit": v2_generate.commit,
             "build.run": self.build_run,
@@ -120,8 +117,8 @@ class Service:
 
     def _spawn(self, cmd: list[str]) -> subprocess.Popen:
         kwargs: dict = {}
-        if os.name == "nt":  # windowsHide 仅 Windows 支持
-            kwargs["windowsHide"] = True
+        if os.name == "nt":  # 隐藏子进程的控制台窗口（Popen 没有 windowsHide 参数）
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
         return subprocess.Popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", **kwargs,

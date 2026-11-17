@@ -1,0 +1,137 @@
+{
+  "channels": [],
+  "initialization": {
+    "module_order": [
+      "root_module"
+    ],
+    "modules": [
+      {
+        "binding_order": [
+          "actuator1",
+          "processor1",
+          "sensor1"
+        ],
+        "module": "root_module",
+        "task_init": null
+      }
+    ]
+  },
+  "input_fingerprint": "fd87dbfa6568bb9fcea651342bb4b046f5e0073d54efb4411ba525698b664fc8",
+  "resources": {
+    "channel_count": 0,
+    "context_count": 1,
+    "known_payload_bytes": 8,
+    "slot_count": 2,
+    "task_count": 1,
+    "unknown_items": []
+  },
+  "shutdown": [
+    "root_module/sensor1",
+    "root_module/processor1",
+    "root_module/actuator1"
+  ],
+  "task_order": [
+    "task/root_module/task1"
+  ],
+  "tasks": [
+    {
+      "config": {
+        "budget_us": 10000,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 10,
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "entry": {
+        "node": "task1",
+        "port": "tick"
+      },
+      "id": "task/root_module/task1",
+      "inboxes": [],
+      "module": "root_module",
+      "previous_captures": [],
+      "state_regions": [],
+      "steps": [
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "task1",
+              "port": "tick"
+            }
+          },
+          "id": "step/sensor1",
+          "inputs": [],
+          "node_id": "sensor1",
+          "op": {
+            "binding_phase": "run",
+            "kind": "call"
+          },
+          "outputs": [
+            "slot/sensor1/value"
+          ],
+          "success_event": {
+            "node": "sensor1",
+            "port": "done"
+          }
+        },
+        {
+          "gate": {
+            "kind": "any_current",
+            "slot_ids": [
+              "slot/sensor1/value"
+            ]
+          },
+          "id": "step/processor1",
+          "inputs": [
+            {
+              "port": "raw",
+              "read": "current",
+              "slot_id": "slot/sensor1/value"
+            }
+          ],
+          "node_id": "processor1",
+          "op": {
+            "binding_phase": "run",
+            "kind": "call"
+          },
+          "outputs": [
+            "slot/processor1/out"
+          ],
+          "success_event": {
+            "node": "processor1",
+            "port": "done"
+          }
+        },
+        {
+          "gate": {
+            "kind": "any_current",
+            "slot_ids": [
+              "slot/processor1/out"
+            ]
+          },
+          "id": "step/actuator1",
+          "inputs": [
+            {
+              "port": "value",
+              "read": "current",
+              "slot_id": "slot/processor1/out"
+            }
+          ],
+          "node_id": "actuator1",
+          "op": {
+            "binding_phase": "run",
+            "kind": "call"
+          },
+          "outputs": [],
+          "success_event": {
+            "node": "actuator1",
+            "port": "done"
+          }
+        }
+      ]
+    }
+  ],
+  "version": 1
+}

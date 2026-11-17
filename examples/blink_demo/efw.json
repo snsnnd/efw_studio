@@ -1,69 +1,180 @@
 {
-  "version": 1,
+  "version": 2,
   "name": "blink_demo",
   "tick_ms": 1,
+  "platform": {
+    "kind": "host",
+    "profile": "host_default"
+  },
   "components": [
+    {
+      "id": "act1",
+      "type": "actuator.custom",
+      "parent": "mod1",
+      "bindings": {
+        "run": {
+          "function": "write_led",
+          "args": [
+            {
+              "param": 0,
+              "source": {
+                "kind": "port",
+                "name": "in"
+              }
+            }
+          ],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      },
+      "ports": {
+        "inputs": [
+          {
+            "name": "in",
+            "value_type": "f32"
+          }
+        ],
+        "outputs": []
+      }
+    },
     {
       "id": "mod1",
       "type": "module",
-      "x": 450,
-      "y": 260,
-      "props": {},
       "source_dir": "src"
-    },
-    {
-      "id": "task1",
-      "type": "task.tick",
-      "x": -140,
-      "y": 180,
-      "props": {},
-      "parent": "mod1"
-    },
-    {
-      "id": "sensor1",
-      "type": "sensor.custom",
-      "x": 100,
-      "y": 170,
-      "props": {"read_fn": "read_light"},
-      "parent": "mod1"
     },
     {
       "id": "proc1",
       "type": "processor.custom",
-      "x": 370,
-      "y": 170,
-      "props": {"run_fn": "process_light"},
-      "parent": "mod1"
+      "parent": "mod1",
+      "bindings": {
+        "run": {
+          "function": "process_light",
+          "args": [
+            {
+              "param": 0,
+              "source": {
+                "kind": "port",
+                "name": "in"
+              }
+            }
+          ],
+          "returns": {
+            "kind": "value",
+            "port": "out"
+          }
+        }
+      },
+      "ports": {
+        "inputs": [
+          {
+            "name": "in",
+            "value_type": "f32"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "out",
+            "value_type": "f32"
+          }
+        ]
+      }
     },
     {
-      "id": "act1",
-      "type": "actuator.custom",
-      "x": 650,
-      "y": 170,
-      "props": {"write_fn": "write_led"},
+      "id": "sensor1",
+      "type": "sensor.custom",
+      "parent": "mod1",
+      "bindings": {
+        "run": {
+          "function": "read_light",
+          "args": [],
+          "returns": {
+            "kind": "value",
+            "port": "value"
+          }
+        }
+      },
+      "ports": {
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "value",
+            "value_type": "f32"
+          }
+        ]
+      }
+    },
+    {
+      "id": "task1",
+      "type": "task.tick",
       "parent": "mod1"
     }
   ],
   "links": [
     {
-      "from": "task1.tick",
-      "to": "sensor1.run"
+      "id": "connection_proc1_done__act1_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "proc1",
+        "port": "done"
+      },
+      "to": {
+        "node": "act1",
+        "port": "run"
+      }
     },
     {
-      "from": "sensor1.value",
-      "to": "proc1.in"
+      "id": "connection_proc1_out__act1_in",
+      "kind": "connection",
+      "channel": "data",
+      "from": {
+        "node": "proc1",
+        "port": "out"
+      },
+      "to": {
+        "node": "act1",
+        "port": "in"
+      }
     },
     {
-      "from": "sensor1.done",
-      "to": "proc1.run"
+      "id": "connection_sensor1_done__proc1_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "sensor1",
+        "port": "done"
+      },
+      "to": {
+        "node": "proc1",
+        "port": "run"
+      }
     },
     {
-      "from": "proc1.done",
-      "to": "act1.run"
+      "id": "connection_sensor1_value__proc1_in",
+      "kind": "connection",
+      "channel": "data",
+      "from": {
+        "node": "sensor1",
+        "port": "value"
+      },
+      "to": {
+        "node": "proc1",
+        "port": "in"
+      }
     },
     {
-      "from": "proc1.out",
-      "to": "act1.in"
+      "id": "connection_task1_tick__sensor1_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "task1",
+        "port": "tick"
+      },
+      "to": {
+        "node": "sensor1",
+        "port": "run"
+      }
     }
   ]
 }

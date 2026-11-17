@@ -1,0 +1,284 @@
+{
+  "bindings": [
+    {
+      "binding": {
+        "args": [
+          {
+            "param": 0,
+            "source": {
+              "kind": "port",
+              "name": "in"
+            }
+          }
+        ],
+        "function": "write_led",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "act1",
+      "phase": "run",
+      "signature": {
+        "params": [
+          "float"
+        ],
+        "return_type": "void"
+      },
+      "signature_hash": "f3023ee258a70e95f8216955f7139109d72c214e090e70f30988b205092e2dff"
+    },
+    {
+      "binding": {
+        "args": [
+          {
+            "param": 0,
+            "source": {
+              "kind": "port",
+              "name": "in"
+            }
+          }
+        ],
+        "function": "process_light",
+        "returns": {
+          "kind": "value",
+          "port": "out"
+        }
+      },
+      "headers": [],
+      "node_id": "proc1",
+      "phase": "run",
+      "signature": {
+        "params": [
+          "float"
+        ],
+        "return_type": "float"
+      },
+      "signature_hash": "38890afe02dbbf4bf222107f74537ecdba58dbcb221cf8f137bf53891ba437f2"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "read_light",
+        "returns": {
+          "kind": "value",
+          "port": "value"
+        }
+      },
+      "headers": [],
+      "node_id": "sensor1",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "float"
+      },
+      "signature_hash": "0b23ad5a26f33c9d8c00e76efaf99887bfca797e6dd1725a9be8f6638564cd75"
+    }
+  ],
+  "contexts": [],
+  "nodes": [
+    {
+      "binding_status": "valid",
+      "id": "act1",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "in",
+          "name": "in",
+          "required": true,
+          "value_type": "f32"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "mod1",
+      "props": {},
+      "role": "adapter",
+      "task_id": "task/mod1/task1",
+      "type": "actuator.custom"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "mod1",
+      "init_after": [],
+      "inputs": [],
+      "outputs": [],
+      "props": {},
+      "role": "structural",
+      "type": "module"
+    },
+    {
+      "binding_status": "valid",
+      "id": "proc1",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "in",
+          "name": "in",
+          "required": true,
+          "value_type": "f32"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "out",
+          "name": "out",
+          "required": false,
+          "slot_id": "slot/proc1/out",
+          "value_type": "f32"
+        }
+      ],
+      "parent": "mod1",
+      "props": {},
+      "role": "adapter",
+      "task_id": "task/mod1/task1",
+      "type": "processor.custom"
+    },
+    {
+      "binding_status": "valid",
+      "id": "sensor1",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "采样",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "value",
+          "name": "value",
+          "required": false,
+          "slot_id": "slot/sensor1/value",
+          "value_type": "f32"
+        }
+      ],
+      "parent": "mod1",
+      "props": {},
+      "role": "adapter",
+      "task_id": "task/mod1/task1",
+      "type": "sensor.custom"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "task1",
+      "inputs": [],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "节拍",
+          "name": "tick",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "mod1",
+      "props": {
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "role": "structural",
+      "task_id": "task/mod1/task1",
+      "type": "task.tick"
+    }
+  ],
+  "records": [],
+  "slots": [
+    {
+      "consumers": [
+        "connection_proc1_out__act1_in"
+      ],
+      "id": "slot/proc1/out",
+      "initial": null,
+      "module": "mod1",
+      "name": "out",
+      "observable": true,
+      "owner": {
+        "node": "proc1",
+        "port": "out"
+      },
+      "storage": "static",
+      "value_type": "f32",
+      "writable": false
+    },
+    {
+      "consumers": [
+        "connection_sensor1_value__proc1_in"
+      ],
+      "id": "slot/sensor1/value",
+      "initial": null,
+      "module": "mod1",
+      "name": "value",
+      "observable": true,
+      "owner": {
+        "node": "sensor1",
+        "port": "value"
+      },
+      "storage": "static",
+      "value_type": "f32",
+      "writable": false
+    }
+  ],
+  "tasks": [
+    {
+      "config": {
+        "budget_us": 10000,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 10,
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "id": "task/mod1/task1",
+      "module": "mod1",
+      "owned_nodes": [
+        "act1",
+        "proc1",
+        "sensor1",
+        "task1"
+      ]
+    }
+  ],
+  "topics": [],
+  "version": 1
+}

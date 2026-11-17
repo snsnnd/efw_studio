@@ -1,55 +1,168 @@
 {
-  "version": 1,
+  "version": 2,
   "name": "component_binding_demo",
+  "tick_ms": 1,
+  "platform": {
+    "kind": "host",
+    "profile": "host_default"
+  },
   "components": [
     {
-      "id": "task1",
-      "type": "task.tick",
-      "x": 10,
-      "y": 160,
-      "props": {}
-    },
-    {
-      "id": "sensor1",
-      "type": "sensor.custom",
-      "x": 260,
-      "y": 160,
-      "props": {
-        "read_fn": "read_temperature",
-        "scale": 1
+      "id": "actuator1",
+      "type": "actuator.custom",
+      "parent": "root_module",
+      "bindings": {
+        "run": {
+          "function": "write_temperature",
+          "args": [
+            {
+              "param": 0,
+              "source": {
+                "kind": "port",
+                "name": "value"
+              }
+            }
+          ],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      },
+      "ports": {
+        "inputs": [
+          {
+            "name": "value",
+            "value_type": "f32"
+          }
+        ],
+        "outputs": []
       }
     },
     {
       "id": "processor1",
       "type": "processor.custom",
-      "x": 520,
-      "y": 160,
-      "props": {
-        "run_fn": "scale_temperature"
+      "parent": "root_module",
+      "bindings": {
+        "run": {
+          "function": "scale_temperature",
+          "args": [
+            {
+              "param": 0,
+              "source": {
+                "kind": "port",
+                "name": "raw"
+              }
+            }
+          ],
+          "returns": {
+            "kind": "value",
+            "port": "out"
+          }
+        }
+      },
+      "ports": {
+        "inputs": [
+          {
+            "name": "raw",
+            "value_type": "f32"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "out",
+            "value_type": "f32"
+          }
+        ]
       }
     },
     {
-      "id": "actuator1",
-      "type": "actuator.custom",
-      "x": 800,
-      "y": 160,
-      "props": {
-        "write_fn": "write_temperature"
+      "id": "root_module",
+      "type": "module",
+      "source_dir": "src"
+    },
+    {
+      "id": "sensor1",
+      "type": "sensor.custom",
+      "parent": "root_module",
+      "bindings": {
+        "run": {
+          "function": "read_temperature",
+          "args": [
+            {
+              "param": 0,
+              "source": {
+                "kind": "context"
+              }
+            }
+          ],
+          "returns": {
+            "kind": "value",
+            "port": "value"
+          }
+        }
+      },
+      "context": {
+        "c_type": "SensorContext",
+        "header": "src/components.h",
+        "initial": {
+          "scale": 1
+        }
+      },
+      "ports": {
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "value",
+            "value_type": "f32"
+          }
+        ]
       }
+    },
+    {
+      "id": "task1",
+      "type": "task.tick",
+      "parent": "root_module"
     }
   ],
   "links": [
     {
-      "from": "task1.tick",
-      "to": "sensor1.run"
+      "id": "connection_processor1_out__actuator1_value",
+      "kind": "connection",
+      "channel": "data",
+      "from": {
+        "node": "processor1",
+        "port": "out"
+      },
+      "to": {
+        "node": "actuator1",
+        "port": "value"
+      }
     },
     {
-      "from": "sensor1.value",
-      "to": "processor1.raw"
+      "id": "connection_sensor1_value__processor1_raw",
+      "kind": "connection",
+      "channel": "data",
+      "from": {
+        "node": "sensor1",
+        "port": "value"
+      },
+      "to": {
+        "node": "processor1",
+        "port": "raw"
+      }
     },
     {
-      "from": "processor1.out",
-      "to": "actuator1.value"
+      "id": "connection_task1_tick__sensor1_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "task1",
+        "port": "tick"
+      },
+      "to": {
+        "node": "sensor1",
+        "port": "run"
+      }
     }
   ]
 }

@@ -12,11 +12,10 @@ const root = join(here, '..');
 
 /** 白名单：渲染进程只能调这些方法，其余一律拒绝。 */
 const METHODS = new Set([
-  'project.create', 'project.import', 'project.open', 'project.ensure_dir', 'project.analyze', 'project.search',
-  'file.read', 'file.write',
-  'generate.preview', 'generate.commit', 'build.run',
+  'project.create', 'project.import', 'project.open', 'project.ensure_dir', 'project.search',
+  'file.read', 'file.write', 'build.run',
   'service.capabilities', 'project.migrate.preview', 'project.migrate.commit',
-  'blueprint.check', 'blueprint.save', 'generate.v2.preview', 'generate.v2.commit',
+  'blueprint.check', 'blueprint.save', 'blueprint.connection.check', 'generate.v2.preview', 'generate.v2.commit',
 ]);
 
 let backend = null;
@@ -25,11 +24,19 @@ const pending = new Map();
 const windows = new Set();
 
 function startBackend() {
-  const child = spawn('uv', ['run', 'python', '-m', 'efw_studio.server'], {
-    stdio: ['pipe', 'pipe', 'pipe'],
-    cwd: join(here, '..'),
-    windowsHide: true,
-  });
+  // Windows 用 .venv-win，Linux/WSL 仍走 uv + .venv：两个环境可以并存，互不覆盖。
+  const winPython = join(root, '.venv-win', 'Scripts', 'python.exe');
+  const child = process.platform === 'win32' && existsSync(winPython)
+    ? spawn(winPython, ['-m', 'efw_studio.server'], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      cwd: root,
+      windowsHide: true,
+    })
+    : spawn('uv', ['run', 'python', '-m', 'efw_studio.server'], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      cwd: root,
+      windowsHide: true,
+    });
   child.stderr.on('data', (chunk) => console.error('[backend]', String(chunk).trimEnd()));
   createInterface({ input: child.stdout }).on('line', (line) => {
     let msg;

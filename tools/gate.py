@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -107,17 +108,23 @@ def run_catalog_check() -> bool:
 def generate(source: str) -> dict[str, bytes]:
     sys.path.insert(0, str(REPO))
     try:
-        from efw_studio.project import generate_preview
+        from efw_studio.studio import v2_generate
     except ModuleNotFoundError as error:  # 提醒用带 pycparser 的解释器运行
         raise SystemExit(f"缺少依赖 {error.name}：请用 uv run python tools/gate.py 或 .venv-win 解释器")
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp) / Path(source).name
         shutil.copytree(REPO / source, project, ignore=IGNORE)
-        preview = generate_preview(str(project))
+        preview = v2_generate.preview(str(project))
+    if not preview["ok"]:
+        raise SystemExit(f"{source} 的 v2 生成检查未通过：{[item['message'] for item in preview['diagnostics']]}")
     return {item["name"]: item["content"].encode("utf-8") for item in preview["files"]}
 
 
 def normalize(content: bytes) -> bytes:
+    # 输入指纹受临时目录/工具链探测影响，不属于代码生成语义；golden 比较时归一化。
+    content = re.sub(rb"input_fingerprint=[0-9a-f]+", b"input_fingerprint=<sha256>", content)
+    content = re.sub(rb'("input_fingerprint"\s*:\s*")[0-9a-f]{64}', rb"\1<sha256>", content)
+    content = re.sub(rb'return "[0-9a-f]{64}";', b'return "<sha256>";', content)
     return content.replace(b"\r\n", b"\n")
 
 
@@ -155,7 +162,7 @@ def check_case(case: str, source: str, update: bool) -> bool:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="仓库门禁：回归测试 + 生成类型幂等 + legacy 产物 golden 对比")
+    parser = argparse.ArgumentParser(description="仓库门禁：回归测试 + 生成类型幂等 + v2 产物 golden 对比")
     parser.add_argument("--update", action="store_true", help="重新生成 tests/golden 下的期望产物")
     parser.add_argument("--skip-tests", action="store_true", help="只跑 golden 对比")
     args = parser.parse_args()
@@ -163,16 +170,20 @@ def main() -> int:
     head = git("rev-parse", "--short", "HEAD") or "unknown"
     dirty = dirty_paths()
     print(f"[gate] HEAD {head}，工作区未提交修改 {len(dirty)} 项")
-    for case, source in CASES:
-        problem = guard(source, dirty, args.update)
-        if problem:
-            print(f"[gate] FAIL {problem}")
-            return 1
+    if args.update:
+        for case, source in CASES:
+            problem = guard(source, dirty, args.update)
+            if problem:
+                print(f"[gate] FAIL {problem}")
+                return 1
+    else:
+        for case, source in CASES:
+            if any(path == source or path.startswith(f"{source}/") for path in dirty):
+                print(f"[gate] WARN {source} 有未提交修改，golden 对比仍按当前工作区执行")
 
     ok = True
     if not args.skip_tests:
         ok = run_suite("tests/studio") and ok
-        ok = run_suite("tests/legacy") and ok
         ok = run_suite("tests/compiler") and ok
         ok = run_suite("tests/runtime") and ok
         ok = run_gen_types_check() and ok

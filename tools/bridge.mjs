@@ -1,13 +1,24 @@
 // 开发桥：把浏览器的 POST /rpc 转给 python 服务（stdio JSON Lines），并用 SSE /events 推送通知。
 // Electron 阶段由主进程接管同样的职责，界面代码不变。
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+
+/** Windows 用 .venv-win 里的解释器，Linux/WSL 仍走 uv + .venv，两边互不影响。 */
+function spawnService() {
+  const winPython = join(process.cwd(), '.venv-win', 'Scripts', 'python.exe');
+  if (process.platform === 'win32' && existsSync(winPython)) {
+    return spawn(winPython, ['-m', 'efw_studio.server'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  }
+  return spawn('uv', ['run', 'python', '-m', 'efw_studio.server'], { stdio: ['pipe', 'pipe', 'inherit'] });
+}
 
 export function efwBridge() {
   return {
     name: 'efw-bridge',
     configureServer(server) {
-      const py = spawn('uv', ['run', 'python', '-m', 'efw_studio.server'], { stdio: ['pipe', 'pipe', 'inherit'] });
+      const py = spawnService();
       const pending = new Map();
       const clients = new Set();
       let seq = 0;

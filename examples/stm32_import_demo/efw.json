@@ -1,8 +1,10 @@
 {
-  "version": 1,
+  "version": 2,
   "name": "stm32_import_demo",
+  "tick_ms": 1,
   "platform": {
     "kind": "stm32",
+    "profile": "stm32_default",
     "generator": "STM32CubeMX",
     "ioc": "stm32_import_demo.ioc",
     "keil_project": "MDK-ARM/stm32_import_demo.uvprojx",
@@ -23,5 +25,7 @@
       "Drivers/STM32G4xx_HAL_Driver/Inc",
       "bsp"
     ]
-  }
+  },
+  "components": [],
+  "links": []
 }

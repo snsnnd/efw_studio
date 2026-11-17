@@ -1,0 +1,139 @@
+{
+  "channels": [],
+  "initialization": {
+    "module_order": [
+      "mod1"
+    ],
+    "modules": [
+      {
+        "binding_order": [
+          "act1",
+          "proc1",
+          "sensor1"
+        ],
+        "module": "mod1",
+        "task_init": null
+      }
+    ]
+  },
+  "input_fingerprint": "931beb88022a4edcfbe14530946c7510d65238da37effd6338c30c0237dcc271",
+  "resources": {
+    "channel_count": 0,
+    "context_count": 0,
+    "known_payload_bytes": 8,
+    "slot_count": 2,
+    "task_count": 1,
+    "unknown_items": []
+  },
+  "shutdown": [
+    "mod1/sensor1",
+    "mod1/proc1",
+    "mod1/act1"
+  ],
+  "task_order": [
+    "task/mod1/task1"
+  ],
+  "tasks": [
+    {
+      "config": {
+        "budget_us": 10000,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 10,
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "entry": {
+        "node": "task1",
+        "port": "tick"
+      },
+      "id": "task/mod1/task1",
+      "inboxes": [],
+      "module": "mod1",
+      "previous_captures": [],
+      "state_regions": [],
+      "steps": [
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "task1",
+              "port": "tick"
+            }
+          },
+          "id": "step/sensor1",
+          "inputs": [],
+          "node_id": "sensor1",
+          "op": {
+            "binding_phase": "run",
+            "kind": "call"
+          },
+          "outputs": [
+            "slot/sensor1/value"
+          ],
+          "success_event": {
+            "node": "sensor1",
+            "port": "done"
+          }
+        },
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "sensor1",
+              "port": "done"
+            }
+          },
+          "id": "step/proc1",
+          "inputs": [
+            {
+              "port": "in",
+              "read": "current",
+              "slot_id": "slot/sensor1/value"
+            }
+          ],
+          "node_id": "proc1",
+          "op": {
+            "binding_phase": "run",
+            "kind": "call"
+          },
+          "outputs": [
+            "slot/proc1/out"
+          ],
+          "success_event": {
+            "node": "proc1",
+            "port": "done"
+          }
+        },
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "proc1",
+              "port": "done"
+            }
+          },
+          "id": "step/act1",
+          "inputs": [
+            {
+              "port": "in",
+              "read": "current",
+              "slot_id": "slot/proc1/out"
+            }
+          ],
+          "node_id": "act1",
+          "op": {
+            "binding_phase": "run",
+            "kind": "call"
+          },
+          "outputs": [],
+          "success_event": {
+            "node": "act1",
+            "port": "done"
+          }
+        }
+      ]
+    }
+  ],
+  "version": 1
+}

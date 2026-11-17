@@ -1,0 +1,314 @@
+{
+  "bindings": [
+    {
+      "binding": {
+        "args": [
+          {
+            "param": 0,
+            "source": {
+              "kind": "port",
+              "name": "value"
+            }
+          }
+        ],
+        "function": "write_temperature",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "actuator1",
+      "phase": "run",
+      "signature": {
+        "params": [
+          "float"
+        ],
+        "return_type": "void"
+      },
+      "signature_hash": "f3023ee258a70e95f8216955f7139109d72c214e090e70f30988b205092e2dff"
+    },
+    {
+      "binding": {
+        "args": [
+          {
+            "param": 0,
+            "source": {
+              "kind": "port",
+              "name": "raw"
+            }
+          }
+        ],
+        "function": "scale_temperature",
+        "returns": {
+          "kind": "value",
+          "port": "out"
+        }
+      },
+      "headers": [],
+      "node_id": "processor1",
+      "phase": "run",
+      "signature": {
+        "params": [
+          "float"
+        ],
+        "return_type": "float"
+      },
+      "signature_hash": "38890afe02dbbf4bf222107f74537ecdba58dbcb221cf8f137bf53891ba437f2"
+    },
+    {
+      "binding": {
+        "args": [
+          {
+            "param": 0,
+            "source": {
+              "kind": "context"
+            }
+          }
+        ],
+        "function": "read_temperature",
+        "returns": {
+          "kind": "value",
+          "port": "value"
+        }
+      },
+      "headers": [],
+      "node_id": "sensor1",
+      "phase": "run",
+      "signature": {
+        "params": [
+          "SensorContext*"
+        ],
+        "return_type": "float"
+      },
+      "signature_hash": "4c1ad1a80acfed636d58bc001245068b9028e5dac1f8d60619a37bfcf3c392bd"
+    }
+  ],
+  "contexts": [
+    {
+      "c_type": "SensorContext",
+      "fields": [
+        {
+          "c_type": "float",
+          "name": "scale",
+          "value_type": "f32"
+        },
+        {
+          "c_type": "float",
+          "name": "last_value",
+          "value_type": "f32"
+        }
+      ],
+      "header": "src/components.h",
+      "initial": {
+        "scale": 1
+      },
+      "node_id": "sensor1"
+    }
+  ],
+  "nodes": [
+    {
+      "binding_status": "valid",
+      "id": "actuator1",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "value",
+          "name": "value",
+          "required": true,
+          "value_type": "f32"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "root_module",
+      "props": {},
+      "role": "adapter",
+      "task_id": "task/root_module/task1",
+      "type": "actuator.custom"
+    },
+    {
+      "binding_status": "valid",
+      "id": "processor1",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "raw",
+          "name": "raw",
+          "required": true,
+          "value_type": "f32"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "out",
+          "name": "out",
+          "required": false,
+          "slot_id": "slot/processor1/out",
+          "value_type": "f32"
+        }
+      ],
+      "parent": "root_module",
+      "props": {},
+      "role": "adapter",
+      "task_id": "task/root_module/task1",
+      "type": "processor.custom"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "root_module",
+      "init_after": [],
+      "inputs": [],
+      "outputs": [],
+      "props": {},
+      "role": "structural",
+      "type": "module"
+    },
+    {
+      "binding_status": "valid",
+      "id": "sensor1",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "采样",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "value",
+          "name": "value",
+          "required": false,
+          "slot_id": "slot/sensor1/value",
+          "value_type": "f32"
+        }
+      ],
+      "parent": "root_module",
+      "props": {},
+      "role": "adapter",
+      "task_id": "task/root_module/task1",
+      "type": "sensor.custom"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "task1",
+      "inputs": [],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "节拍",
+          "name": "tick",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "root_module",
+      "props": {
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "role": "structural",
+      "task_id": "task/root_module/task1",
+      "type": "task.tick"
+    }
+  ],
+  "records": [],
+  "slots": [
+    {
+      "consumers": [
+        "connection_processor1_out__actuator1_value"
+      ],
+      "id": "slot/processor1/out",
+      "initial": null,
+      "module": "root_module",
+      "name": "out",
+      "observable": true,
+      "owner": {
+        "node": "processor1",
+        "port": "out"
+      },
+      "storage": "static",
+      "value_type": "f32",
+      "writable": false
+    },
+    {
+      "consumers": [
+        "connection_sensor1_value__processor1_raw"
+      ],
+      "id": "slot/sensor1/value",
+      "initial": null,
+      "module": "root_module",
+      "name": "value",
+      "observable": true,
+      "owner": {
+        "node": "sensor1",
+        "port": "value"
+      },
+      "storage": "static",
+      "value_type": "f32",
+      "writable": false
+    }
+  ],
+  "tasks": [
+    {
+      "config": {
+        "budget_us": 10000,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 10,
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "id": "task/root_module/task1",
+      "module": "root_module",
+      "owned_nodes": [
+        "actuator1",
+        "processor1",
+        "sensor1",
+        "task1"
+      ]
+    }
+  ],
+  "topics": [],
+  "version": 1
+}

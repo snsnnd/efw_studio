@@ -1,7 +1,9 @@
 """Studio v2 适配层：能力、迁移与只读检查；不复制编译器或迁移器逻辑。"""
 from __future__ import annotations
 
+import copy
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Mapping
 
@@ -21,6 +23,7 @@ STUDIO_V2_METHODS = (
     "project.migrate.commit",
     "blueprint.check",
     "blueprint.save",
+    "blueprint.connection.check",
     "generate.v2.preview",
     "generate.v2.commit",
 )
@@ -90,6 +93,94 @@ def blueprint_check(path: str) -> dict:
         "resolved": checked.graph.as_dict() if checked.graph is not None else None,
         "plan": checked.plan,
     }
+
+
+def connection_check(
+    path: str,
+    from_node: str,
+    from_port: str,
+    to_node: str,
+    to_port: str,
+    channel: str | None = None,
+    model: Mapping[str, object] | None = None,
+    id: str | None = None,
+) -> dict:
+    """校验候选连线：只返回相对基线新增的诊断，不写盘。"""
+    root = _root(path)
+    if _version(_model(root)) != 2:
+        raise ServiceError("NEEDS_MIGRATION", "该工程仍是 v1：请先迁移到 v2")
+    for name, value in (
+        ("from_node", from_node),
+        ("from_port", from_port),
+        ("to_node", to_node),
+        ("to_port", to_port),
+    ):
+        if not isinstance(value, str) or not value:
+            raise ServiceError("BAD_PARAMS", f"{name} 不能为空")
+    if channel is not None and channel not in ("event", "data"):
+        raise ServiceError("BAD_PARAMS", "channel 只能是 event 或 data")
+    link_id = "candidate" if id is None else id
+    if not isinstance(link_id, str) or not link_id:
+        raise ServiceError("BAD_PARAMS", "id 不能为空")
+
+    if model is None:
+        base = _model(root)
+    else:
+        if not isinstance(model, Mapping):
+            raise ServiceError("BAD_PARAMS", "model 必须是 JSON 对象")
+        if _version(model) != 2:
+            raise ServiceError("BAD_PARAMS", "model.version 必须是 2")
+        base = copy.deepcopy(dict(model))
+
+    snapshot = _load_snapshot(root)
+    baseline = check_project(replace(snapshot, model=base))
+    from_port_meta = _resolved_port(baseline.graph, from_node, from_port, "outputs")
+    to_port_meta = _resolved_port(baseline.graph, to_node, to_port, "inputs")
+    chosen = channel or _port_channel(from_port_meta) or _port_channel(to_port_meta) or "event"
+    link: dict[str, object] = {
+        "id": link_id,
+        "kind": "connection",
+        "channel": chosen,
+        "from": {"node": from_node, "port": from_port},
+        "to": {"node": to_node, "port": to_port},
+    }
+    if chosen == "data":
+        link["read"] = "current"
+
+    candidate_model = copy.deepcopy(base)
+    links = candidate_model.get("links")
+    candidate_model["links"] = [*(links if isinstance(links, list) else []), link]
+    candidate = check_project(replace(snapshot, model=candidate_model))
+
+    baseline_ids = {item.id for item in baseline.diagnostics}
+    introduced = [item for item in candidate.diagnostics if item.id not in baseline_ids]
+    return {
+        "api_version": API_VERSION,
+        "model_version": 2,
+        "ok": not any(item.level == "error" for item in introduced),
+        "channel": chosen,
+        "link": link,
+        "from": from_port_meta,
+        "to": to_port_meta,
+        "diagnostics": [_diagnostic(item) for item in introduced],
+    }
+
+
+def _resolved_port(graph, node_id: str, port: str, direction: str) -> dict | None:
+    if graph is None:
+        return None
+    for node in graph.nodes:
+        if node.get("id") != node_id:
+            continue
+        for item in node.get(direction) or ():
+            if item.get("name") == port:
+                return dict(item)
+    return None
+
+
+def _port_channel(port: Mapping[str, object] | None) -> str | None:
+    value = port.get("channel") if port else None
+    return value if value in ("event", "data") else None
 
 
 def blueprint_save(
@@ -222,6 +313,8 @@ def _diagnostic(item: Diagnostic) -> dict:
         "node_id": item.location.node_id,
         "link_id": item.location.link_id,
         "port": item.location.port,
+        "line": item.location.line,
+        "col": item.location.col,
         "line": item.location.line,
         "col": item.location.col,
         "reason": item.reason,

@@ -129,3 +129,19 @@ pwsh -NoProfile -File D:\efw_studio\tools\win\run_audit_g431.ps1
 - `D:\efw_studio\.venv-win` — pyocd 0.46.0 / pyserial 3.5 / CPython 3.12.13
 - `D:\efw_studio\.audit\g431-audit.json` — 审计报告（WSL gcc 10.3.1 干净构建）
 - `D:\efw_studio\examples\stm32_g431_cmd_demo\build-win-check\` — 原生镜像构建产物（3 件 + map）
+
+## 10. WSL 与 Windows 并存（2026-11-13）
+
+两套环境共用同一个工作区，互不删除：
+
+| 资源 | WSL / Linux | Windows | 关系 |
+| --- | --- | --- | --- |
+| Python | `.venv`（`uv run` 在 WSL 里的默认环境） | `.venv-win` | 各自独立 |
+| node_modules | 同一份 | 同一份 | 共享，需同时保留两平台的原生预编译包 |
+
+- Windows 上 `uv run` 必须指向 `.venv-win`：`UV_PROJECT_ENVIRONMENT` 已由 `activate.ps1` 设置。不设置时 uv 会尝试改写 WSL 的 `.venv`，并因 `lib64` 符号链接报 `os error 5`。
+- `tools/bridge.mjs` 与 `desktop/main.mjs` 在 Windows 下自动优先使用 `.venv-win\Scripts\python.exe`，因此 `npm run dev` / `npm start` 不依赖先激活会话。
+- `node_modules` 内已同时存在 `@rollup/rollup-{linux-x64-gnu,linux-x64-musl,win32-x64-msvc,win32-x64-gnu}` 与 `@esbuild/{linux-x64,win32-x64}`。任一侧执行 `npm install` 会移除另一侧的原生包，恢复办法：
+  - WSL 侧失效（`Cannot find module @rollup/rollup-linux-x64-gnu`）：在 WSL 里执行 `npm i`
+  - Windows 侧失效：`npm i` 之后再执行 `pwsh -NoProfile -File tools\win\restore-linux-node.ps1`
+- Windows 侧已补装 Playwright chromium-headless-shell 与 Electron 二进制；`tests/ui.test.mjs`、`npm start` 可直接运行。

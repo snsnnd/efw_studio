@@ -1,6 +1,6 @@
 // 与后端字段一一对应（docs/ARCHITECTURE.md §4）。界面只读这些结构，不自行推导。
 // file/line：C 签名诊断附带的跳转坐标（efw.json 诊断没有这两项）。
-import type { PortValueType } from './registry';
+export type PortValueType = 'unknown' | 'void' | 'bool' | 'i8' | 'u8' | 'i16' | 'u16' | 'i32' | 'u32' | 'f32' | `struct:${string}`;
 export interface Diagnostic {
   level: 'error' | 'warn' | 'info';
   at: string;
@@ -55,14 +55,6 @@ export interface RuntimeTopic {
   subscribers: string[];
 }
 export interface RuntimeManifest { tick_ms: number | null; tasks: RuntimeTask[]; topics: RuntimeTopic[] }
-export interface Analysis {
-  ok: boolean;
-  hash: string;
-  diagnostics: Diagnostic[];
-  functions?: FunctionSymbol[];
-  types?: TypeSymbol[];
-  runtime_manifest?: RuntimeManifest;
-}
 export interface PlatformInfo {
   kind: 'stm32' | string;
   generator?: string;
@@ -117,6 +109,9 @@ export interface V2Diagnostic {
   json_pointer?: string | null;
   node_id?: string | null;
   link_id?: string | null;
+  port?: string | null;
+  line?: number | null;
+  col?: number | null;
   reason?: string;
   subject?: string;
 }
@@ -171,44 +166,90 @@ export interface V2Commit {
   diagnostics: V2Diagnostic[];
 }
 
-// ---- 模型 schema v1（与架构文档 §6.8、后端 _model_diagnostics 一一对应）----
-export type SignalType = 'f32' | 'i16' | 'i32' | 'i8' | 'u16' | 'u32' | 'u8';
-export interface Signal { id: string; label?: string; type: SignalType; init?: number }
-export interface ModelEvent { id: string; label?: string }
-export type FlowStep =
-  | { kind: 'set'; signal: string; value: number }
-  | { kind: 'toggle'; signal: string }
-  | { kind: 'call'; fn: string };
-export interface Flow { id: string; label?: string; period_ms: number; steps: FlowStep[] }
-export interface MachineState { id: string; label?: string }
-export interface Transition { from: string; to: string; on?: string }
-export interface Machine { id: string; label?: string; initial: string; states: MachineState[]; transitions?: Transition[] }
-
-// ---- 架构图（Qt 方案的组件模型；契约见 ui/registry.ts）----
-export interface ComponentNode {
+// ---- 蓝图 v2 画布（resolved 只读，坐标来自 layout.json）----
+export interface V2ResolvedPort {
+  name: string;
+  label?: string;
+  channel: 'data' | 'event';
+  value_type: string;
+  required?: boolean;
+  slot_id?: string;
+  topic_id?: string;
+}
+export interface V2ResolvedNode {
+  id: string;
+  type: string;
+  role?: string;
+  props?: Record<string, unknown>;
+  inputs?: V2ResolvedPort[];
+  outputs?: V2ResolvedPort[];
+  binding_status?: string;
+  parent?: string;
+  task_id?: string;
+  init_after?: string[];
+}
+export interface V2Resolved {
+  version?: number;
+  nodes?: V2ResolvedNode[];
+  [key: string]: unknown;
+}
+export interface V2LinkRef { node: string; port: string }
+export interface V2Link {
+  id: string;
+  kind: 'connection' | 'transition';
+  channel: 'data' | 'event';
+  from: V2LinkRef;
+  to: V2LinkRef;
+  read?: 'current' | 'previous';
+  priority?: number;
+}
+export interface V2LinkCheck {
+  ok: boolean;
+  channel: 'data' | 'event';
+  link: V2Link;
+  from: V2ResolvedPort | null;
+  to: V2ResolvedPort | null;
+  diagnostics: V2Diagnostic[];
+}
+export interface BlueprintSaveResult {
+  saved: boolean;
+  operation_id: string;
+  revisions: Record<string, string>;
+  analysis: V2Check | null;
+  analysis_error?: { code: string; message: string };
+  replayed?: boolean;
+}
+export interface V2ArgumentSource {
+  kind: 'context' | 'prop' | 'port' | 'output';
+  name?: string;
+  port?: string;
+}
+export interface V2BindingArg { param: number; source: V2ArgumentSource }
+export interface V2FnReturns { kind: 'void' | 'status' | 'value'; port?: string }
+export interface V2FunctionBinding {
+  function: string;
+  args: V2BindingArg[];
+  returns: V2FnReturns;
+}
+export interface V2Bindings {
+  init?: V2FunctionBinding;
+  run?: V2FunctionBinding;
+  stop?: V2FunctionBinding;
+}
+export interface V2DeclaredPort { name: string; value_type: string; label?: string }
+export interface V2ModelComponent {
   id: string;
   type: string;
   label?: string;
-  parent?: string;   // 父模块 id；缺省 = 主蓝图层级
-  x?: number;
-  y?: number;
+  parent?: string;
   source_dir?: string;
-  props?: Record<string, number | string | undefined>;
+  init_after?: string[];
+  ports?: { inputs?: V2DeclaredPort[]; outputs?: V2DeclaredPort[] };
+  props?: Record<string, string | number | boolean>;
+  bindings?: V2Bindings;
+  context?: { c_type: string; header: string; initial?: Record<string, number | boolean> };
 }
-export interface ComponentLink { from: string; to: string } // "节点.端口"
-export interface EfwModel {
-  version: number;
-  name: string;
-  tick_ms?: number;
-  platform?: PlatformInfo;
-  // Legacy read-only fields. Blueprint serialization does not write them.
-  signals?: Signal[];
-  events?: ModelEvent[];
-  flows?: Flow[];
-  machines?: Machine[];
-  components?: ComponentNode[];
-  links?: ComponentLink[];
-}
+
 
 // ---- project.search ----
 export interface SearchMatch { line: number; col: number; len: number; text: string }

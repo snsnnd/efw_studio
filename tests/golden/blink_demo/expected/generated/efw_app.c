@@ -1,0 +1,134 @@
+/* 由 efw-studio/compiler 生成，请勿手改。input_fingerprint=931beb88022a4edcfbe14530946c7510d65238da37effd6338c30c0237dcc271 */
+#include "efw_generated.h"
+
+#include "efw/core/channel.h"
+#include "efw/core/lifecycle.h"
+#include "efw/core/mailbox.h"
+#include "efw/module/module.h"
+#include "efw/platform/platform.h"
+#include "internal/scheduler.h"
+
+extern void write_led(float);
+extern float process_light(float);
+extern float read_light(void);
+
+static efw_status_t efw_task_mod1_task1(void *ctx)
+{
+    EFW_UNUSED(ctx);
+    int dirty_efw_slot_proc1_out = 0;
+    int dirty_efw_slot_sensor1_value = 0;
+    int tok_task1_tick = 1;
+    int tok_proc1_done = 0;
+    int tok_sensor1_done = 0;
+    if (tok_task1_tick)
+    {
+        float value = read_light();
+        efw_slot_sensor1_value_set(value);
+        dirty_efw_slot_sensor1_value = 1;
+        tok_sensor1_done = 1;
+    }
+
+    if (tok_sensor1_done && dirty_efw_slot_sensor1_value)
+    {
+        float in_in = efw_slot_sensor1_value_get();
+        float value = process_light(in_in);
+        efw_slot_proc1_out_set(value);
+        dirty_efw_slot_proc1_out = 1;
+        tok_proc1_done = 1;
+    }
+
+    if (tok_proc1_done && dirty_efw_slot_proc1_out)
+    {
+        float in_in = efw_slot_proc1_out_get();
+        write_led(in_in);
+    }
+
+    return EFW_OK;
+}
+
+static const efw_scheduler_task_descriptor_t g_desc_efw_task_mod1_task1 = {
+    "task/mod1/task1",
+    efw_task_mod1_task1,
+    NULL,
+    {10u, 10u, 10000u, EFW_MODULE_CRITICALITY_NORMAL, EFW_MODULE_OVERRUN_RECORD, EFW_MODULE_CALLBACK_FAILURE_RECORD},
+};
+
+uint16_t efw_generated_state_current(uint16_t machine_index)
+{
+    switch (machine_index)
+    {
+    default: return UINT16_MAX;
+    }
+}
+
+efw_status_t efw_generated_state_post(uint16_t machine_index, uint16_t event_index)
+{
+    efw_platform_critical_state_t critical;
+    if (efw_lifecycle_get_state() != EFW_LIFECYCLE_RUNNING) return EFW_ERR_INVALID_STATE;
+    if (efw_platform_is_initialized() && efw_platform_in_isr())
+    {
+        return EFW_ERR_INVALID_STATE;
+    }
+    switch (machine_index)
+    {
+    default: return EFW_ERR_RANGE;
+    }
+}
+
+static uint8_t efw_task_registered_0;
+static uint8_t efw_configure_done;
+static uint8_t efw_configure_failed;
+static uint8_t efw_shutdown_done;
+static efw_status_t efw_shutdown_status;
+
+efw_status_t efw_generated_prepare(void)
+{
+    return EFW_OK;
+}
+
+static efw_status_t efw_generated_cleanup(void)
+{
+    return EFW_OK;
+}
+
+efw_status_t efw_generated_configure(void)
+{
+    efw_status_t status;
+    efw_status_t current;
+    if (efw_configure_done) return EFW_ERR_ALREADY_EXISTS;
+    if (efw_configure_failed) return EFW_ERR_INVALID_STATE;
+    status = efw_scheduler_register_descriptor(&g_desc_efw_task_mod1_task1);
+    if (status != EFW_OK)
+    {
+        efw_generated_cleanup();
+        efw_configure_failed = 1u;
+        return status;
+    }
+    efw_task_registered_0 = 1u;
+    efw_configure_done = 1u;
+    return EFW_OK;
+}
+
+efw_status_t efw_generated_shutdown(void)
+{
+    efw_status_t status = EFW_OK;
+    efw_status_t current;
+    efw_status_t cleanup_status;
+    if (efw_shutdown_done) return efw_shutdown_status;
+    if (efw_task_registered_0)
+    {
+        current = efw_scheduler_unregister("task/mod1/task1");
+        efw_task_registered_0 = 0u;
+        if (current != EFW_OK && status == EFW_OK) status = current;
+    }
+    cleanup_status = efw_generated_cleanup();
+    if (status == EFW_OK) status = cleanup_status;
+    efw_shutdown_done = 1u;
+    efw_shutdown_status = status;
+    return status;
+}
+
+const char *efw_generated_input_fingerprint(void)
+{
+    return "931beb88022a4edcfbe14530946c7510d65238da37effd6338c30c0237dcc271";
+}

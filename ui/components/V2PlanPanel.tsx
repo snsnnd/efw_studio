@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { call, RpcError } from '../rpc';
-import type { BlueprintLayout, LayoutWarning, V2Check, V2Commit, V2Preview } from '../types';
+import type {
+  BlueprintLayout, FunctionSymbol, LayoutWarning, V2Check, V2Commit, V2Diagnostic, V2Preview,
+} from '../types';
+import { V2Canvas, type V2CanvasSaved } from './V2Canvas';
 
 interface Props {
   path: string;
@@ -8,7 +11,16 @@ interface Props {
   layout?: BlueprintLayout;
   layoutError?: { code: string; message: string } | null;
   layoutWarnings?: LayoutWarning[];
+  model: Record<string, unknown>;
+  modelRevision: string;
+  layoutRevision: string;
+  functions: FunctionSymbol[];
+  onSaved: (next: V2CanvasSaved) => void;
+  onDiagnostics?: (diagnostics: V2Diagnostic[]) => void;
+  refreshToken?: number;
 }
+
+const EMPTY_LAYOUT: BlueprintLayout = { version: 1, nodes: {}, views: {} };
 
 function operationId(): string {
   const crypto = globalThis.crypto as Crypto | undefined;
@@ -16,7 +28,10 @@ function operationId(): string {
   return `generate-${Date.now().toString(36)}`;
 }
 
-export function V2PlanPanel({ path, onGenerated, layoutError, layoutWarnings = [] }: Props) {
+export function V2PlanPanel({
+  path, onGenerated, layoutError, layoutWarnings = [], layout = EMPTY_LAYOUT,
+  model, modelRevision, layoutRevision, functions, onSaved, onDiagnostics, refreshToken = 0,
+}: Props) {
   const [checked, setChecked] = useState<V2Check | null>(null);
   const [preview, setPreview] = useState<V2Preview | null>(null);
   const [commit, setCommit] = useState<V2Commit | null>(null);
@@ -41,6 +56,18 @@ export function V2PlanPanel({ path, onGenerated, layoutError, layoutWarnings = [
   }, [path]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  // 外部（文本保存 efw.json / 索引更新）要求重新检查时使用；画布自己的保存已带回 analysis。
+  const refreshRef = useRef(refreshToken);
+  useEffect(() => {
+    if (refreshToken === refreshRef.current) return;
+    refreshRef.current = refreshToken;
+    void refresh();
+  }, [refresh, refreshToken]);
+
+  useEffect(() => {
+    onDiagnostics?.(checked?.diagnostics ?? []);
+  }, [checked, onDiagnostics]);
 
   const runPreview = async () => {
     setBusy(true);
@@ -84,6 +111,25 @@ export function V2PlanPanel({ path, onGenerated, layoutError, layoutWarnings = [
 
   return (
     <div className="v2-page" data-id="v2-plan-panel">
+      <V2Canvas
+        path={path}
+        model={model}
+        layout={layout}
+        modelRevision={modelRevision}
+        layoutRevision={layoutRevision}
+        resolved={checked?.resolved}
+        diagnostics={checked?.diagnostics ?? []}
+        functions={functions}
+        onSaved={(next) => {
+          // 保存后的分析可能因 schema 错误没有 resolved；保留上一份端口图，避免画布突然失去端口。
+          setChecked((current) => {
+            if (!next.analysis) return current;
+            if (next.analysis.resolved || !current) return next.analysis;
+            return { ...next.analysis, resolved: current.resolved };
+          });
+          onSaved(next);
+        }}
+      />
       <div className="v2-card">
         <h3>蓝图 v2 执行计划</h3>
         <p className="v2-hint">

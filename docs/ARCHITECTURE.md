@@ -91,6 +91,7 @@
 | `project.migrate.commit` | `path`, `token`, `operation_id`, `context?`, `defines?` | 复用 M4 备份/原子写/回滚/幂等；返回 `ApplyReport` |
 | `blueprint.check` | `path` | 仅 v2：`{ok, input_fingerprint, semantic_hash, diagnostics, resolved, plan}`；不调用 legacy analyze，无写盘 |
 | `blueprint.save` | `path`, `operation_id`, `model`, `layout?`, `revisions` | 双文件 revision 校验与 journal 事务；未知字段原样保存；返回新 revision 与保存后分析；分析失败不回滚文件 |
+| `blueprint.connection.check` | `path`, `from_node`, `from_port`, `to_node`, `to_port`, `channel?`, `model?`, `id?` | 仅 v2：候选连线经编译器解析；返回 `{ok, channel, link, from, to, diagnostics}`，只含相对基线新增诊断，不写盘 |
 | `generate.v2.preview` | `path` | v2 编译预览：`{ok, token, files:[{name,sha256,content}], diagnostics}`；失败零文件零 token |
 | `generate.v2.commit` | `path`, `token`, `operation_id` | 重新编译并校验 token 后原子写入 `generated/`；`.efw/generations/` 幂等记录，失败恢复旧字节 |
 | `build.run` | `path` | `{session}` 立即返回；cmake 配置+构建子进程，日志经事件流实时推送：`build.start` / `build.log` / `build.done{ok,code}`；已有构建进行中 → `CONFLICT`；无 generated/CMakeLists.txt → `NOT_FOUND`；缺工具链 → `TOOLING` |
