@@ -17,6 +17,7 @@ generated/
 !efw_studio/generated/
 !efw_studio/generated/*.py
 build/
+build-*/
 build-target/
 
 # Keil MDK 构建产物（工程文件 .uvprojx/.uvoptx 仍入库）
@@ -37,5 +38,10 @@ build-target/
 .tools/
 .audit/
 .pytest_cache/
+.screenshots/
 %SystemDrive%/
 *.zip
+# 本地 agent/临时文件
+.m1.*
+tools/_dsh_*
+**/.claude/settings.local.json

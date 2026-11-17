@@ -1,0 +1,28 @@
+# Keep one canonical line ending per file type so Windows checkouts do not
+# produce LF/CRLF-only diffs across the vendored STM32 trees.
+* text=auto
+
+*.c text eol=lf
+*.h text eol=lf
+*.s text eol=lf
+*.S text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.css text eol=lf
+*.mjs text eol=lf
+
+# Keil project/linker files are edited on Windows; keep their native CRLF.
+*.uvprojx text eol=crlf
+*.uvoptx text eol=crlf
+*.sct text eol=crlf
+
+# Firmware images and build objects are not text for diff purposes.
+*.hex -text
+*.bin -text
+*.elf -text
+*.o -text
