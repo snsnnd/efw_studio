@@ -45,11 +45,11 @@
     },
     {
       "from": "sensor1.value",
-      "to": "processor1.in"
+      "to": "processor1.raw"
     },
     {
       "from": "processor1.out",
-      "to": "actuator1.in"
+      "to": "actuator1.value"
     }
   ]
 }

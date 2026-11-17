@@ -5,8 +5,8 @@
 | 组件 | 函数 | 解析结果 |
 | --- | --- | --- |
 | `sensor.custom` | `read_temperature(SensorContext *ctx)` | 输出 `value: data/f32`，访问 `scale` 和 `last_value` |
-| `processor.custom` | `scale_temperature(float raw)` | 输入 `in: data/f32`，输出 `out: data/f32` |
-| `actuator.custom` | `write_temperature(float value)` | 输入 `in: data/f32`，返回值必须是 `void` |
+| `processor.custom` | `scale_temperature(float raw)` | 输入 `raw: data/f32`，输出 `out: data/f32` |
+| `actuator.custom` | `write_temperature(float value)` | 输入 `value: data/f32`，返回值必须是 `void` |
 
 周期任务启动传感器；同步数据边自动驱动后续函数：
 
@@ -14,18 +14,18 @@
 task1.tick
   -> sensor1.run
 sensor1.value
-  -> processor1.in
+  -> processor1.raw
 processor1.out
-  -> actuator1.in
+  -> actuator1.value
 ```
 
 数据链是函数签名驱动的：
 
 ```text
 sensor1.value (f32)
-  -> processor1.in (f32)
+  -> processor1.raw (f32)
   -> processor1.out (f32)
-  -> actuator1.in (f32)
+  -> actuator1.value (f32)
 ```
 
 传感器函数的第一个记录类型指针是组件上下文，不会生成数据输入端口：
@@ -58,6 +58,6 @@ write_temperature(processor1_out);
 
 只修改 `components.c` 中的函数体，`efw.json` 不需要改，重新分析仍然通过。
 
-如果把 `scale_temperature(float raw)` 改成 `scale_temperature(int raw)`，解析器会把 `processor1.in` 刷新为 `i32`，然后报告它与 `sensor1.value` 的 `f32` 连线不匹配。
+如果把 `scale_temperature(float raw)` 改成 `scale_temperature(int raw)`，解析器会把 `processor1.raw` 刷新为 `i32`，然后报告它与 `sensor1.value` 的 `f32` 连线不匹配。
 
 如果把 `write_temperature` 改成返回 `int`，组件绑定会报告执行器函数必须返回 `void`。
