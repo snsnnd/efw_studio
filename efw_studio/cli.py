@@ -103,6 +103,9 @@ def main(argv: list[str] | None = None) -> int:
     migrate.add_argument("project", help="包含 efw.json 的工程目录")
     migrate.add_argument("--dry-run", action="store_true", help="只生成候选模型与 blocker，不写盘")
     migrate.add_argument("--json", action="store_true", help="输出机器可读结果")
+    migrate.add_argument("--context-type", help="record 转换函数的共享上下文 C 类型，如 RobotContext")
+    migrate.add_argument("--context-header", help="共享上下文声明所在头文件，如 robot_context.h")
+    migrate.add_argument("--context-accessor", help="返回共享上下文指针的已验证函数，如 RobotContext_Global")
     inventory = subparsers.add_parser("inventory", help="盘点真实样本的迁移能力缺口")
     inventory.add_argument("root", nargs="?", default="examples", help="扫描根目录，默认 examples")
     inventory.add_argument("--json", action="store_true", help="输出机器可读结果")
@@ -169,8 +172,22 @@ def _migrate(args) -> int:
     if not args.dry_run:
         print("当前只支持 --dry-run；apply 尚未实现，不会写任何工程文件", file=sys.stderr)
         return 2
+    context = None
+    values = (args.context_type, args.context_header, args.context_accessor)
+    if any(values):
+        if not all(values):
+            print(
+                "--context-type/--context-header/--context-accessor 必须同时提供",
+                file=sys.stderr,
+            )
+            return 2
+        context = {
+            "c_type": args.context_type,
+            "header": args.context_header,
+            "accessor": args.context_accessor,
+        }
     try:
-        report = plan_migration(Path(args.project))
+        report = plan_migration(Path(args.project), context=context)
     except MigrationInputError as error:
         print(f"无法读取工程：{error}", file=sys.stderr)
         return 2

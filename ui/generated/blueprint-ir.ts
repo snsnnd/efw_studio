@@ -149,6 +149,22 @@ export interface ResolvedTopic {
   subscribers: Id[];
   capacity: number;
   overflow: ("reject" | "drop_newest") | null;
+  hooks?: ResolvedTopicHooks | null;
+}
+export interface ResolvedTopicHooks {
+  publish: ResolvedHook | null;
+  subscribe: ResolvedHook | null;
+  context: {
+    c_type: string;
+    header: string;
+    accessor: string;
+    signature_hash: string;
+  };
+}
+export interface ResolvedHook {
+  function: string;
+  signature: CSignature;
+  signature_hash: string;
 }
 export interface ResolvedTask {
   id: string;

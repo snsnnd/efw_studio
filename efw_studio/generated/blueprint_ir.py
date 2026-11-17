@@ -156,15 +156,17 @@ class ResolvedSlot(TypedDict, closed=True):
     consumers: list[Id]
 
 
-class ResolvedTopic(TypedDict, closed=True):
-    id: StableId
-    name: Id
-    mode: Literal['latest', 'queue']
-    payload_type: DataType | Literal['void']
-    publisher: Id
-    subscribers: list[Id]
-    capacity: int
-    overflow: Literal['reject', 'drop_newest'] | None
+class Context(TypedDict, closed=True):
+    c_type: str
+    header: str
+    accessor: str
+    signature_hash: str
+
+
+class ResolvedHook(TypedDict, closed=True):
+    function: str
+    signature: CSignature
+    signature_hash: str
 
 
 class TaskConfig(TypedDict, closed=True):
@@ -181,6 +183,24 @@ class ResolvedTask(TypedDict, closed=True):
     module: Id
     config: TaskConfig
     owned_nodes: list[Id]
+
+
+class ResolvedTopicHooks(TypedDict, closed=True):
+    publish: ResolvedHook | None
+    subscribe: ResolvedHook | None
+    context: Context
+
+
+class ResolvedTopic(TypedDict, closed=True):
+    id: StableId
+    name: Id
+    mode: Literal['latest', 'queue']
+    payload_type: DataType | Literal['void']
+    publisher: Id
+    subscribers: list[Id]
+    capacity: int
+    overflow: Literal['reject', 'drop_newest'] | None
+    hooks: NotRequired[ResolvedTopicHooks | None]
 
 
 class ResolvedGraphView(TypedDict, closed=True):

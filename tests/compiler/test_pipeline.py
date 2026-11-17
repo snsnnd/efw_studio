@@ -273,6 +273,50 @@ class BranchCodegenTest(unittest.TestCase):
         self.assertEqual(result.artifacts, ())
 
 
+class RecordCodegenTest(unittest.TestCase):
+    def test_record_flow_uses_sizeof_and_copy_slots(self) -> None:
+        from efw_studio.cli import load_snapshot
+
+        project = REPO / "schemas" / "fixtures" / "record_flow_project"
+        result = compile_project(load_snapshot(project))
+        self.assertTrue(result.ok, msg="\n".join(item.message for item in result.diagnostics))
+        content = {item.name: item.content for item in result.artifacts}
+        app = content["generated/efw_app.c"]
+        slots_h = content["generated/efw_slots.h"]
+        slots_c = content["generated/efw_slots.c"]
+        self.assertIn('#include "msg.h"', slots_h)
+        self.assertIn("void efw_slot_producer_sample_set(const Sample *value);", slots_h)
+        self.assertIn("void efw_slot_producer_sample_get(Sample *out);", slots_h)
+        self.assertIn("efw_slot_producer_sample = *value;", slots_c)
+        self.assertIn("*out = efw_slot_producer_sample;", slots_c)
+        self.assertIn('_Static_assert(sizeof(Sample) <= 65535u, "record payload exceeds mailbox item size");', app)
+        self.assertIn("static uint8_t efw_topic_bus_buffer[1u * (sizeof(Sample))];", app)
+        self.assertIn("&in_payload, (uint16_t)(sizeof(in_payload)), 0u", app)
+        self.assertIn("&value, (uint16_t)(sizeof(value)), NULL", app)
+        self.assertIn("efw_slot_sub_payload_set(&value);", app)
+        ir = json.loads(content["generated/blueprint.ir.json"])
+        record = ir["records"][0]
+        self.assertEqual((record["id"], record["c_type"], record["header"]), ("sample", "Sample", "msg.h"))
+        schedule = json.loads(content["generated/schedule.json"])
+        self.assertEqual(schedule["channels"][0]["payload_type"], "record:sample")
+        self.assertEqual(schedule["channels"][0]["capacity"], 1)
+
+    def test_record_hooks_generate_calls_and_prototypes(self) -> None:
+        from efw_studio.cli import load_snapshot
+
+        project = REPO / "schemas" / "fixtures" / "record_hooks_project"
+        result = compile_project(load_snapshot(project))
+        self.assertTrue(result.ok, msg="\n".join(item.message for item in result.diagnostics))
+        app = {item.name: item.content for item in result.artifacts}["generated/efw_app.c"]
+        self.assertIn("extern void Sample_FromContext(Sample*, const Ctx*);", app)
+        self.assertIn("extern void Sample_ToContext(const Sample*, Ctx*);", app)
+        self.assertIn("extern Ctx *Ctx_Global(void);", app)
+        self.assertIn("Sample payload = {0};", app)
+        self.assertIn("Sample_FromContext(&payload, Ctx_Global());", app)
+        self.assertIn("Sample_ToContext(&value, Ctx_Global());", app)
+        self.assertIn("#include \"ctx.h\"", app)
+
+
 class TopicCodegenTest(unittest.TestCase):
     def test_latest_topic_uses_mailbox_and_reader(self) -> None:
         from efw_studio.cli import load_snapshot

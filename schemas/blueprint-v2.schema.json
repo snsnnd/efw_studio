@@ -230,6 +230,28 @@
         }
       }
     },
+    "hookContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["c_type", "header", "accessor"],
+      "properties": {
+        "c_type": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$" },
+        "header": { "$ref": "#/$defs/relativePath" },
+        "accessor": { "$ref": "#/$defs/cFunctionName" }
+      }
+    },
+    "topicHooks": {
+      "type": "object",
+      "description": "record topic 的显式转换钩子：publish 在发布前填充消息，subscribe 在读取后写回上下文。",
+      "additionalProperties": false,
+      "required": ["context"],
+      "properties": {
+        "publish": { "$ref": "#/$defs/cFunctionName" },
+        "subscribe": { "$ref": "#/$defs/cFunctionName" },
+        "context": { "$ref": "#/$defs/hookContext" }
+      },
+      "anyOf": [{ "required": ["publish"] }, { "required": ["subscribe"] }]
+    },
     "tuning": {
       "type": "object",
       "additionalProperties": {
@@ -265,6 +287,7 @@
           "additionalProperties": { "type": ["string", "number", "boolean"] }
         },
         "bindings": { "$ref": "#/$defs/bindings" },
+        "hooks": { "$ref": "#/$defs/topicHooks" },
         "context": { "$ref": "#/$defs/context" },
         "tuning": { "$ref": "#/$defs/tuning" }
       },
@@ -326,6 +349,12 @@
             }
           },
           "then": { "properties": { "ports": false } }
+        },
+        {
+          "if": {
+            "properties": { "type": { "not": { "const": "event.topic" } } }
+          },
+          "then": { "properties": { "hooks": false } }
         }
       ]
     },

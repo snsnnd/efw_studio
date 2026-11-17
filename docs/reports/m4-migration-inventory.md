@@ -7,7 +7,8 @@
 
 - 现有 4 个蓝图样本全部是 v1，**没有一个非空样本可以立即迁移**。
 - 唯一 `ready` 的是 `stm32_import_demo`，但它的模型只有平台元数据（components=0），不能算迁移成功。
-- 迁移前必须补齐的能力集中在四类：record 载荷、旧预设类型、context 声明、STM32 源码的 verified 索引。
+- 迁移前必须补齐的能力集中在三类：旧预设类型、record 转换的显式 context 声明、STM32 源码的 verified 索引。
+- record 载荷与 `payload_publish_fn/payload_subscribe_fn` 已能转换为 v2 的 record topic + hooks；转换函数仍要求显式 context 与 verified 定义。
 - `line_car` 只有 `efw.project.json`（CLI v1 模型），按 §12.3 不计入蓝图迁移；`stm32_g431_cmd_demo` 没有蓝图模型。
 
 | 样本 | 版本 | 组件 | 模块/任务 | 话题（record） | 结果 | blocker 主因 |
@@ -15,19 +16,18 @@
 | `blink_demo` | v1 | 6 | 1/1 | 0 | BLOCKED(5) | 3 个空绑定、`scale` 属性、发布者无话题 |
 | `component_binding_demo` | v1 | 4 | 0/1 | 0 | BLOCKED(6) | 3 个函数无 verified 定义、2 条旧端口连线、`scale` |
 | `stm32_import_demo` | v1 | 0 | 0/0 | 0 | READY(empty) | 仅平台元数据 |
-| `zhixianxunji/mishiduobao_f103` | v1 | 40 | 6/6 | 3（3） | BLOCKED(38) | 9 种旧预设、3 个 record 话题、16 个函数无 verified 定义 |
+| `zhixianxunji/mishiduobao_f103` | v1 | 40 | 6/6 | 3（3） | BLOCKED(28) | 9 种旧预设、3 个 record 转换缺 context、16 个函数无 verified 定义 |
 | `line_car` | CLI | - | - | - | 不计入 | `efw.project.json` 非蓝图 |
 
-汇总：蓝图 4 个（v1=4、v2=0、非法=0），就绪 1 个（空模型），blockers 49 个，CLI 工程 1 个。
+汇总：蓝图 4 个（v1=4、v2=0、非法=0），就绪 1 个（空模型），blockers 39 个，CLI 工程 1 个。
 
 blocker 分布：
 
 ```text
 binding-unverified           19
-record-conversion-required   10
 unsupported-component-type    9
 binding-empty                 3
-record-payload                3
+context-required              3
 prop-unsupported              2
 unknown-port                  2
 topic-ref-missing             1
@@ -45,7 +45,7 @@ topic-ref-missing             1
 - `state.state.initial` 的字符串写法归一为布尔；state 之间的连线转 `transition` 并补 `priority=0`。
 - 根层可执行节点在无模块时包装为 `root_module`，保留原组件 ID。
 - v1 隐式 topic 路由缺投影连线时补齐，并标记 `topic-route-synthesized`。
-- 非空 `flows/signals/events/machines` 逐项阻断；record 载荷写入 `types[]` 但阻断生成。
+- 非空 `flows/signals/events/machines` 逐项阻断；record 载荷写入 `types[]`，旧转换函数映射为 topic `hooks`（需要显式 context 与 verified 定义）。
 - dry-run 不写盘（测试对比运行前后的文件字节）。
 - token 覆盖原模型、源码快照、v1/v2 注册表与迁移器版本；输入变化时 token 变化。
 - 无 blocker 时继续跑完整 `check_project`，通过后才 `ready=true`。
@@ -54,14 +54,23 @@ topic-ref-missing             1
 
 ## 3. 逐项缺口
 
-### 3.1 record 载荷（阻塞 `zhixianxunji`，3 个话题 / 7 个节点）
+### 3.1 record 载荷与转换函数（已实现，剩余 context 声明）
 
-`SensorSample`、`MotorCommand`、`RobotStatus` 已能生成 `types[]` 条目，但：
+record 现在有完整的 v2 表达：
 
-- `codegen` 只支持标量槽位与 publish/poll 载荷，record 返回 `EFW0340`。
-- `payload_publish_fn/payload_subscribe_fn` 目前按 blocker 保留，没有等价转换方案。
+- `types[]` 声明 `c_type/header`，槽位与 topic 使用 `record:<id>`；
+- 槽位按值拷贝（set 接收指针、get 写到调用方缓冲），topic 存储使用 `sizeof(T)`；
+- `payload_publish_fn/payload_subscribe_fn` 转换为 topic `hooks`：publish 在入队前调用，subscribe 在出队后、写槽位前调用；
+- 函数签名要求 `void hook(T *, const Ctx *)` / `void hook(const T *, Ctx *)`，context 通过 `Ctx *accessor(void)` 获取，全部必须是 verified 事实。
 
-迁移真实工程前，必须先在 M3.5 实现 record 槽位、topic record 载荷与转换函数策略，否则只能手工改写工程。
+剩余阻断是 `context-required`：v1 模型没有 `context.c_type/header`，迁移必须显式提供，不能猜全局指针：
+
+```bash
+python -m efw_studio.cli migrate <project> --dry-run \
+  --context-type RobotContext --context-header robot_context.h --context-accessor RobotContext_Global
+```
+
+`zhixianxunji` 的 3 个话题共用一个 `RobotContext`，用上述参数即可转换为 hooks；前提是相关函数先获得 verified 定义（见 3.4）。
 
 ### 3.2 旧预设类型（阻塞 `zhixianxunji`，9 种）
 
@@ -72,7 +81,7 @@ topic-ref-missing             1
 
 ### 3.3 context（阻塞 `component_binding_demo`）
 
-v1 的 `first_record_pointer` 由函数卡推断，模型里没有 `context.c_type/header`。v2 要求显式声明，`codegen` 也尚未生成 context。真实工程 `zhixianxunji` 通过 `RobotContext_Global()` 共享上下文，迁移需要单独设计，不能复制全局指针。
+v1 的 `first_record_pointer` 由函数卡推断，模型里没有 `context.c_type/header`。v2 要求显式声明，且**绑定参数的 context 仍未生成**（`codegen` 返回 `context-unsupported`）；目前只有 topic 转换钩子的 context 可用。真实工程 `zhixianxunji` 通过 `RobotContext_Global()` 共享上下文，迁移需要单独设计，不能复制全局指针。
 
 ### 3.4 源码 verified 索引（19 个函数）
 
@@ -91,9 +100,9 @@ v1 的 `first_record_pointer` 由函数卡推断，模型里没有 `context.c_ty
 
 ## 4. 建议顺序
 
-1. **M3.5-a**：record 载荷 + 转换函数（直接解锁 `zhixianxunji` 的 3 个话题）。
+1. ~~**M3.5-a**：record 载荷 + 转换函数（直接解锁 `zhixianxunji` 的 3 个话题）。~~ 已完成：record 槽位/topic/codegen、topic hooks 与迁移映射。
 2. **M3.5-b**：9 个旧 preset 的 v2 等价类型（决定保留 preset 还是降级）。
-3. **M3.5-c**：显式 context 契约与生成（含 `RobotContext` 迁移规则）。
+3. **M3.5-c**：绑定参数的显式 context 契约与生成（含 `RobotContext` 迁移规则）。
 4. **M3.5-d**：STM32 TU 的 verified 索引能力（目标宏/include/预处理）。
 5. 清理两个陈旧 demo，或在迁移报告中明确标注为“样本需更新”。
 6. 以上完成后再实现 `migrate --apply`：token 比对、`.efw/backups/`、失败原样保留、迁移后 `efw check` 必须无 error。
@@ -108,4 +117,4 @@ python -m efw_studio.cli inventory examples --json   # 机器可读
 python -m efw_studio.cli migrate examples/zhixianxunji/mishiduobao_f103 --dry-run --json
 ```
 
-对应测试：`tests/compiler/test_migration.py`（11 个用例，覆盖转换、阻断、只读、token、盘点）。
+对应测试：`tests/compiler/test_migration.py`（12 个用例，覆盖转换、阻断、record hooks、只读、token、盘点）。

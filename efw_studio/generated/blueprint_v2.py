@@ -110,6 +110,27 @@ class Context(TypedDict, closed=True):
     initial: NotRequired[dict[str, ScalarValue]]
 
 
+class HookContext(TypedDict, closed=True):
+    c_type: str
+    header: RelativePath
+    accessor: CFunctionName
+
+
+class TopicHooks1(TypedDict, closed=True):
+    publish: CFunctionName
+    subscribe: NotRequired[CFunctionName]
+    context: HookContext
+
+
+class TopicHooks2(TypedDict, closed=True):
+    publish: NotRequired[CFunctionName]
+    subscribe: CFunctionName
+    context: HookContext
+
+
+TopicHooks: TypeAlias = TopicHooks1 | TopicHooks2
+
+
 class Tuning1(TypedDict, closed=True):
     writable: bool
     min: NotRequired[float]
@@ -129,6 +150,7 @@ class Component(TypedDict, closed=True):
     ports: NotRequired[DeclaredPorts]
     props: NotRequired[dict[str, str | float | bool]]
     bindings: NotRequired[Bindings]
+    hooks: NotRequired[TopicHooks]
     context: NotRequired[Context]
     tuning: NotRequired[Tuning]
 

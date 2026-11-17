@@ -50,6 +50,11 @@ STATE_TYPES = frozenset({"state.state", "state.branch"})
 _ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
 
+def _normalize_c_type(value: str) -> str:
+    tokens = value.replace("*", " * ").split()
+    return " ".join(token for token in tokens if token not in {"const", "volatile"})
+
+
 @dataclass(frozen=True)
 class ResolvedGraph:
     nodes: tuple[dict, ...]
@@ -236,6 +241,8 @@ class _Resolver:
                     node_id=identifier,
                 )
             props = self._resolve_props(identifier, definition, component)
+            if definition.id in TOPIC_TYPES:
+                self._check_payload_type(identifier, props)
             inputs = self._resolve_ports(identifier, definition, component, props, "input")
             outputs = self._resolve_ports(identifier, definition, component, props, "output")
             node = {
@@ -317,6 +324,30 @@ class _Resolver:
         )
         return False
 
+    def _check_payload_type(self, identifier: str, props: Mapping[str, object]) -> None:
+        value = props.get("payload_type", "void")
+        if value == "void" or value == "bool" or value in NUMERIC_TYPES:
+            return
+        if isinstance(value, str) and value.startswith("record:"):
+            record_id = value.split(":", 1)[1]
+            if record_id in self._record_ids():
+                return
+            self.error(
+                EFW0301,
+                f"{identifier} 引用了未声明的记录类型 {record_id}",
+                "在 types[] 中声明 id/c_type/header",
+                "topic-record-unknown",
+                node_id=identifier,
+            )
+            return
+        self.error(
+            EFW0301,
+            f"{identifier} 的 payload_type={value!r} 不是合法数据类型",
+            "使用 void、标量或 record:<id>",
+            "payload-type-invalid",
+            node_id=identifier,
+        )
+
     def _resolve_ports(
         self,
         identifier: str,
@@ -333,7 +364,19 @@ class _Resolver:
             base = control + instance
         if definition.id in TOPIC_TYPES:
             base = self._mask_payload(identifier, definition.id, base, props)
-        return [self._port_payload(port) for port in base]
+        ports = [self._port_payload(port) for port in base]
+        if definition.id == "event.publisher" and self._topic_publish_hook(props):
+            for port in ports:
+                if port["name"] == "payload":
+                    port["required"] = False
+        return ports
+
+    def _topic_publish_hook(self, props: Mapping[str, object]) -> bool:
+        topic_ref = props.get("topic_ref")
+        if not isinstance(topic_ref, str):
+            return False
+        hooks = self.sources.get(topic_ref, {}).get("hooks")
+        return isinstance(hooks, Mapping) and isinstance(hooks.get("publish"), str)
     def _instance_ports(
         self, identifier: str, definition: ComponentDefinition, declared: Mapping, direction: str
     ) -> list[PortDefinition]:
@@ -1223,6 +1266,7 @@ class _Resolver:
                 )
                 continue
             capacity = 1 if mode != "queue" else int(props.get("queue_depth", 1))
+            hooks = self._resolve_topic_hooks(node_id, payload_type)
             topics.append(
                 {
                     "id": node_id,
@@ -1233,6 +1277,7 @@ class _Resolver:
                     "subscribers": sorted(subscribers),
                     "capacity": capacity,
                     "overflow": None if mode != "queue" else props.get("overflow", "drop_newest"),
+                    "hooks": hooks,
                 }
             )
         for node_id in sorted(self.nodes):
@@ -1258,6 +1303,143 @@ class _Resolver:
                 )
         self._check_topic_routes(topics)
         return tuple(topics)
+
+    def _resolve_topic_hooks(self, node_id: str, payload_type: object) -> dict | None:
+        """验证 record topic 的 publish/subscribe 转换函数与 context accessor。"""
+        raw = self.sources.get(node_id, {}).get("hooks")
+        if raw is None:
+            return None
+        if not isinstance(raw, Mapping):
+            self.error(EFW0101, f"话题 {node_id} 的 hooks 必须是对象", "按 hooks 契约填写", "hook-invalid", node_id=node_id)
+            return None
+        if not isinstance(payload_type, str) or not payload_type.startswith("record:"):
+            self.error(
+                EFW0301,
+                f"话题 {node_id} 的 hooks 只适用于 record 载荷",
+                "把 payload_type 改为 record:<id>，或删除 hooks",
+                "hook-requires-record",
+                node_id=node_id,
+            )
+            return None
+        record_id = payload_type.split(":", 1)[1]
+        record_c_type = self._record_c_type(record_id)
+        if not isinstance(record_c_type, str):
+            return None
+        context = raw.get("context")
+        if not isinstance(context, Mapping):
+            self.error(
+                EFW0101,
+                f"话题 {node_id} 的 hooks 缺少 context",
+                "声明 c_type/header/accessor",
+                "hook-context-missing",
+                node_id=node_id,
+            )
+            return None
+        c_type = context.get("c_type")
+        header = context.get("header")
+        accessor = context.get("accessor")
+        if not all(isinstance(item, str) and item for item in (c_type, header, accessor)):
+            self.error(
+                EFW0101,
+                f"话题 {node_id} 的 hook context 不完整",
+                "c_type/header/accessor 都必须是非空字符串",
+                "hook-context-invalid",
+                node_id=node_id,
+            )
+            return None
+        if self.source_index is None:
+            self.error(
+                EFW0210,
+                f"话题 {node_id} 的 hooks 无法验证",
+                "解析 hooks 需要源码索引；没有 verified 事实时不能生成",
+                "hook-requires-index",
+                node_id=node_id,
+            )
+            return None
+
+        context_entry = self._verify_accessor(node_id, c_type, header, accessor)
+        publish = self._verify_hook(node_id, "publish", raw.get("publish"), record_c_type, c_type)
+        subscribe = self._verify_hook(node_id, "subscribe", raw.get("subscribe"), record_c_type, c_type)
+        if context_entry is None:
+            return None
+        return {"publish": publish, "subscribe": subscribe, "context": context_entry}
+
+    def _verify_accessor(self, node_id: str, c_type: str, header: str, accessor: str) -> dict | None:
+        fact = self.source_index.find(accessor)
+        if fact is None:
+            self.error(
+                EFW0210,
+                f"话题 {node_id} 的 context accessor {accessor} 没有 verified 定义",
+                "在源码中提供唯一可解析的定义；条件编译歧义不能生成",
+                "context-accessor-not-found",
+                node_id=node_id,
+            )
+            return None
+        expected = _normalize_c_type(f"{c_type} *")
+        actual = _normalize_c_type(fact.return_type)
+        if actual != expected or fact.params:
+            self.error(
+                EFW0211,
+                f"context accessor {accessor} 的签名不匹配：{fact.return_type}({', '.join(fact.params)})",
+                f"要求 {c_type} *{accessor}(void)",
+                "context-accessor-signature",
+                node_id=node_id,
+            )
+            return None
+        signature = {"return_type": fact.return_type, "params": []}
+        return {
+            "c_type": c_type,
+            "header": header,
+            "accessor": accessor,
+            "signature_hash": digest(signature),
+        }
+
+    def _verify_hook(
+        self, node_id: str, phase: str, function: object, record_c_type: str, context_c_type: str
+    ) -> dict | None:
+        if not isinstance(function, str) or not function:
+            return None
+        fact = self.source_index.find(function)
+        if fact is None:
+            self.error(
+                EFW0210,
+                f"话题 {node_id} 的 {phase} 转换函数 {function} 没有 verified 定义",
+                "在源码中提供唯一可解析的定义；条件编译歧义不能生成",
+                "hook-function-not-found",
+                node_id=node_id,
+            )
+            return None
+        expected = [
+            _normalize_c_type(f"{record_c_type} *"),
+            _normalize_c_type(f"{context_c_type} *"),
+        ]
+        actual = [_normalize_c_type(item) for item in fact.params]
+        if _normalize_c_type(fact.return_type) != "void" or actual != expected:
+            self.error(
+                EFW0211,
+                f"{phase} 转换函数 {function} 的签名不匹配：{fact.return_type}({', '.join(fact.params)})",
+                f"要求 void {function}({record_c_type} *, const {context_c_type} *)",
+                "hook-signature",
+                node_id=node_id,
+            )
+            return None
+        signature = {"return_type": fact.return_type, "params": list(fact.params)}
+        return {
+            "function": function,
+            "signature": signature,
+            "signature_hash": digest(signature),
+        }
+
+    def _record_c_type(self, record_id: str) -> str | None:
+        types = self.model.get("types")
+        if not isinstance(types, list):
+            return None
+        for entry in types:
+            if isinstance(entry, Mapping) and entry.get("id") == record_id:
+                c_type = entry.get("c_type")
+                if isinstance(c_type, str) and c_type:
+                    return c_type
+        return None
 
     def _check_payload_agreement(self, node_id: str, topic_payload: object) -> None:
         raw_props = self.sources.get(node_id, {}).get("props")
@@ -1300,6 +1482,7 @@ class _Resolver:
                     actual_by_topic.setdefault(node_id, set()).add(key)
         for topic in topics:
             topic_id = topic["id"]
+            publish_hook = bool(topic.get("hooks") and topic["hooks"].get("publish"))
             expected: set[tuple] = set()
             for node_id in sorted(self.nodes):
                 node = self.nodes[node_id]
@@ -1310,7 +1493,7 @@ class _Resolver:
                     continue
                 if node["type"] == "event.publisher":
                     expected.add((parent, f"publish_{node_id}", topic_id, "pub", EVENT))
-                    if topic["payload_type"] != "void":
+                    if topic["payload_type"] != "void" and not publish_hook:
                         expected.add(
                             (parent, f"publish_{node_id}_payload", topic_id, "payload", DATA)
                         )
@@ -1321,6 +1504,13 @@ class _Resolver:
                             (topic_id, "payload", parent, f"subscribe_{node_id}_payload", DATA)
                         )
             actual = actual_by_topic.get(topic_id, set())
+            if publish_hook:
+                # 数据由转换函数写入 topic 存储，publisher payload 投影不再必需。
+                actual = {
+                    key
+                    for key in actual
+                    if not (key[1].startswith("publish_") and key[1].endswith("_payload"))
+                }
             if actual == expected:
                 continue
             missing = sorted(expected - actual)

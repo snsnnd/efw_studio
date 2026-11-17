@@ -15,7 +15,7 @@
   "props": [
     { "name": "name", "kind": "text", "label": "话题名", "default": "" },
     { "name": "mode", "kind": "select", "label": "传值模式", "default": "latest", "options": ["latest", "queue"] },
-    { "name": "payload_type", "kind": "select", "label": "载荷类型", "default": "void", "options": ["void", "bool", "i8", "u8", "i16", "u16", "i32", "u32", "f32"] },
+    { "name": "payload_type", "kind": "text", "label": "载荷类型", "default": "void", "hint": "void、标量或 record:<id>" },
     { "name": "queue_depth", "kind": "number", "label": "队列深度", "default": 1, "min": 1, "max": 256, "step": 1 },
     { "name": "overflow", "kind": "select", "label": "溢出策略", "default": "drop_newest", "options": ["reject", "drop_newest"] }
   ],

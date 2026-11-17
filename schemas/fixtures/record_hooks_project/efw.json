@@ -1,0 +1,91 @@
+{
+  "version": 2,
+  "name": "record_hooks",
+  "tick_ms": 1,
+  "platform": { "kind": "host", "profile": "host_default" },
+  "types": [
+    { "id": "sample", "c_type": "Sample", "header": "msg.h" }
+  ],
+  "components": [
+    { "id": "am_pub", "type": "module", "source_dir": "src" },
+    {
+      "id": "pub_tick",
+      "type": "task.tick",
+      "parent": "am_pub",
+      "props": { "period_ms": 10, "budget_us": 500, "deadline_ms": 10 }
+    },
+    {
+      "id": "pub",
+      "type": "event.publisher",
+      "parent": "am_pub",
+      "props": { "topic_ref": "bus" }
+    },
+    { "id": "bm_sub", "type": "module", "source_dir": "src" },
+    {
+      "id": "sub_tick",
+      "type": "task.tick",
+      "parent": "bm_sub",
+      "props": { "period_ms": 10, "budget_us": 500, "deadline_ms": 10 }
+    },
+    {
+      "id": "sub",
+      "type": "event.subscriber",
+      "parent": "bm_sub",
+      "props": { "topic_ref": "bus" }
+    },
+    {
+      "id": "bus",
+      "type": "event.topic",
+      "props": { "name": "bus", "mode": "latest", "payload_type": "record:sample" },
+      "hooks": {
+        "publish": "Sample_FromContext",
+        "subscribe": "Sample_ToContext",
+        "context": {
+          "c_type": "Ctx",
+          "header": "ctx.h",
+          "accessor": "Ctx_Global"
+        }
+      }
+    }
+  ],
+  "links": [
+    {
+      "id": "l_pub_tick",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "pub_tick", "port": "tick" },
+      "to": { "node": "pub", "port": "run" }
+    },
+    {
+      "id": "l_sub_tick",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "sub_tick", "port": "tick" },
+      "to": { "node": "sub", "port": "poll" }
+    },
+    {
+      "id": "l_route_pub",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "am_pub", "port": "publish_pub" },
+      "to": { "node": "bus", "port": "pub" }
+    },
+    {
+      "id": "l_route_sub",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "bus", "port": "sub" },
+      "to": { "node": "bm_sub", "port": "subscribe_sub" }
+    },
+    {
+      "id": "l_route_sub_payload",
+      "kind": "connection",
+      "channel": "data",
+      "from": { "node": "bus", "port": "payload" },
+      "to": { "node": "bm_sub", "port": "subscribe_sub_payload" }
+    }
+  ],
+  "slots": [
+    { "owner": { "node": "sub", "port": "payload" }, "observable": true }
+  ]
+}

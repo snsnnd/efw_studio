@@ -388,6 +388,113 @@ int main(void)
 '''
 
 
+RECORD_FLOW_HARNESS = r'''#include <stdio.h>
+
+#include "efw/efw.h"
+#include "efw/core/lifecycle.h"
+#include "efw/platform/host.h"
+#include "efw_generated.h"
+#include "efw_slots.h"
+#include "internal/scheduler.h"
+
+static uint32_t g_now_ms;
+
+static uint32_t clock_ms(void *user)
+{
+    (void)user;
+    return g_now_ms;
+}
+
+static uint32_t clock_us(void *user)
+{
+    (void)user;
+    return g_now_ms * 1000u;
+}
+
+static void report(const char *label)
+{
+    Sample value;
+    efw_slot_sub_payload_get(&value);
+    printf("%s value=%d\n", label, value.value);
+}
+
+int main(void)
+{
+    if (efw_init() != EFW_OK) return 1;
+    if (efw_platform_host_init() != EFW_OK) return 2;
+    if (efw_scheduler_set_time_providers(clock_ms, clock_us, NULL) != EFW_OK) return 3;
+    if (efw_generated_prepare() != EFW_OK) return 4;
+    if (efw_generated_configure() != EFW_OK) return 5;
+    if (efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) != EFW_OK) return 6;
+    if (efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING) != EFW_OK) return 7;
+
+    report("t=0");
+    g_now_ms = 10u;
+    efw_scheduler_tick(0u);
+    report("t=10");
+    g_now_ms = 20u;
+    efw_scheduler_tick(0u);
+    report("t=20");
+    return 0;
+}
+'''
+
+RECORD_HOOKS_HARNESS = r'''#include <stdio.h>
+
+#include "efw/efw.h"
+#include "efw/core/lifecycle.h"
+#include "efw/platform/host.h"
+#include "efw_generated.h"
+#include "efw_slots.h"
+#include "internal/scheduler.h"
+
+void Ctx_SetBase(int value);
+int Ctx_Base(void);
+
+static uint32_t g_now_ms;
+
+static uint32_t clock_ms(void *user)
+{
+    (void)user;
+    return g_now_ms;
+}
+
+static uint32_t clock_us(void *user)
+{
+    (void)user;
+    return g_now_ms * 1000u;
+}
+
+static void report(const char *label)
+{
+    Sample value;
+    efw_slot_sub_payload_get(&value);
+    printf("%s base=%d value=%d\n", label, Ctx_Base(), value.value);
+}
+
+int main(void)
+{
+    if (efw_init() != EFW_OK) return 1;
+    if (efw_platform_host_init() != EFW_OK) return 2;
+    if (efw_scheduler_set_time_providers(clock_ms, clock_us, NULL) != EFW_OK) return 3;
+    if (efw_generated_prepare() != EFW_OK) return 4;
+    if (efw_generated_configure() != EFW_OK) return 5;
+    if (efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) != EFW_OK) return 6;
+    if (efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING) != EFW_OK) return 7;
+
+    Ctx_SetBase(10);
+    report("t=0");
+    g_now_ms = 10u;
+    efw_scheduler_tick(0u);
+    report("t=10");
+    g_now_ms = 20u;
+    efw_scheduler_tick(0u);
+    report("t=20");
+    return 0;
+}
+'''
+
+
 def _detect_compiler() -> list[str] | None:
     """返回编译命令前缀：本机 gcc 或 WSL 内的 gcc。"""
     for prefix in (["gcc"], ["wsl", "-e", "gcc"]):
@@ -442,6 +549,7 @@ class _HostBuild:
             f"-I{self.path(REPO / 'efw' / 'include')}",
             f"-I{self.path(REPO / 'efw' / 'src')}",
             f"-I{self.path(self.root / 'generated')}",
+            f"-I{self.path(self.project)}",
             *(self.path(item) for item in sources),
             "-lm",
             "-o",
@@ -455,7 +563,7 @@ class _HostBuild:
     def _user_sources(self) -> list[Path]:
         root = self.project
         return sorted(
-            path for path in root.rglob("*") if path.is_file() and path.suffix in {".c", ".h"}
+            path for path in root.rglob("*") if path.is_file() and path.suffix == ".c"
         )
 
     def path(self, path: Path) -> str:
@@ -569,4 +677,24 @@ class LifecycleRollbackTest(HostCase):
         "configure_log=1,2,3,9",
         "shutdown=0",
         "shutdown_log=1,2,3,9",
+    ]
+
+
+class RecordFlowTest(HostCase):
+    project = REPO / "schemas" / "fixtures" / "record_flow_project"
+    harness = RECORD_FLOW_HARNESS
+    expected = [
+        "t=0 value=0",
+        "t=10 value=42",
+        "t=20 value=42",
+    ]
+
+
+class RecordHooksTest(HostCase):
+    project = REPO / "schemas" / "fixtures" / "record_hooks_project"
+    harness = RECORD_HOOKS_HARNESS
+    expected = [
+        "t=0 base=10 value=0",
+        "t=10 base=11 value=11",
+        "t=20 base=12 value=12",
     ]

@@ -139,48 +139,89 @@ class MigrationDryRunTest(unittest.TestCase):
         self.assertEqual(modules[0]["source_dir"], "src")
         self.assertTrue(all(item.get("parent") == "root_module" for item in report.candidate["components"] if item["type"] != "module"))
 
-    def test_record_payload_and_legacy_fields_block(self) -> None:
-        model = clean_model()
-        model["components"] = [
-            {"id": "m", "type": "module", "source_dir": "src/m"},
-            {"id": "tick", "type": "task.tick", "parent": "m"},
-            {
-                "id": "pub",
-                "type": "event.publisher",
-                "parent": "m",
-                "props": {
-                    "topic": "bus",
-                    "payload_type": "record",
-                    "payload_c_type": "SensorSample",
-                    "payload_c_header": "efw_messages.h",
-                    "payload_publish_fn": "Efw_SensorSample_FromContext",
+    def record_hook_model(self) -> dict:
+        return {
+            "version": 1,
+            "name": "mig_record",
+            "tick_ms": 1,
+            "components": [
+                {"id": "m", "type": "module", "source_dir": "src/m"},
+                {"id": "tick", "type": "task.tick", "parent": "m"},
+                {
+                    "id": "pub",
+                    "type": "event.publisher",
+                    "parent": "m",
+                    "props": {
+                        "topic": "bus",
+                        "payload_type": "record",
+                        "payload_c_type": "SensorSample",
+                        "payload_c_header": "efw_messages.h",
+                        "payload_publish_fn": "Efw_SensorSample_FromContext",
+                    },
                 },
-            },
-            {
-                "id": "bus",
-                "type": "event.topic",
-                "props": {
-                    "topic": "bus",
-                    "payload_type": "record",
-                    "payload_c_type": "SensorSample",
-                    "payload_c_header": "efw_messages.h",
+                {
+                    "id": "bus",
+                    "type": "event.topic",
+                    "props": {
+                        "topic": "bus",
+                        "payload_type": "record",
+                        "payload_c_type": "SensorSample",
+                        "payload_c_header": "efw_messages.h",
+                    },
                 },
-            },
-        ]
-        model["links"] = [{"from": "tick.tick", "to": "pub.in"}]
+            ],
+            "links": [{"from": "tick.tick", "to": "pub.in"}],
+        }
+
+    def test_record_hooks_require_context(self) -> None:
+        model = self.record_hook_model()
         model["machines"] = [{"id": "fsm", "initial": "idle", "states": [{"id": "idle"}]}]
         write_model(self.root, model)
         write_source(self.root, "src/m/code.c", CLEAN_SOURCE)
         report = plan_migration(self.root)
         self.assertFalse(report.ready)
         reasons = {item.reason for item in report.blockers}
-        self.assertIn("record-payload", reasons)
-        self.assertIn("record-conversion-required", reasons)
+        self.assertIn("context-required", reasons)
         self.assertIn("legacy-field", reasons)
         self.assertEqual(
             report.candidate["types"],
             [{"id": "sensor_sample", "c_type": "SensorSample", "header": "efw_messages.h"}],
         )
+        topic = next(item for item in report.candidate["components"] if item["id"] == "bus")
+        self.assertNotIn("hooks", topic)
+
+    def test_record_hooks_convert_when_context_and_functions_verified(self) -> None:
+        write_model(self.root, self.record_hook_model())
+        write_source(
+            self.root,
+            "src/m/code.c",
+            CLEAN_SOURCE
+            + """typedef struct { int base; } SensorSample;
+typedef struct { int base; } Ctx;
+Ctx *Ctx_Global(void);
+void Efw_SensorSample_FromContext(SensorSample *sample, const Ctx *context);
+Ctx g_ctx = { 0 };
+Ctx *Ctx_Global(void) { return &g_ctx; }
+void Efw_SensorSample_FromContext(SensorSample *sample, const Ctx *context)
+{
+    sample->base += context->base;
+}
+""",
+        )
+        report = plan_migration(
+            self.root,
+            context={"c_type": "Ctx", "header": "ctx.h", "accessor": "Ctx_Global"},
+        )
+        self.assertTrue(report.ready, msg="\n".join(item.message for item in report.diagnostics))
+        topic = next(item for item in report.candidate["components"] if item["id"] == "bus")
+        self.assertEqual(
+            topic["hooks"],
+            {
+                "publish": "Efw_SensorSample_FromContext",
+                "context": {"c_type": "Ctx", "header": "ctx.h", "accessor": "Ctx_Global"},
+            },
+        )
+        self.assertIn("hooks-converted", {item.reason for item in report.warnings})
 
     def test_topic_routes_are_synthesized_and_publisher_port_renamed(self) -> None:
         write_model(self.root, topic_model())

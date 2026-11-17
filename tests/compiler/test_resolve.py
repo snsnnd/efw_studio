@@ -6,10 +6,11 @@ import json
 import unittest
 from pathlib import Path
 
-from efw_studio.compiler.api import CompileOptions
+from efw_studio.compiler.api import CompileOptions, SourceFile
 from efw_studio.compiler.registry import load_registry
 from efw_studio.compiler.resolve import resolve_model
 from efw_studio.compiler.schema import validate_resolved_graph
+from efw_studio.source.snapshot import FunctionFact, build_index
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURE = REPO / "schemas" / "fixtures" / "sensor_demo.efw.json"
@@ -341,6 +342,99 @@ class LifecycleResolveTest(unittest.TestCase):
             {"function": "init_x", "args": [], "returns": {"kind": "value", "port": "value"}}
         )
         self.assertIn("lifecycle-value-return", reasons(model))
+
+
+class RecordHookResolveTest(unittest.TestCase):
+    def model(self) -> dict:
+        return {
+            "version": 2,
+            "name": "record_hooks",
+            "tick_ms": 1,
+            "platform": {"kind": "host", "profile": "host_default"},
+            "types": [{"id": "sample", "c_type": "Sample", "header": "msg.h"}],
+            "components": [
+                {"id": "m", "type": "module", "source_dir": "src"},
+                {"id": "tick", "type": "task.tick", "parent": "m"},
+                {"id": "pub", "type": "event.publisher", "parent": "m", "props": {"topic_ref": "bus"}},
+                {"id": "sub", "type": "event.subscriber", "parent": "m", "props": {"topic_ref": "bus"}},
+                {
+                    "id": "bus",
+                    "type": "event.topic",
+                    "props": {"name": "bus", "mode": "latest", "payload_type": "record:sample"},
+                    "hooks": {
+                        "publish": "Sample_FromContext",
+                        "subscribe": "Sample_ToContext",
+                        "context": {"c_type": "Ctx", "header": "ctx.h", "accessor": "Ctx_Global"},
+                    },
+                },
+            ],
+            "links": [
+                {"id": "l_tick_pub", "kind": "connection", "channel": "event",
+                 "from": {"node": "tick", "port": "tick"}, "to": {"node": "pub", "port": "run"}},
+                {"id": "l_tick_sub", "kind": "connection", "channel": "event",
+                 "from": {"node": "tick", "port": "tick"}, "to": {"node": "sub", "port": "poll"}},
+                {"id": "l_route_pub", "kind": "connection", "channel": "event",
+                 "from": {"node": "m", "port": "publish_pub"}, "to": {"node": "bus", "port": "pub"}},
+                {"id": "l_route_sub", "kind": "connection", "channel": "event",
+                 "from": {"node": "bus", "port": "sub"}, "to": {"node": "m", "port": "subscribe_sub"}},
+                {"id": "l_route_sub_payload", "kind": "connection", "channel": "data",
+                 "from": {"node": "bus", "port": "payload"}, "to": {"node": "m", "port": "subscribe_sub_payload"}},
+            ],
+        }
+
+    def index(self, facts: list[FunctionFact]):
+        content = "/* hooks */\n"
+        source = SourceFile(path="src/records.c", sha256="a" * 64, content=content)
+        return build_index((source,), facts, "build-hash")
+
+    def fact(self, name: str, params: tuple[str, ...], return_type: str = "void") -> FunctionFact:
+        return FunctionFact(
+            name=name, path="src/records.c", line=1, return_type=return_type,
+            params=params, confidence="verified",
+        )
+
+    def resolve(self, model: dict | None = None, facts=None):
+        chosen = facts if facts is not None else (
+            self.fact("Sample_FromContext", ("Sample *", "const Ctx *")),
+            self.fact("Sample_ToContext", ("const Sample *", "Ctx *")),
+            self.fact("Ctx_Global", (), "Ctx *"),
+        )
+        return resolve_model(model or self.model(), REGISTRY, source_index=self.index(list(chosen)))
+
+    def test_hooks_resolve_and_validate(self) -> None:
+        result = self.resolve()
+        self.assertEqual([item.message for item in result.diagnostics], [])
+        topic = result.graph.topics[0]
+        self.assertEqual(topic["hooks"]["publish"]["function"], "Sample_FromContext")
+        self.assertEqual(topic["hooks"]["subscribe"]["function"], "Sample_ToContext")
+        self.assertEqual(topic["hooks"]["context"]["accessor"], "Ctx_Global")
+        self.assertEqual(validate_resolved_graph(result.graph.as_dict()), ())
+
+    def test_hooks_require_record(self) -> None:
+        model = self.model()
+        node(model, "bus")["props"]["payload_type"] = "void"
+        result = self.resolve(model=model)
+        self.assertIn("hook-requires-record", {item.reason for item in result.diagnostics})
+
+    def test_unknown_record_type(self) -> None:
+        model = self.model()
+        model["types"] = []
+        result = self.resolve(model=model)
+        self.assertIn("topic-record-unknown", {item.reason for item in result.diagnostics})
+
+    def test_hook_signature_and_accessor(self) -> None:
+        result = self.resolve(facts=(
+            self.fact("Sample_FromContext", ("Sample *",)),
+            self.fact("Sample_ToContext", ("const Sample *", "Ctx *")),
+            self.fact("Ctx_Global", ("int",), "Ctx *"),
+        ))
+        found = {item.reason for item in result.diagnostics}
+        self.assertIn("hook-signature", found)
+        self.assertIn("context-accessor-signature", found)
+
+    def test_unverified_hook_is_rejected(self) -> None:
+        result = self.resolve(facts=(self.fact("Ctx_Global", (), "Ctx *"),))
+        self.assertIn("hook-function-not-found", {item.reason for item in result.diagnostics})
 
 
 class ResolveNegativeTest(unittest.TestCase):

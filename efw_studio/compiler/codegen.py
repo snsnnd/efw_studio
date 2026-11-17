@@ -3,7 +3,7 @@
 边界：
 - 不读模型、不重排执行顺序、不生成第二套 config；所有时序来自 plan。
 - 有 error 时不返回任何产物；产物内容只依赖 graph/plan/指纹，字节级可复现。
-- M2 只覆盖标量槽位与 adapter/preset 的 run 调用；记录、context、topic 等返回 EFW0340。
+- 槽位与 topic 载荷支持标量与 `types[]` 声明的 record；绑定参数的 context 仍未生成。
 """
 from __future__ import annotations
 
@@ -60,10 +60,12 @@ class _Codegen:
         self.diagnostics: list[Diagnostic] = []
         self.nodes: dict[str, dict] = {node["id"]: node for node in graph.nodes}
         self.slots: dict[str, dict] = {slot["id"]: slot for slot in graph.slots}
+        self.records: dict[str, dict] = {record["id"]: record for record in graph.records}
         self.bindings: dict[tuple[str, str], dict] = {
             (entry["node_id"], entry["phase"]): entry for entry in graph.bindings
         }
         self.topics: dict[str, dict] = {channel["id"]: channel for channel in plan["channels"]}
+        self.graph_topics: dict[str, dict] = {topic["id"]: topic for topic in graph.topics}
         self.inboxes: dict[str, dict] = {
             inbox["id"]: inbox for task in plan["tasks"] for inbox in task["inboxes"]
         }
@@ -121,13 +123,65 @@ class _Codegen:
     def _artifact(self, name: str, content: str) -> Artifact:
         return Artifact(name=name, content=content, sha256=sha256_hex(content.encode("utf-8")))
 
+    # ---- 类型 -------------------------------------------------------------
+    def _c_type(self, value_type: object) -> str | None:
+        if isinstance(value_type, str):
+            if value_type in SCALAR_C:
+                return SCALAR_C[value_type]
+            if value_type.startswith("record:"):
+                record = self.records.get(value_type.split(":", 1)[1])
+                if record is not None:
+                    return str(record["c_type"])
+        return None
+
+    def _record_headers(self) -> list[str]:
+        headers = {
+            str(record["header"])
+            for record in self.records.values()
+            if isinstance(record.get("header"), str) and record["header"]
+        }
+        return sorted(headers)
+
+    def _topic_hooks(self, topic: Mapping[str, object]) -> dict | None:
+        resolved = self.graph_topics.get(str(topic["id"]))
+        hooks = resolved.get("hooks") if resolved is not None else None
+        return hooks if isinstance(hooks, Mapping) else None
+
+    def _hook_call(self, hooks: Mapping[str, object], phase: str, argument: str) -> str | None:
+        hook = hooks.get(phase)
+        context = hooks.get("context")
+        if not isinstance(hook, Mapping) or not isinstance(context, Mapping):
+            return None
+        return f"{hook['function']}({argument}, {context['accessor']}())"
+
+    def _hook_prototypes(self) -> list[str]:
+        lines: list[str] = []
+        seen: set[str] = set()
+        for topic_id in sorted(self.graph_topics):
+            hooks = self.graph_topics[topic_id].get("hooks")
+            if not isinstance(hooks, Mapping):
+                continue
+            for phase in ("publish", "subscribe"):
+                hook = hooks.get(phase)
+                if not isinstance(hook, Mapping) or hook["function"] in seen:
+                    continue
+                seen.add(hook["function"])
+                signature = hook["signature"]
+                params = ", ".join(signature["params"]) or "void"
+                lines.append(f"extern {signature['return_type']} {hook['function']}({params});")
+            context = hooks.get("context")
+            if isinstance(context, Mapping) and context["accessor"] not in seen:
+                seen.add(context["accessor"])
+                lines.append(f"extern {context['c_type']} *{context['accessor']}(void);")
+        return lines
+
     def _check_slots(self) -> None:
         for slot in self.graph.slots:
-            if slot["value_type"] not in SCALAR_C:
+            if self._c_type(slot["value_type"]) is None:
                 self.error(
                     EFW0340,
-                    f"槽位 {slot['id']} 使用 {slot['value_type']}，M2 只生成标量槽位",
-                    "改用标量端口；记录/数组槽位随后续阶段接入",
+                    f"槽位 {slot['id']} 使用 {slot['value_type']}，没有可生成的 C 类型",
+                    "改用标量或已在 types[] 声明的 record",
                     "slot-type-unsupported",
                     node_id=slot["owner"]["node"],
                 )
@@ -146,11 +200,11 @@ class _Codegen:
         for topic_id in sorted(self.topics):
             topic = self.topics[topic_id]
             payload = topic["payload_type"]
-            if payload != "void" and payload not in SCALAR_C:
+            if payload != "void" and self._c_type(payload) is None:
                 self.error(
                     EFW0340,
-                    f"话题 {topic_id} 的载荷 {payload} 在 M3 尚未实现",
-                    "M3 只生成标量/void 话题；记录载荷随后续阶段接入",
+                    f"话题 {topic_id} 的载荷 {payload} 没有可生成的 C 类型",
+                    "在 types[] 中声明 record，或改用标量/void",
                     "topic-payload-unsupported",
                 )
         for inbox_id in sorted(self.inboxes):
@@ -172,7 +226,8 @@ class _Codegen:
     def _topic_item(self, topic: Mapping[str, object]) -> str:
         if topic["payload_type"] == "void":
             return "1u"
-        return f"sizeof({SCALAR_C[topic['payload_type']]})"
+        c_type = self._c_type(topic["payload_type"])
+        return f"sizeof({c_type})" if c_type else "1u"
 
     def _channel_declarations(self) -> list[str]:
         lines: list[str] = []
@@ -180,6 +235,11 @@ class _Codegen:
             topic = self.topics[topic_id]
             symbol = self._topic_symbol(topic)
             capacity = 1 if topic["mode"] == "latest" else topic["capacity"]
+            if topic["mode"] == "latest" and topic["payload_type"].startswith("record:"):
+                c_type = self._c_type(topic["payload_type"])
+                lines.append(
+                    f'_Static_assert(sizeof({c_type}) <= 65535u, "record payload exceeds mailbox item size");'
+                )
             lines.append(
                 f"static uint8_t {self._topic_buffer(topic)}[{capacity}u * ({self._topic_item(topic)})];"
             )
@@ -370,21 +430,27 @@ class _Codegen:
         lines: list[str] = []
         for slot_id in sorted(self.slots):
             slot = self.slots[slot_id]
-            c_type = SCALAR_C[slot["value_type"]]
+            c_type = self._c_type(slot["value_type"])
             name = self._slot_symbol(slot)
-            lines.append(f"void {name}_set({c_type} value);")
-            lines.append(f"{c_type} {name}_get(void);")
+            if slot["value_type"].startswith("record:"):
+                lines.append(f"void {name}_set(const {c_type} *value);")
+                lines.append(f"void {name}_get({c_type} *out);")
+            else:
+                lines.append(f"void {name}_set({c_type} value);")
+                lines.append(f"{c_type} {name}_get(void);")
         return lines
 
     def _slots_header(self) -> str:
         body = "\n".join(self._slot_declarations())
+        includes = "\n".join(f'#include "{header}"' for header in self._record_headers())
         return (
             f"/* 由 {GENERATOR} 生成，请勿手改。input_fingerprint={self.input_fingerprint} */\n"
             "#ifndef EFW_GENERATED_SLOTS_H\n"
             "#define EFW_GENERATED_SLOTS_H\n\n"
             "#include <stdbool.h>\n"
-            "#include <stdint.h>\n\n"
-            "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n"
+            "#include <stdint.h>\n"
+            + (f"\n{includes}\n" if includes else "")
+            + "\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n"
             f"{body}\n\n"
             "#ifdef __cplusplus\n}\n#endif\n\n"
             "#endif /* EFW_GENERATED_SLOTS_H */\n"
@@ -398,17 +464,24 @@ class _Codegen:
         ]
         for slot_id in sorted(self.slots):
             slot = self.slots[slot_id]
-            c_type = SCALAR_C[slot["value_type"]]
+            c_type = self._c_type(slot["value_type"])
             name = self._slot_symbol(slot)
-            initial = self._literal(slot.get("initial"), slot["value_type"])
-            lines.append(f"static {c_type} {name} = {initial};")
+            if slot["value_type"].startswith("record:"):
+                lines.append(f"static {c_type} {name};")
+            else:
+                initial = self._literal(slot.get("initial"), slot["value_type"])
+                lines.append(f"static {c_type} {name} = {initial};")
         lines.extend(["", ""])
         for slot_id in sorted(self.slots):
             slot = self.slots[slot_id]
-            c_type = SCALAR_C[slot["value_type"]]
+            c_type = self._c_type(slot["value_type"])
             name = self._slot_symbol(slot)
-            lines.append(f"void {name}_set({c_type} value)\n{{\n    {name} = value;\n}}\n")
-            lines.append(f"{c_type} {name}_get(void)\n{{\n    return {name};\n}}\n")
+            if slot["value_type"].startswith("record:"):
+                lines.append(f"void {name}_set(const {c_type} *value)\n{{\n    {name} = *value;\n}}\n")
+                lines.append(f"void {name}_get({c_type} *out)\n{{\n    *out = {name};\n}}\n")
+            else:
+                lines.append(f"void {name}_set({c_type} value)\n{{\n    {name} = value;\n}}\n")
+                lines.append(f"{c_type} {name}_get(void)\n{{\n    return {name};\n}}\n")
         return "\n".join(lines).rstrip("\n") + "\n"
 
     def _literal(self, value: object, value_type: str) -> str:
@@ -464,6 +537,16 @@ class _Codegen:
         )
         return "\n".join(lines)
 
+    def _hook_headers(self) -> list[str]:
+        headers = {
+            str(topic["hooks"]["context"]["header"])
+            for topic in self.graph_topics.values()
+            if isinstance(topic.get("hooks"), Mapping)
+            and isinstance(topic["hooks"].get("context"), Mapping)
+            and isinstance(topic["hooks"]["context"].get("header"), str)
+        }
+        return sorted(headers)
+
     def _app_source(self) -> str:
         lines = [
             f"/* 由 {GENERATOR} 生成，请勿手改。input_fingerprint={self.input_fingerprint} */",
@@ -477,12 +560,19 @@ class _Codegen:
             '#include "internal/scheduler.h"',
             "",
         ]
+        for header in self._hook_headers():
+            lines.append(f'#include "{header}"')
+        if self._hook_headers():
+            lines.append("")
         channels = self._channel_declarations()
         if channels:
             lines.extend(channels + [""])
         states = self._state_declarations()
         if states:
             lines.extend(states)
+        hooks = self._hook_prototypes()
+        if hooks:
+            lines.extend(hooks + [""])
         for machine in self.machines:
             lines.extend(self._state_step_source(machine))
         prototypes = self._prototypes()
@@ -529,8 +619,13 @@ class _Codegen:
             if slot_id not in self.slots:
                 continue
             slot = self.slots[slot_id]
-            c_type = SCALAR_C[slot["value_type"]]
-            lines.append(f"    {c_type} cap_{self._slot_symbol(slot)} = {self._slot_symbol(slot)}_get();")
+            c_type = self._c_type(slot["value_type"])
+            symbol = self._slot_symbol(slot)
+            if slot["value_type"].startswith("record:"):
+                lines.append(f"    {c_type} cap_{symbol};")
+                lines.append(f"    {symbol}_get(&cap_{symbol});")
+            else:
+                lines.append(f"    {c_type} cap_{symbol} = {symbol}_get();")
         entry = task["entry"]
         gate_tokens = {
             f"{step['gate']['source']['node']}_{step['gate']['source']['port']}"
@@ -631,8 +726,11 @@ class _Codegen:
                 return []
             slot = self.slots[slot_id]
             symbol = self._slot_symbol(slot)
-            lines.append(f"        {SCALAR_C[slot['value_type']]} value = {call};")
-            lines.append(f"        {symbol}_set(value);")
+            lines.append(f"        {self._c_type(slot['value_type'])} value = {call};")
+            if slot["value_type"].startswith("record:"):
+                lines.append(f"        {symbol}_set(&value);")
+            else:
+                lines.append(f"        {symbol}_set(value);")
             lines.append(f"        dirty_{symbol} = 1;")
         else:
             lines.append(f"        {call};")
@@ -655,10 +753,16 @@ class _Codegen:
             slot = self.slots.get(item["slot_id"])
             if slot is None:
                 continue
-            c_type = SCALAR_C[slot["value_type"]]
+            c_type = self._c_type(slot["value_type"])
             local = f"in_{item['port']}"
             names[item["port"]] = local
-            if item["read"] == "previous":
+            if slot["value_type"].startswith("record:"):
+                if item["read"] == "previous":
+                    lines.append(f"        {c_type} {local} = cap_{self._slot_symbol(slot)};")
+                else:
+                    lines.append(f"        {c_type} {local};")
+                    lines.append(f"        {self._slot_symbol(slot)}_get(&{local});")
+            elif item["read"] == "previous":
                 lines.append(f"        {c_type} {local} = cap_{self._slot_symbol(slot)};")
             else:
                 lines.append(f"        {c_type} {local} = {self._slot_symbol(slot)}_get();")
@@ -676,18 +780,34 @@ class _Codegen:
             )
             return []
         symbol = self._topic_symbol(topic)
+        hooks = self._topic_hooks(topic)
         lines = [f"    if ({self._effective_gate(step)})", "    {"]
         if topic["payload_type"] == "void":
             lines.append("        uint8_t marker = 1u;")
             data, size = "&marker", "1u"
+        elif topic["payload_type"].startswith("record:") and hooks and hooks.get("publish"):
+            c_type = self._c_type(topic["payload_type"])
+            call = self._hook_call(hooks, "publish", "&payload")
+            if call is None:
+                self.error(
+                    EFW0340,
+                    f"话题 {topic['id']} 的 publish hook 不完整",
+                    "补齐 hooks.publish 与 hooks.context",
+                    "hook-incomplete",
+                    node_id=step["node_id"],
+                )
+                return []
+            lines.append(f"        {c_type} payload = {{0}};")
+            lines.append(f"        {call};")
+            data, size = "&payload", "sizeof(payload)"
         else:
             inputs, _ = self._input_lines(step, "payload")
             lines.extend(inputs)
-            data, size = "&in_payload", "(uint16_t)sizeof(in_payload)"
+            data, size = "&in_payload", "sizeof(in_payload)"
         if topic["mode"] == "latest":
             lines.append(
                 f"        efw_status_t status = efw_mailbox_publish_owned(&{symbol}, &{symbol}, "
-                f"{data}, {size}, 0u);"
+                f"{data}, (uint16_t)({size}), 0u);"
             )
             lines.append("        if (status != EFW_OK) { return status; }")
         else:
@@ -720,6 +840,7 @@ class _Codegen:
             )
             return []
         symbol = self._topic_symbol(topic)
+        hooks = self._topic_hooks(topic)
         lines = [f"    if ({self._effective_gate(step)})", "    {"]
         if topic["payload_type"] == "void":
             lines.append("        uint8_t marker = 0u;")
@@ -738,12 +859,16 @@ class _Codegen:
                     node_id=step["node_id"],
                 )
                 return []
-            lines.append(f"        {SCALAR_C[slot['value_type']]} value = 0;")
-            value, size = "&value", "(uint16_t)sizeof(value)"
+            c_type = self._c_type(slot["value_type"])
+            if slot["value_type"].startswith("record:"):
+                lines.append(f"        {c_type} value = {{0}};")
+            else:
+                lines.append(f"        {c_type} value = 0;")
+            value, size = "&value", "sizeof(value)"
         if topic["mode"] == "latest":
             read = (
                 f"efw_mailbox_read_new_owned(&{symbol}, &efw_reader_{inbox['subscriber_id']}, "
-                f"&efw_reader_{inbox['subscriber_id']}, {value}, {size}, NULL)"
+                f"&efw_reader_{inbox['subscriber_id']}, {value}, (uint16_t)({size}), NULL)"
             )
         else:
             read = f"efw_spsc_channel_pop_owned(&{symbol}, &{symbol}, {value}, (uint32_t)({size}))"
@@ -751,8 +876,23 @@ class _Codegen:
         lines.append("        if (status == EFW_OK)")
         lines.append("        {")
         if slot is not None:
+            if slot["value_type"].startswith("record:") and hooks and hooks.get("subscribe"):
+                call = self._hook_call(hooks, "subscribe", "&value")
+                if call is None:
+                    self.error(
+                        EFW0340,
+                        f"话题 {topic['id']} 的 subscribe hook 不完整",
+                        "补齐 hooks.subscribe 与 hooks.context",
+                        "hook-incomplete",
+                        node_id=step["node_id"],
+                    )
+                    return []
+                lines.append(f"            {call};")
             slot_symbol = self._slot_symbol(slot)
-            lines.append(f"            {slot_symbol}_set(value);")
+            if slot["value_type"].startswith("record:"):
+                lines.append(f"            {slot_symbol}_set(&value);")
+            else:
+                lines.append(f"            {slot_symbol}_set(value);")
             lines.append(f"            dirty_{slot_symbol} = 1;")
         success = step["success_event"]
         if success is not None:

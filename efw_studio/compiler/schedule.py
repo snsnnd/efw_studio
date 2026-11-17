@@ -38,6 +38,11 @@ class _Planner:
         self.input_fingerprint = input_fingerprint
         self.diagnostics: list[Diagnostic] = []
         self.nodes: dict[str, dict] = {node["id"]: node for node in graph.nodes}
+        self.topic_hooks: dict[str, dict] = {
+            topic["id"]: topic.get("hooks")
+            for topic in graph.topics
+            if isinstance(topic.get("hooks"), dict)
+        }
         self.incoming: dict[tuple[str, str], list[Mapping[str, object]]] = {}
         for link in graph.links:
             if link.get("kind") != "connection":
@@ -96,7 +101,10 @@ class _Planner:
             for node in reversed(item["binding_order"])
         ]
         tasks = [self._task(task) for task in self.graph.tasks]
-        channels = [dict(topic) for topic in self.graph.topics]
+        channels = [
+            {key: value for key, value in topic.items() if key != "hooks"}
+            for topic in self.graph.topics
+        ]
         plan = {
             "version": PLAN_VERSION,
             "input_fingerprint": self.input_fingerprint,
@@ -402,7 +410,12 @@ class _Planner:
         self._check_required(node_id, node, inputs)
         if node["type"] == "event.publisher":
             payload = next((port for port in node["inputs"] if port["name"] == "payload"), None)
-            if payload is not None and not any(item["port"] == "payload" for item in inputs):
+            hooks = self.topic_hooks.get(str(node["props"].get("topic_ref")))
+            if (
+                payload is not None
+                and not any(item["port"] == "payload" for item in inputs)
+                and not (hooks and hooks.get("publish"))
+            ):
                 self.error(
                     EFW0303,
                     f"发布节点 {node_id} 的 payload 未连接",

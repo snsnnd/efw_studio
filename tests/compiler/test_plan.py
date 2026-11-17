@@ -315,6 +315,32 @@ class TopicPlanTest(unittest.TestCase):
         self.assertEqual(self.plan["resources"]["channel_count"], 1)
 
 
+class RecordPlanTest(unittest.TestCase):
+    def test_record_topic_plan_is_schema_valid(self) -> None:
+        model = json.loads(
+            (REPO / "schemas" / "fixtures" / "record_flow_project" / "efw.json").read_text(encoding="utf-8")
+        )
+        plan, diagnostics, resolve_diagnostics = plan_for(model)
+        self.assertEqual(resolve_diagnostics, ())
+        self.assertEqual(diagnostics, ())
+        self.assertEqual(validate_execution_plan(plan), ())
+        self.assertEqual(plan["channels"][0]["payload_type"], "record:sample")
+        self.assertEqual(plan["channels"][0]["capacity"], 1)
+        self.assertIn("bus", plan["resources"]["unknown_items"])
+
+    def test_queue_depth_accepts_256(self) -> None:
+        model = json.loads(
+            (REPO / "schemas" / "fixtures" / "topic_queue_project" / "efw.json").read_text(encoding="utf-8")
+        )
+        topic = next(item for item in model["components"] if item["type"] == "event.topic")
+        topic["props"]["queue_depth"] = 256
+        plan, diagnostics, resolve_diagnostics = plan_for(model)
+        self.assertEqual(resolve_diagnostics, ())
+        self.assertEqual(diagnostics, ())
+        self.assertEqual(validate_execution_plan(plan), ())
+        self.assertEqual(plan["channels"][0]["capacity"], 256)
+
+
 class StatePlanTest(unittest.TestCase):
     def setUp(self) -> None:
         self.assertEqual(REGISTRY_DIAGNOSTICS, ())

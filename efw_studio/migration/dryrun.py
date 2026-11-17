@@ -5,8 +5,8 @@
 - 字符串端点 `a.b` 解析为对象，按端点与边种类生成稳定 link ID。
 - 旧函数属性（read_fn/run_fn/write_fn）转换为显式 bindings.run，参数按旧契约
   data 输入顺序对应真实 C 参数位置；context 参数必须显式声明，否则阻断。
-- 旧 topic 名映射为单一 event.topic + topic_ref；record 载荷进入 types[]，但
-  当前编译器尚不能生成 record，作为 blocker 保留。
+- 旧 topic 名映射为单一 event.topic + topic_ref；record 载荷进入 types[]，旧
+  payload_publish_fn/payload_subscribe_fn 映射为 topic hooks，context 必须显式提供。
 - 根层可执行节点在无模块时包装为一个 module；已有模块时出现孤儿节点则阻断。
 - 非空 flows/signals/events/machines 逐项阻断，不直接删除。
 """
@@ -131,7 +131,9 @@ def _assemble_token(model: object, files: tuple, v1_registry: object, v2_registr
     )
 
 
-def plan_migration(project: Path, registry_path: Path | None = None) -> MigrationReport:
+def plan_migration(
+    project: Path, registry_path: Path | None = None, context: Mapping[str, object] | None = None
+) -> MigrationReport:
     """对单个工程做 v1 → v2 预检；不写任何文件。"""
     root = _project_root(project)
     model_path = root / MODEL_FILE
@@ -196,7 +198,7 @@ def plan_migration(project: Path, registry_path: Path | None = None) -> Migratio
             counts=counts,
         )
 
-    converter = _Converter(root, model, v1_registry, v2_registry, index)
+    converter = _Converter(root, model, v1_registry, v2_registry, index, context)
     candidate, layout = converter.run()
     diagnostics = list(converter.diagnostics) + list(source_diagnostics) + list(registry_diagnostics)
     counts = {
@@ -334,9 +336,11 @@ class _Converter:
         v1_registry: Mapping[str, object],
         v2_registry: ResolvedRegistry,
         index,
+        context: Mapping[str, object] | None = None,
     ):
         self.root = root
         self.model = model
+        self.context = dict(context) if isinstance(context, Mapping) else None
         self.v1_components = v1_registry.get("components")
         self.v1_components = self.v1_components if isinstance(self.v1_components, Mapping) else {}
         self.v2_registry = v2_registry
@@ -804,31 +808,74 @@ class _Converter:
                 record_id = _record_id(c_type, self.types)
                 self.types[record_id] = {"id": record_id, "c_type": c_type, "header": header}
                 mapped = f"record:{record_id}"
-                self.diagnostics.append(
-                    _blocker(
-                        "record-payload",
-                        f"话题 {identifier} 使用 record 载荷 {c_type}，当前编译器尚不能生成",
-                        "M3.5 先实现记录载荷与转换函数，再迁移该话题",
-                        pointer=pointer,
-                        node_id=identifier,
-                    )
-                )
-            if props.get("payload_publish_fn") or props.get("payload_subscribe_fn"):
-                self.diagnostics.append(
-                    _blocker(
-                        "record-conversion-required",
-                        f"话题 {identifier} 依赖 record 转换函数",
-                        "转换函数有业务副作用时不能静默删除；先给出等价方案",
-                        pointer=pointer,
-                        node_id=identifier,
-                    )
-                )
         node["props"] = {"name": name, "mode": props.get("mode", "latest"), "payload_type": mapped}
         if isinstance(props.get("queue_depth"), int) and not isinstance(props.get("queue_depth"), bool):
             node["props"]["queue_depth"] = props["queue_depth"]
         if isinstance(props.get("overflow"), str):
             node["props"]["overflow"] = props["overflow"]
         self.topic_payloads[str(identifier)] = str(mapped)
+        self._attach_hooks(node, props, identifier, pointer)
+
+    def _attach_hooks(self, node: dict, props: Mapping[str, object], identifier: str, pointer: str) -> None:
+        publish, subscribe = self._hook_functions(identifier, props)
+        if not publish and not subscribe:
+            return
+        if self.context is None:
+            self.diagnostics.append(
+                _blocker(
+                    "context-required",
+                    f"话题 {identifier} 的 record 转换函数需要显式 context",
+                    "提供 --context-type/--context-header/--context-accessor；迁移器不能猜全局指针",
+                    pointer=pointer,
+                    node_id=identifier,
+                )
+            )
+            return
+        hooks: dict[str, object] = {"context": dict(self.context)}
+        if publish:
+            hooks["publish"] = publish
+        if subscribe:
+            hooks["subscribe"] = subscribe
+        for phase, function in (("publish", publish), ("subscribe", subscribe)):
+            if not function:
+                continue
+            if self.index.find(function) is None:
+                self.diagnostics.append(
+                    _blocker(
+                        "hook-function-unverified",
+                        f"话题 {identifier} 的 {phase} 转换函数 {function} 没有 verified 定义",
+                        "补齐目标宏/include 上下文后重新索引；条件编译歧义不能生成",
+                        pointer=pointer,
+                        node_id=identifier,
+                    )
+                )
+        node["hooks"] = hooks
+        self.diagnostics.append(
+            _warning(
+                "hooks-converted",
+                f"话题 {identifier} 的 record 转换函数已映射为 hooks",
+                "确认 context accessor 与转换函数签名；生成前仍需 verified 事实",
+                pointer=pointer,
+                node_id=identifier,
+            )
+        )
+
+    def _hook_functions(self, identifier: str, props: Mapping[str, object]) -> tuple[object, object]:
+        publish = props.get("payload_publish_fn")
+        subscribe = props.get("payload_subscribe_fn")
+        if publish or subscribe:
+            return publish, subscribe
+        name = self._topic_name(props)
+        for component in self.original_components:
+            if component.get("type") not in ("event.publisher", "event.subscriber"):
+                continue
+            other = component.get("props")
+            other = other if isinstance(other, Mapping) else {}
+            if self._topic_name(other) != name:
+                continue
+            publish = publish or other.get("payload_publish_fn")
+            subscribe = subscribe or other.get("payload_subscribe_fn")
+        return publish, subscribe
 
     def _convert_publisher(
         self, node: dict, type_id: str, props: dict, pointer: str, identifier: str
@@ -849,16 +896,6 @@ class _Converter:
                     f"{identifier} 的属性 {key} 在 v2 中不存在",
                     "确认该属性的去向；不能静默丢弃",
                     pointer=f"{pointer}/props/{key}",
-                    node_id=identifier,
-                )
-            )
-        if props.get("payload_publish_fn") or props.get("payload_subscribe_fn"):
-            self.diagnostics.append(
-                _blocker(
-                    "record-conversion-required",
-                    f"{identifier} 依赖 record 转换函数",
-                    "转换函数有业务副作用时不能静默删除；先给出等价方案",
-                    pointer=pointer,
                     node_id=identifier,
                 )
             )

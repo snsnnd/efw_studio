@@ -1,0 +1,113 @@
+{
+  "version": 2,
+  "name": "record_flow",
+  "tick_ms": 1,
+  "platform": { "kind": "host", "profile": "host_default" },
+  "types": [
+    { "id": "sample", "c_type": "Sample", "header": "msg.h" }
+  ],
+  "components": [
+    { "id": "m", "type": "module", "source_dir": "src" },
+    {
+      "id": "tick",
+      "type": "task.tick",
+      "parent": "m",
+      "props": { "period_ms": 10, "budget_us": 500, "deadline_ms": 10 }
+    },
+    {
+      "id": "producer",
+      "type": "sensor.custom",
+      "parent": "m",
+      "ports": {
+        "inputs": [],
+        "outputs": [{ "name": "sample", "value_type": "record:sample", "label": "采样" }]
+      },
+      "bindings": {
+        "run": {
+          "function": "read_sample",
+          "args": [],
+          "returns": { "kind": "value", "port": "sample" }
+        }
+      }
+    },
+    {
+      "id": "pub",
+      "type": "event.publisher",
+      "parent": "m",
+      "props": { "topic_ref": "bus" }
+    },
+    {
+      "id": "sub",
+      "type": "event.subscriber",
+      "parent": "m",
+      "props": { "topic_ref": "bus" }
+    },
+    {
+      "id": "bus",
+      "type": "event.topic",
+      "props": { "name": "bus", "mode": "latest", "payload_type": "record:sample" }
+    }
+  ],
+  "links": [
+    {
+      "id": "l_tick_producer",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "tick", "port": "tick" },
+      "to": { "node": "producer", "port": "run" }
+    },
+    {
+      "id": "l_producer_pub",
+      "kind": "connection",
+      "channel": "data",
+      "read": "current",
+      "from": { "node": "producer", "port": "sample" },
+      "to": { "node": "pub", "port": "payload" }
+    },
+    {
+      "id": "l_tick_pub",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "tick", "port": "tick" },
+      "to": { "node": "pub", "port": "run" }
+    },
+    {
+      "id": "l_tick_sub",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "tick", "port": "tick" },
+      "to": { "node": "sub", "port": "poll" }
+    },
+    {
+      "id": "l_route_pub",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "m", "port": "publish_pub" },
+      "to": { "node": "bus", "port": "pub" }
+    },
+    {
+      "id": "l_route_pub_payload",
+      "kind": "connection",
+      "channel": "data",
+      "from": { "node": "m", "port": "publish_pub_payload" },
+      "to": { "node": "bus", "port": "payload" }
+    },
+    {
+      "id": "l_route_sub",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "bus", "port": "sub" },
+      "to": { "node": "m", "port": "subscribe_sub" }
+    },
+    {
+      "id": "l_route_sub_payload",
+      "kind": "connection",
+      "channel": "data",
+      "from": { "node": "bus", "port": "payload" },
+      "to": { "node": "m", "port": "subscribe_sub_payload" }
+    }
+  ],
+  "slots": [
+    { "owner": { "node": "sub", "port": "payload" }, "observable": true }
+  ]
+}

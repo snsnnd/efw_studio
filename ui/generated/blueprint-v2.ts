@@ -22,6 +22,7 @@ export type Component = {
     [k: string]: string | number | boolean;
   };
   bindings?: Bindings;
+  hooks?: TopicHooks;
   context?: Context;
   tuning?: Tuning;
 };
@@ -56,6 +57,17 @@ export type FnReturns =
   | {
       kind: "status";
     };
+/**
+ * record topic 的显式转换钩子：publish 在发布前填充消息，subscribe 在读取后写回上下文。
+ */
+export type TopicHooks = TopicHooks1 & {
+  publish?: CFunctionName;
+  subscribe?: CFunctionName;
+  context: HookContext;
+};
+export type TopicHooks1 = {
+  [k: string]: unknown;
+};
 export type ScalarValue = number | boolean;
 
 /**
@@ -400,6 +412,11 @@ export interface FunctionBinding {
     source: ArgumentSource;
   }[];
   returns: FnReturns;
+}
+export interface HookContext {
+  c_type: string;
+  header: RelativePath;
+  accessor: CFunctionName;
 }
 export interface Context {
   c_type: string;

@@ -11,7 +11,7 @@
   ],
   "props": [
     { "name": "topic_ref", "kind": "text", "label": "话题节点", "default": "" },
-    { "name": "payload_type", "kind": "select", "label": "载荷类型", "default": "void", "options": ["void", "bool", "i8", "u8", "i16", "u16", "i32", "u32", "f32"] }
+    { "name": "payload_type", "kind": "text", "label": "载荷类型", "default": "void", "hint": "留空时由 topic_ref 解析" }
   ],
   "port_policy": "fixed"
 }
