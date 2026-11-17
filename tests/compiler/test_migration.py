@@ -116,6 +116,57 @@ class MigrationDryRunTest(unittest.TestCase):
         )
         self.assertNotIn("unsupported-component-type", {item.reason for item in report.diagnostics})
 
+    def context_binding_model(self) -> dict:
+        return {
+            "version": 1,
+            "name": "mig_context",
+            "tick_ms": 1,
+            "platform": {"kind": "host"},
+            "components": [
+                {"id": "m", "type": "module", "source_dir": "src/m"},
+                {"id": "tick", "type": "task.tick", "parent": "m", "props": {"period_ms": 10}},
+                {"id": "sensor", "type": "sensor.custom", "parent": "m", "props": {"read_fn": "read_context"}},
+            ],
+            "links": [{"from": "tick.tick", "to": "sensor.run"}],
+        }
+
+    def context_binding_source(self) -> str:
+        return """typedef struct { float scale; } SensorContext;
+float read_context(SensorContext *ctx);
+float read_context(SensorContext *ctx) { return ctx->scale; }
+"""
+
+    def test_binding_context_requires_explicit_declaration(self) -> None:
+        write_model(self.root, self.context_binding_model())
+        write_source(self.root, "src/m/code.c", self.context_binding_source())
+        report = plan_migration(self.root)
+        self.assertFalse(report.ready)
+        self.assertIn("context-required", {item.reason for item in report.blockers})
+
+    def test_binding_context_converts_with_explicit_type(self) -> None:
+        write_model(self.root, self.context_binding_model())
+        write_source(self.root, "src/m/code.c", self.context_binding_source())
+        report = plan_migration(
+            self.root, context={"c_type": "SensorContext", "header": "sensor.h"}
+        )
+        self.assertTrue(report.ready, msg="\n".join(item.message for item in report.diagnostics))
+        sensor = next(item for item in report.candidate["components"] if item["id"] == "sensor")
+        self.assertEqual(
+            sensor["context"], {"c_type": "SensorContext", "header": "sensor.h"}
+        )
+        self.assertEqual(
+            sensor["bindings"]["run"]["args"], [{"param": 0, "source": {"kind": "context"}}]
+        )
+
+    def test_binding_context_type_mismatch_blocks(self) -> None:
+        write_model(self.root, self.context_binding_model())
+        write_source(self.root, "src/m/code.c", self.context_binding_source())
+        report = plan_migration(
+            self.root, context={"c_type": "OtherContext", "header": "other.h"}
+        )
+        self.assertFalse(report.ready)
+        self.assertIn("context-signature", {item.reason for item in report.blockers})
+
     def test_dry_run_does_not_write(self) -> None:
         write_model(self.root, clean_model())
         write_source(self.root, "src/m/code.c", CLEAN_SOURCE)
@@ -206,7 +257,7 @@ class MigrationDryRunTest(unittest.TestCase):
         report = plan_migration(self.root)
         self.assertFalse(report.ready)
         reasons = {item.reason for item in report.blockers}
-        self.assertIn("context-required", reasons)
+        self.assertIn("context-accessor-required", reasons)
         self.assertIn("legacy-field", reasons)
         self.assertEqual(
             report.candidate["types"],

@@ -411,7 +411,8 @@
         "unknown_items",
         "task_count",
         "slot_count",
-        "channel_count"
+        "channel_count",
+        "context_count"
       ],
       "properties": {
         "known_payload_bytes": { "type": "integer", "minimum": 0 },
@@ -421,7 +422,8 @@
         },
         "task_count": { "type": "integer", "minimum": 0 },
         "slot_count": { "type": "integer", "minimum": 0 },
-        "channel_count": { "type": "integer", "minimum": 0 }
+        "channel_count": { "type": "integer", "minimum": 0 },
+        "context_count": { "type": "integer", "minimum": 0 }
       }
     }
   }

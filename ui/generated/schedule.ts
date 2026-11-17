@@ -159,4 +159,5 @@ export interface ResourceReport {
   task_count: number;
   slot_count: number;
   channel_count: number;
+  context_count: number;
 }

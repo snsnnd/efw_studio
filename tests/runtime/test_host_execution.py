@@ -495,6 +495,53 @@ int main(void)
 '''
 
 
+CONTEXT_HARNESS = r'''#include <stdio.h>
+
+#include "efw/efw.h"
+#include "efw/platform/host.h"
+#include "efw_generated.h"
+#include "efw_slots.h"
+#include "internal/scheduler.h"
+
+static uint32_t g_now_ms;
+
+static uint32_t clock_ms(void *user)
+{
+    (void)user;
+    return g_now_ms;
+}
+
+static uint32_t clock_us(void *user)
+{
+    (void)user;
+    return g_now_ms * 1000u;
+}
+
+static void report(const char *label)
+{
+    printf("%s a=%d b=%d\n", label,
+           (int)efw_slot_a_value_get(), (int)efw_slot_b_value_get());
+}
+
+int main(void)
+{
+    if (efw_init() != EFW_OK) return 1;
+    if (efw_platform_host_init() != EFW_OK) return 2;
+    if (efw_scheduler_set_time_providers(clock_ms, clock_us, NULL) != EFW_OK) return 3;
+    if (efw_generated_prepare() != EFW_OK) return 4;
+    if (efw_generated_configure() != EFW_OK) return 5;
+
+    g_now_ms = 10u;
+    efw_scheduler_tick(0u);
+    report("t=10");
+    g_now_ms = 20u;
+    efw_scheduler_tick(0u);
+    report("t=20");
+    return 0;
+}
+'''
+
+
 def _detect_compiler() -> list[str] | None:
     """返回编译命令前缀：本机 gcc 或 WSL 内的 gcc。"""
     for prefix in (["gcc"], ["wsl", "-e", "gcc"]):
@@ -697,4 +744,13 @@ class RecordHooksTest(HostCase):
         "t=0 base=10 value=0",
         "t=10 base=11 value=11",
         "t=20 base=12 value=12",
+    ]
+
+
+class ContextDemoTest(HostCase):
+    project = REPO / "schemas" / "fixtures" / "context_demo_project"
+    harness = CONTEXT_HARNESS
+    expected = [
+        "t=10 a=1 b=1",
+        "t=20 a=2 b=2",
     ]

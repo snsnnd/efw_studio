@@ -318,6 +318,7 @@
             "properties": {
               "ports": false,
               "bindings": false,
+              "context": false,
               "tuning": false
             }
           }

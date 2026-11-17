@@ -437,6 +437,49 @@ class RecordHookResolveTest(unittest.TestCase):
         self.assertIn("hook-function-not-found", {item.reason for item in result.diagnostics})
 
 
+class ContextResolveTest(unittest.TestCase):
+    def model(self) -> dict:
+        model = fixture()
+        sensor = node(model, "sensor")
+        sensor["context"] = {"c_type": "SensorContext", "header": "sensor.h"}
+        sensor["bindings"]["run"]["args"] = [{"param": 0, "source": {"kind": "context"}}]
+        return model
+
+    def test_context_declaration_resolves(self) -> None:
+        result = resolve(self.model())
+        self.assertEqual([item.message for item in result.diagnostics], [])
+        self.assertEqual(result.graph.contexts[0]["node_id"], "sensor")
+        self.assertEqual(result.graph.contexts[0]["c_type"], "SensorContext")
+        self.assertEqual(result.graph.contexts[0]["header"], "sensor.h")
+        self.assertEqual(result.graph.contexts[0]["initial"], {})
+
+    def test_context_not_allowed_on_non_adapter(self) -> None:
+        model = fixture()
+        node(model, "sample_tick")["context"] = {"c_type": "Ctx", "header": "ctx.h"}
+        self.assertIn("context-not-allowed", reasons(model))
+
+    def test_context_arg_requires_declaration(self) -> None:
+        model = fixture()
+        node(model, "sensor")["bindings"]["run"]["args"] = [
+            {"param": 0, "source": {"kind": "context"}}
+        ]
+        self.assertIn("context-missing", reasons(model))
+
+    def test_context_arg_cannot_repeat(self) -> None:
+        model = self.model()
+        source = {"kind": "context"}
+        node(model, "sensor")["bindings"]["run"]["args"] = [
+            {"param": 0, "source": source},
+            {"param": 1, "source": source},
+        ]
+        self.assertIn("context-duplicate", reasons(model))
+
+    def test_context_initial_needs_field_facts(self) -> None:
+        model = self.model()
+        node(model, "sensor")["context"]["initial"] = {"scale": 1.0}
+        self.assertIn("context-initial-unverified", reasons(model))
+
+
 class ResolveNegativeTest(unittest.TestCase):
     def test_missing_run_binding_reports_efw0210(self) -> None:
         model = fixture()

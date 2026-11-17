@@ -317,6 +317,27 @@ class RecordCodegenTest(unittest.TestCase):
         self.assertIn("#include \"ctx.h\"", app)
 
 
+class ContextCodegenTest(unittest.TestCase):
+    def test_context_is_per_instance_static(self) -> None:
+        from efw_studio.cli import load_snapshot
+
+        project = REPO / "schemas" / "fixtures" / "context_demo_project"
+        result = compile_project(load_snapshot(project))
+        self.assertTrue(result.ok, msg="\n".join(item.message for item in result.diagnostics))
+        content = {item.name: item.content for item in result.artifacts}
+        app = content["generated/efw_app.c"]
+        self.assertIn('#include "counter.h"', app)
+        self.assertIn("static CounterContext efw_context_a;", app)
+        self.assertIn("static CounterContext efw_context_b;", app)
+        self.assertIn("bump(&efw_context_a)", app)
+        self.assertIn("bump(&efw_context_b)", app)
+        ir = json.loads(content["generated/blueprint.ir.json"])
+        self.assertEqual([entry["node_id"] for entry in ir["contexts"]], ["a", "b"])
+        self.assertEqual({entry["c_type"] for entry in ir["contexts"]}, {"CounterContext"})
+        schedule = json.loads(content["generated/schedule.json"])
+        self.assertEqual(schedule["resources"]["context_count"], 2)
+
+
 class TopicCodegenTest(unittest.TestCase):
     def test_latest_topic_uses_mailbox_and_reader(self) -> None:
         from efw_studio.cli import load_snapshot

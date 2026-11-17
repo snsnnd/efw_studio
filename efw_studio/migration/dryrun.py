@@ -118,7 +118,13 @@ def _diagnostic_dict(item: Diagnostic) -> dict:
     }
 
 
-def _assemble_token(model: object, files: tuple, v1_registry: object, v2_registry: ResolvedRegistry) -> str:
+def _assemble_token(
+    model: object,
+    files: tuple,
+    v1_registry: object,
+    v2_registry: ResolvedRegistry,
+    context: Mapping[str, object] | None,
+) -> str:
     return digest(
         {
             "migration": MIGRATION_VERSION,
@@ -126,6 +132,7 @@ def _assemble_token(model: object, files: tuple, v1_registry: object, v2_registr
             "sources": [{"path": item.path, "sha256": item.sha256} for item in files],
             "v1_registry": v1_registry,
             "v2_registry": v2_registry.hash,
+            "context": dict(context) if isinstance(context, Mapping) else None,
             "compiler": COMPILER_VERSION,
         }
     )
@@ -159,7 +166,7 @@ def plan_migration(
     facts = collect_facts(files)
     build_hash = digest([{"path": item.path, "sha256": item.sha256} for item in files])
     index = build_index(files, facts, build_hash)
-    token = _assemble_token(model, files, v1_registry, v2_registry)
+    token = _assemble_token(model, files, v1_registry, v2_registry, context)
     version = model.get("version")
     counts = {"components_in": 0, "components_out": 0, "links_in": 0, "links_out": 0, "types": 0}
 
@@ -649,9 +656,14 @@ class _Converter:
             if props:
                 node["props"] = self._filter_props(props, definition, pointer, identifier)
         else:
-            binding = self._binding(type_id, behavior, props, pointer, identifier)
+            binding, uses_context = self._binding(type_id, behavior, props, pointer, identifier)
             if binding is not None:
                 node["bindings"] = {"run": binding}
+            if uses_context and self.context is not None:
+                node["context"] = {
+                    "c_type": self.context.get("c_type"),
+                    "header": self.context.get("header"),
+                }
             if declared_ports and type_id in DECLARABLE_ADAPTERS:
                 node["ports"] = declared_ports
             elif declared_ports:
@@ -820,12 +832,12 @@ class _Converter:
         publish, subscribe = self._hook_functions(identifier, props)
         if not publish and not subscribe:
             return
-        if self.context is None:
+        if self.context is None or not self.context.get("accessor"):
             self.diagnostics.append(
                 _blocker(
-                    "context-required",
-                    f"话题 {identifier} 的 record 转换函数需要显式 context",
-                    "提供 --context-type/--context-header/--context-accessor；迁移器不能猜全局指针",
+                    "context-accessor-required",
+                    f"话题 {identifier} 的 record 转换函数需要 context accessor",
+                    "提供 --context-accessor；迁移器不能猜全局指针",
                     pointer=pointer,
                     node_id=identifier,
                 )
@@ -948,10 +960,10 @@ class _Converter:
         props: Mapping[str, object],
         pointer: str,
         node_id: str,
-    ) -> dict | None:
+    ) -> tuple[dict | None, bool]:
         contract = behavior.get("function_binding")
         if not isinstance(contract, Mapping):
-            return None
+            return None, False
         property_name = contract.get("property")
         function = props.get(property_name) if isinstance(property_name, str) else None
         if not isinstance(function, str) or not function:
@@ -964,7 +976,7 @@ class _Converter:
                     node_id=node_id,
                 )
             )
-            return None
+            return None, False
 
         context = contract.get("context") == "first_record_pointer"
         data_inputs = [
@@ -981,18 +993,37 @@ class _Converter:
             context = context and len(fact.params) == len(data_inputs) + 1
         args: list[dict] = []
         param = 0
+        uses_context = False
         if context:
             args.append({"param": 0, "source": {"kind": "context"}})
             param = 1
-            self.diagnostics.append(
-                _blocker(
-                    "context-undeclared",
-                    f"节点 {node_id} 的函数 {function} 依赖 first_record_pointer 上下文",
-                    "v1 模型没有声明 context 的 c_type/header；先显式补齐 context 描述",
-                    pointer=pointer,
-                    node_id=node_id,
+            context_type = str(self.context.get("c_type", "")) if self.context else ""
+            context_header = str(self.context.get("header", "")) if self.context else ""
+            if not context_type or not context_header:
+                self.diagnostics.append(
+                    _blocker(
+                        "context-required",
+                        f"节点 {node_id} 的函数 {function} 依赖 first_record_pointer 上下文",
+                        "提供 --context-type/--context-header；v1 模型没有声明 context 的 C 类型与头文件",
+                        pointer=pointer,
+                        node_id=node_id,
+                    )
                 )
-            )
+            else:
+                actual = _normalize_c_type(str(fact.params[0]))
+                expected = _normalize_c_type(f"{context_type} *")
+                if actual != expected:
+                    self.diagnostics.append(
+                        _blocker(
+                            "context-signature",
+                            f"函数 {function} 的首参 {fact.params[0]} 与 context {context_type} * 不一致",
+                            "确认 --context-type 与源码 first_record_pointer 类型一致",
+                            pointer=pointer,
+                            node_id=node_id,
+                        )
+                    )
+                else:
+                    uses_context = True
         for port in data_inputs:
             args.append({"param": param, "source": {"kind": "port", "name": port["name"]}})
             param += 1
@@ -1078,7 +1109,7 @@ class _Converter:
                         node_id=node_id,
                     )
                 )
-        return {"function": function, "args": args, "returns": returns_view}
+        return {"function": function, "args": args, "returns": returns_view}, uses_context
 
     # ---- 连线 -------------------------------------------------------------
     def _convert_links(self) -> None:

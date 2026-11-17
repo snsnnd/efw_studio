@@ -3,7 +3,7 @@
 边界：
 - 不读模型、不重排执行顺序、不生成第二套 config；所有时序来自 plan。
 - 有 error 时不返回任何产物；产物内容只依赖 graph/plan/指纹，字节级可复现。
-- 槽位与 topic 载荷支持标量与 `types[]` 声明的 record；绑定参数的 context 仍未生成。
+- 槽位与 topic 载荷支持标量与 `types[]` 声明的 record；绑定参数支持每实例静态 context。
 """
 from __future__ import annotations
 
@@ -64,6 +64,7 @@ class _Codegen:
         self.bindings: dict[tuple[str, str], dict] = {
             (entry["node_id"], entry["phase"]): entry for entry in graph.bindings
         }
+        self.contexts: dict[str, dict] = {entry["node_id"]: entry for entry in graph.contexts}
         self.topics: dict[str, dict] = {channel["id"]: channel for channel in plan["channels"]}
         self.graph_topics: dict[str, dict] = {topic["id"]: topic for topic in graph.topics}
         self.inboxes: dict[str, dict] = {
@@ -142,6 +143,21 @@ class _Codegen:
         }
         return sorted(headers)
 
+    def _context_headers(self) -> list[str]:
+        return sorted(
+            {
+                str(entry["header"])
+                for entry in self.contexts.values()
+                if isinstance(entry.get("header"), str) and entry["header"]
+            }
+        )
+
+    def _context_declarations(self) -> list[str]:
+        return [
+            f"static {entry['c_type']} efw_context_{node_id};"
+            for node_id, entry in sorted(self.contexts.items())
+        ]
+
     def _topic_hooks(self, topic: Mapping[str, object]) -> dict | None:
         resolved = self.graph_topics.get(str(topic["id"]))
         hooks = resolved.get("hooks") if resolved is not None else None
@@ -187,14 +203,16 @@ class _Codegen:
                 )
 
     def _check_contexts(self) -> None:
-        for entry in self.graph.contexts:
-            self.error(
-                EFW0340,
-                f"节点 {entry['node_id']} 的 context 生成尚未实现",
-                "M2 只生成无 context 的绑定",
-                "context-unsupported",
-                node_id=entry["node_id"],
-            )
+        for node_id in sorted(self.contexts):
+            entry = self.contexts[node_id]
+            if not entry["c_type"] or not entry["header"]:
+                self.error(
+                    EFW0340,
+                    f"节点 {node_id} 的 context 缺少 c_type/header",
+                    "补齐实例 context 声明",
+                    "context-invalid",
+                    node_id=node_id,
+                )
 
     def _check_channels(self) -> None:
         for topic_id in sorted(self.topics):
@@ -560,10 +578,15 @@ class _Codegen:
             '#include "internal/scheduler.h"',
             "",
         ]
-        for header in self._hook_headers():
+        hook_headers = self._hook_headers()
+        includes = list(dict.fromkeys([*hook_headers, *self._context_headers()]))
+        for header in includes:
             lines.append(f'#include "{header}"')
-        if self._hook_headers():
+        if includes:
             lines.append("")
+        contexts = self._context_declarations()
+        if contexts:
+            lines.extend(contexts + [""])
         channels = self._channel_declarations()
         if channels:
             lines.extend(channels + [""])
@@ -932,6 +955,21 @@ class _Codegen:
                 )
                 return False
             source = item["source"]
+            if source.get("kind") == "context":
+                context = self.contexts.get(node["id"])
+                expected = (
+                    _normalize_c_type(f"{context['c_type']} *") if context is not None else None
+                )
+                if expected is None or _normalize_c_type(params[index]) != expected:
+                    self.error(
+                        EFW0301,
+                        f"节点 {node['id']} 的参数 {index} 与 context 类型不匹配",
+                        "context.c_type 必须与 C 形参的指针类型一致",
+                        "context-signature",
+                        node_id=node["id"],
+                    )
+                    return False
+                continue
             if source.get("kind") != "port":
                 continue
             port = inputs.get(source.get("name"))
@@ -1021,6 +1059,17 @@ class _Codegen:
         self, node: Mapping[str, object], item: Mapping[str, object], local_names: Mapping[str, str]
     ) -> str:
         source = item["source"]
+        if source["kind"] == "context":
+            if node["id"] not in self.contexts:
+                self.error(
+                    EFW0340,
+                    f"节点 {node['id']} 的绑定引用了未声明的 context",
+                    "在实例上声明 context.c_type/header",
+                    "context-missing",
+                    node_id=node["id"],
+                )
+                return "0"
+            return f"&efw_context_{node['id']}"
         if source["kind"] == "port":
             return local_names.get(source["name"], "0")
         if source["kind"] == "prop":
@@ -1077,14 +1126,16 @@ class _Codegen:
             if source["kind"] == "prop":
                 args.append(_prop_literal(node.get("props", {}).get(source["name"])))
             elif source["kind"] == "context":
-                self.error(
-                    EFW0340,
-                    f"节点 {node_id} 的 {phase} 绑定 context 生成尚未实现",
-                    "lifecycle 绑定先只用 prop 参数",
-                    "context-unsupported",
-                    node_id=node_id,
-                )
-                return None
+                if node_id not in self.contexts:
+                    self.error(
+                        EFW0340,
+                        f"节点 {node_id} 的 {phase} 绑定引用了未声明的 context",
+                        "在实例上声明 context.c_type/header",
+                        "context-missing",
+                        node_id=node_id,
+                    )
+                    return None
+                args.append(f"&efw_context_{node_id}")
             else:
                 self.error(
                     EFW0211,

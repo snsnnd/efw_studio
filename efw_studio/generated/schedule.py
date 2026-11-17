@@ -162,6 +162,7 @@ class ResourceReport(TypedDict, closed=True):
     task_count: int
     slot_count: int
     channel_count: int
+    context_count: int
 
 
 class Initialization(TypedDict, closed=True):

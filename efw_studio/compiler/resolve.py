@@ -537,6 +537,7 @@ class _Resolver:
         outputs = self.outputs.get(identifier, {})
         props = self.nodes.get(identifier, {}).get("props", {})
         params: set[int] = set()
+        seen_context = False
         for argument in binding.get("args") or []:
             index = argument["param"]
             if index in params:
@@ -595,15 +596,36 @@ class _Resolver:
                         node_id=identifier,
                     )
                     valid = False
-            elif kind == "context" and contract is not None and not contract.context_allowed:
-                self.error(
-                    EFW0211,
-                    f"{phase} 绑定不允许传入 context",
-                    "该组件契约不接受上下文参数",
-                    "context-not-allowed",
-                    node_id=identifier,
-                )
-                valid = False
+            elif kind == "context":
+                if contract is not None and not contract.context_allowed:
+                    self.error(
+                        EFW0211,
+                        f"{phase} 绑定不允许传入 context",
+                        "该组件契约不接受上下文参数",
+                        "context-not-allowed",
+                        node_id=identifier,
+                    )
+                    valid = False
+                elif not isinstance(self.sources.get(identifier, {}).get("context"), Mapping):
+                    self.error(
+                        EFW0211,
+                        f"节点 {identifier} 的绑定传入了 context，但实例没有声明 context",
+                        "在实例上声明 context.c_type/header；每实例使用独立静态对象",
+                        "context-missing",
+                        node_id=identifier,
+                    )
+                    valid = False
+                elif seen_context:
+                    self.error(
+                        EFW0211,
+                        f"{phase} 绑定重复传入 context",
+                        "同一个绑定最多映射一次 context 参数",
+                        "context-duplicate",
+                        node_id=identifier,
+                    )
+                    valid = False
+                else:
+                    seen_context = True
         returns = binding["returns"]
         kind = returns["kind"]
         if phase != "run" and kind == "value":
@@ -1170,7 +1192,15 @@ class _Resolver:
                 continue
             definition = self.definitions.get(node_id)
             contract = definition.binding_contract if definition else None
-            if contract is not None and not contract.context_allowed:
+            if definition is None or definition.role not in BINDING_ROLES:
+                self.error(
+                    EFW0211,
+                    f"节点 {node_id} 的类型不接受 context",
+                    "只有适配件或预设可以声明实例 context",
+                    "context-not-allowed",
+                    node_id=node_id,
+                )
+            elif contract is None or not contract.context_allowed:
                 self.error(
                     EFW0211,
                     f"{definition.id} 不接受 context",
@@ -1178,13 +1208,32 @@ class _Resolver:
                     "context-not-allowed",
                     node_id=node_id,
                 )
+            c_type = context.get("c_type")
+            header = context.get("header")
+            if not isinstance(c_type, str) or not c_type or not isinstance(header, str) or not header:
+                self.error(
+                    EFW0101,
+                    f"节点 {node_id} 的 context 缺少 c_type/header",
+                    "声明 C 类型名与项目内头文件路径",
+                    "context-invalid",
+                    node_id=node_id,
+                )
+            initial = context.get("initial")
+            if isinstance(initial, Mapping) and initial:
+                self.error(
+                    EFW0340,
+                    f"节点 {node_id} 的 context.initial 尚无字段事实可用",
+                    "首版 context 零初始化；等待 struct 字段索引后再写入初值",
+                    "context-initial-unverified",
+                    node_id=node_id,
+                )
             contexts.append(
                 {
                     "node_id": node_id,
-                    "c_type": context.get("c_type", ""),
-                    "header": context.get("header", ""),
+                    "c_type": c_type if isinstance(c_type, str) else "",
+                    "header": header if isinstance(header, str) else "",
                     "fields": [],
-                    "initial": dict(context.get("initial") or {}),
+                    "initial": {},
                 }
             )
         return tuple(contexts)

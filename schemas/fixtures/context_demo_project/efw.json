@@ -1,0 +1,69 @@
+{
+  "version": 2,
+  "name": "context_demo",
+  "tick_ms": 1,
+  "platform": { "kind": "host", "profile": "host_default" },
+  "components": [
+    { "id": "mod", "type": "module", "source_dir": "src" },
+    {
+      "id": "tick",
+      "type": "task.tick",
+      "parent": "mod",
+      "props": { "period_ms": 10, "budget_us": 500, "deadline_ms": 10 }
+    },
+    {
+      "id": "a",
+      "type": "sensor.custom",
+      "parent": "mod",
+      "ports": {
+        "inputs": [],
+        "outputs": [{ "name": "value", "value_type": "i32", "label": "累计" }]
+      },
+      "bindings": {
+        "run": {
+          "function": "bump",
+          "args": [{ "param": 0, "source": { "kind": "context" } }],
+          "returns": { "kind": "value", "port": "value" }
+        }
+      },
+      "context": { "c_type": "CounterContext", "header": "counter.h" }
+    },
+    {
+      "id": "b",
+      "type": "sensor.custom",
+      "parent": "mod",
+      "ports": {
+        "inputs": [],
+        "outputs": [{ "name": "value", "value_type": "i32", "label": "累计" }]
+      },
+      "bindings": {
+        "run": {
+          "function": "bump",
+          "args": [{ "param": 0, "source": { "kind": "context" } }],
+          "returns": { "kind": "value", "port": "value" }
+        }
+      },
+      "context": { "c_type": "CounterContext", "header": "counter.h" }
+    }
+  ],
+  "links": [
+    {
+      "id": "l_tick_a",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "tick", "port": "tick" },
+      "to": { "node": "a", "port": "run" }
+    },
+    {
+      "id": "l_tick_b",
+      "kind": "connection",
+      "channel": "event",
+      "from": { "node": "tick", "port": "tick" },
+      "to": { "node": "b", "port": "run" }
+    }
+  ],
+  "slots": [
+    { "owner": { "node": "a", "port": "value" }, "initial": 0, "observable": true },
+    { "owner": { "node": "b", "port": "value" }, "initial": 0, "observable": true }
+  ]
+}

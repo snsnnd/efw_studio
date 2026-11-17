@@ -509,6 +509,7 @@ class _Planner:
             "task_count": len(tasks),
             "slot_count": len(self.graph.slots),
             "channel_count": len(channels),
+            "context_count": len(self.graph.contexts),
         }
 
 

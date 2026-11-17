@@ -138,6 +138,7 @@ class SensorDemoPlanTest(unittest.TestCase):
                 "task_count": 1,
                 "slot_count": 1,
                 "channel_count": 0,
+                "context_count": 0,
             },
         )
 
