@@ -153,6 +153,14 @@ class MigrationApplyTest(unittest.TestCase):
         self.assertFalse((self.root / "layout.json").exists())
         self.assertFalse((self.root / ".efw" / "migrations" / "op-1.json").exists())
 
+    def test_invalid_operation_id_never_writes(self) -> None:
+        before = (self.root / MODEL_FILE).read_bytes()
+        result = apply_migration(self.root, token=self.token(), operation_id="../escape")
+        self.assertEqual(result.status, "invalid")
+        self.assertEqual({item.reason for item in result.diagnostics}, {"operation-id-invalid"})
+        self.assertEqual(result.exit_code, 2)
+        self.assertEqual((self.root / MODEL_FILE).read_bytes(), before)
+
     def test_cli_apply_and_required_flags(self) -> None:
         token = self.token()
         out = io.StringIO()

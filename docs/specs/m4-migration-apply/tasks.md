@@ -39,6 +39,6 @@
 - [x] 重跑 `inventory examples --json` 与三个 `migrate --dry-run`，记录结果。
 
 ## T7 全量门禁与提交
-- [ ] 运行 `tools\gate.py`，确认全部 PASS。
-- [ ] 只暂存本规格列出的文件；不触碰 `examples/zhixianxunji/**`、`efw/**`、`efw_studio/service.py`、前端与用户未提交文件。
-- [ ] 提交信息建议：`feat(migration): apply with backups, rollback and real samples`。
+- [x] 运行 `tools\gate.py`，确认全部 PASS。
+- [x] 只暂存本规格列出的文件；不触碰 `examples/zhixianxunji/**`、`efw/**`、`efw_studio/service.py`、前端与用户未提交文件。
+- [x] 提交信息建议：`feat(migration): apply with backups, rollback and real samples`。
