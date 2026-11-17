@@ -535,3 +535,33 @@ input { font: inherit; color: var(--input-fg); }
   height: 100%; display: flex; align-items: center; justify-content: center;
   color: var(--fg-faint, #6e6e6e); background: var(--editor-bg);
 }
+
+/* ---- 蓝图 v2：迁移与执行计划 ---- */
+.v2-page {
+  height: 100%; overflow: auto; padding: 24px; background: var(--editor-bg);
+}
+.v2-card {
+  max-width: 960px; margin: 0 auto; padding: 20px 22px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--panel-bg, var(--editor-bg));
+}
+.v2-card h3 { margin: 0 0 8px; font-size: 16px; }
+.v2-hint { color: var(--fg-dim, #9d9d9d); font-size: 12px; line-height: 1.6; margin: 0 0 14px; }
+.v2-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.v2-field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--fg-dim, #9d9d9d); }
+.v2-field input, .v2-field textarea {
+  background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--border);
+  border-radius: 4px; padding: 7px 9px; font-size: 12px; font-family: inherit;
+}
+.v2-field textarea { resize: vertical; }
+.v2-actions { display: flex; align-items: center; gap: 10px; margin: 16px 0 8px; flex-wrap: wrap; }
+.v2-actions .btn.primary { background: var(--accent, #0a84ff); border-color: var(--accent, #0a84ff); color: #fff; }
+.v2-token { color: var(--fg-faint, #6e6e6e); font-size: 11px; }
+.v2-message { margin: 8px 0; font-size: 12px; }
+.v2-counts { color: var(--fg-dim, #9d9d9d); font-size: 12px; margin: 6px 0; }
+.v2-stats { display: flex; gap: 14px; flex-wrap: wrap; margin: 12px 0 8px; font-size: 12px; color: var(--fg-dim, #9d9d9d); }
+.v2-tasks { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.v2-tasks code { background: var(--input-bg); border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; font-size: 12px; }
+.v2-files { margin: 10px 0; padding: 0; list-style: none; border-top: 1px solid var(--border); }
+.v2-files li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
+.v2-files li span { color: var(--fg-faint, #6e6e6e); }
+.v2-diagnostics { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 8px; }

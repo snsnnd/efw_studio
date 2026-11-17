@@ -79,6 +79,8 @@ export interface Opened {
   path: string;
   name: string;
   model: Record<string, unknown>;
+  model_version?: number | null;
+  mode?: 'legacy' | 'v2' | 'unsupported';
   revision: string;
   files: string[];
   directories: string[];
@@ -89,6 +91,72 @@ export interface Opened {
   platform?: PlatformInfo;
 }
 export interface FileData { name: string; content: string; revision: string }
+
+// ---- 蓝图 v2：迁移、检查与生成 DTO ----
+export interface V2Diagnostic {
+  id: string;
+  code: string;
+  level: 'error' | 'warn' | 'info';
+  phase: string;
+  message: string;
+  hint: string;
+  file: string;
+  json_pointer?: string | null;
+  node_id?: string | null;
+  link_id?: string | null;
+  reason?: string;
+  subject?: string;
+}
+export interface MigrationPreview {
+  project: string;
+  source_version: number | null;
+  model_version?: number | null;
+  changed: boolean;
+  ready: boolean;
+  token: string;
+  counts: { components_in: number; components_out: number; links_in: number; links_out: number; types: number };
+  check_ok: boolean | null;
+  candidate: Record<string, unknown> | null;
+  layout: Record<string, unknown> | null;
+  diagnostics: V2Diagnostic[];
+}
+export interface MigrationCommit {
+  project: string;
+  mode: 'apply';
+  status: 'applied' | 'already-applied' | 'noop' | 'blocked' | 'invalid';
+  operation_id: string | null;
+  token: string;
+  backup: string | null;
+  files: { path: string; sha256: string }[];
+  check_ok: boolean | null;
+  diagnostics: V2Diagnostic[];
+}
+export interface V2Check {
+  api_version: number;
+  model_version: number;
+  ok: boolean;
+  input_fingerprint: string | null;
+  semantic_hash: string | null;
+  request_hash: string | null;
+  diagnostics: V2Diagnostic[];
+  resolved: Record<string, unknown> | null;
+  plan: { task_order?: string[]; [key: string]: unknown } | null;
+}
+export interface V2Preview {
+  ok: boolean;
+  token: string | null;
+  input_fingerprint: string | null;
+  files: { name: string; sha256: string; content: string }[];
+  diagnostics: V2Diagnostic[];
+}
+export interface V2Commit {
+  ok: boolean;
+  replayed?: boolean;
+  token: string;
+  files: { name: string; sha256: string }[];
+  generated: string[];
+  diagnostics: V2Diagnostic[];
+}
 
 // ---- 模型 schema v1（与架构文档 §6.8、后端 _model_diagnostics 一一对应）----
 export type SignalType = 'f32' | 'i16' | 'i32' | 'i8' | 'u16' | 'u32' | 'u8';

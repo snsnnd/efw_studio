@@ -1106,6 +1106,8 @@ Golden 更新只是审查手段；行为测试必须独立验证真实执行，�
 | M3 | guarded 分支、previous、latest/queue、状态机 region、C 生命周期适配 | 逐能力测试后开启；unsupported 不降级；生成任务只有一个执行 owner |
 | M4 | 迁移 dry-run/apply、真实样本与回退 | 工程副本上等价样本全绿；blocker 不写盘；旧默认入口暂不切换 |
 | M5 | Studio 前端接入、布局分离、统一 preview/commit | 前端消费 resolved 契约，草稿/冲突不丢；无需等待全部算法或 HIL |
+
+**M5 阶段一实现状态（2026-11-17）**：Studio 按 `efw.json` 版本进入 `legacy/v2` 模式。v1 保留现有画布并显示迁移面板；v2 显示只读执行计划与 `generate.v2.preview/commit`，不再调用 legacy analyze/generate。RPC 新增 `service.capabilities`、`project.migrate.preview/commit`、`blueprint.check`、`generate.v2.preview/commit`。v2 画布编辑、`blueprint.save`、旧路径删除与默认示例全局切换列为 M5-b，避免后端硬切后界面不可编辑。
 | M6 | L2、STM32 构建与资源报告；在线参数仅在独立契约冻结后加入 | 数值、权限、安全周期与目标编译门禁 |
 | M7 | flash/HIL 集成与目标证据 | 受保护 manifest、当前镜像验证；无硬件明确阻塞，不伪造通过 |
 

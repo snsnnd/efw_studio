@@ -452,6 +452,9 @@ def open_project(path: str) -> dict:
     if not isinstance(model, dict):
         raise ServiceError("BAD_MODEL", "efw.json 顶层必须是对象，请修复后重新打开")
     name = model.get("name")
+    version = model.get("version")
+    model_version = version if isinstance(version, int) and not isinstance(version, bool) else None
+    mode = "v2" if model_version == 2 else "legacy" if model_version == 1 else "unsupported"
     index = _index_snapshot(root, model)
     decls, defs = index["decls"], index["defs"]
     tree = _cached_project_tree(root, model)
@@ -460,6 +463,8 @@ def open_project(path: str) -> dict:
         "path": str(root),
         "name": name if isinstance(name, str) else root.name,
         "model": model,
+        "model_version": model_version,
+        "mode": mode,
         "revision": revision_of(manifest.read_bytes()),
         "files": files,
         "directories": directories,

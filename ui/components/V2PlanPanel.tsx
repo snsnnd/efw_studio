@@ -1,0 +1,136 @@
+import { useCallback, useEffect, useState } from 'react';
+import { call, RpcError } from '../rpc';
+import type { V2Check, V2Commit, V2Preview } from '../types';
+
+interface Props {
+  path: string;
+  onGenerated: (generated: string[]) => void;
+}
+
+function operationId(): string {
+  const crypto = globalThis.crypto as Crypto | undefined;
+  if (crypto?.randomUUID) return crypto.randomUUID();
+  return `generate-${Date.now().toString(36)}`;
+}
+
+export function V2PlanPanel({ path, onGenerated }: Props) {
+  const [checked, setChecked] = useState<V2Check | null>(null);
+  const [preview, setPreview] = useState<V2Preview | null>(null);
+  const [commit, setCommit] = useState<V2Commit | null>(null);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const refresh = useCallback(async () => {
+    setBusy(true);
+    setMessage('');
+    setPreview(null);
+    setCommit(null);
+    try {
+      const result = await call<V2Check>('blueprint.check', { path });
+      setChecked(result);
+      setMessage(result.ok ? '检查通过。' : '检查未通过，请修复诊断后重试。');
+    } catch (error) {
+      setChecked(null);
+      setMessage((error as RpcError).message ?? String(error));
+    } finally {
+      setBusy(false);
+    }
+  }, [path]);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  const runPreview = async () => {
+    setBusy(true);
+    setMessage('');
+    try {
+      const result = await call<V2Preview>('generate.v2.preview', { path });
+      setPreview(result);
+      setMessage(result.ok ? '预览已生成，请确认文件后提交。' : '生成检查未通过。');
+    } catch (error) {
+      setPreview(null);
+      setMessage((error as RpcError).message ?? String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runCommit = async () => {
+    if (!preview?.ok || !preview.token) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const result = await call<V2Commit>('generate.v2.commit', {
+        path,
+        token: preview.token,
+        operation_id: operationId(),
+      });
+      setCommit(result);
+      onGenerated(result.generated);
+      setMessage(result.replayed ? '该 operation-id 已提交过，返回历史结果。' : '生成物已提交。');
+    } catch (error) {
+      setMessage((error as RpcError).message ?? String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resolved = checked?.resolved ?? {};
+  const count = (key: string) => Array.isArray(resolved[key]) ? (resolved[key] as unknown[]).length : 0;
+  const taskOrder = checked?.plan?.task_order ?? [];
+  const diagnostics = commit?.diagnostics ?? preview?.diagnostics ?? checked?.diagnostics ?? [];
+
+  return (
+    <div className="v2-page" data-id="v2-plan-panel">
+      <div className="v2-card">
+        <h3>蓝图 v2 执行计划</h3>
+        <p className="v2-hint">
+          只读视图：端口、任务顺序与诊断全部来自编译器。生成采用“预览 → 显式提交”，提交前不会写入 generated/。
+        </p>
+        <div className="v2-actions">
+          <button className="btn" data-id="v2-check" disabled={busy} onClick={() => void refresh()}>重新检查</button>
+          <button className="btn" data-id="v2-preview" disabled={busy || !checked?.ok} onClick={() => void runPreview()}>生成预览</button>
+          <button className="btn primary" data-id="v2-commit" disabled={busy || !preview?.ok} onClick={() => void runCommit()}>提交生成</button>
+          {checked?.input_fingerprint && <span className="v2-token" title={checked.input_fingerprint}>fingerprint {checked.input_fingerprint.slice(0, 12)}…</span>}
+        </div>
+        {message && <p className="v2-message" data-id="v2-message">{message}</p>}
+        {checked && (
+          <>
+            <div className="v2-stats" data-id="v2-stats">
+              <span>tasks {taskOrder.length}</span>
+              <span>nodes {count('nodes')}</span>
+              <span>slots {count('slots')}</span>
+              <span>topics {count('topics')}</span>
+              <span>contexts {count('contexts')}</span>
+            </div>
+            <div className="v2-tasks" data-id="v2-task-order">
+              {taskOrder.length === 0 ? <span className="v2-hint">没有可执行任务。</span> : taskOrder.map((id) => <code key={id}>{id}</code>)}
+            </div>
+          </>
+        )}
+        {preview?.ok && (
+          <ul className="v2-files" data-id="v2-files">
+            {preview.files.map((file) => (
+              <li key={file.name}><code>{file.name}</code><span>{file.sha256.slice(0, 12)}…</span></li>
+            ))}
+          </ul>
+        )}
+        {commit?.ok && (
+          <p className="v2-counts" data-id="v2-committed">
+            已写入 {commit.files.length} 个文件：{commit.files.map((file) => file.name).join('、')}
+          </p>
+        )}
+        {diagnostics.length > 0 && (
+          <div className="v2-diagnostics" data-id="v2-diagnostics">
+            {diagnostics.map((item) => (
+              <div key={item.id} className={`diag-row ${item.level}`} title={item.hint}>
+                <span className="lvl">{item.level}</span>
+                <span className="msg">{item.message}</span>
+                <span className="at">{item.code}{item.reason ? ` · ${item.reason}` : ''}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

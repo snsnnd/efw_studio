@@ -13,6 +13,7 @@ from typing import Callable
 
 from . import project
 from .fsutil import ServiceError
+from .studio import v2 as studio_v2, v2_generate
 
 VERSION = "0.2.0"
 
@@ -38,6 +39,12 @@ class Service:
             "file.write": self.file_write,
             "generate.preview": project.generate_preview,
             "generate.commit": project.generate_commit,
+            "service.capabilities": studio_v2.capabilities,
+            "project.migrate.preview": studio_v2.migrate_preview,
+            "project.migrate.commit": studio_v2.migrate_commit,
+            "blueprint.check": studio_v2.blueprint_check,
+            "generate.v2.preview": v2_generate.preview,
+            "generate.v2.commit": v2_generate.commit,
             "build.run": self.build_run,
         }
         if method not in table:

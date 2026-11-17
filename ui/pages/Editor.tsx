@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Blueprint, serializeBlueprint } from '../components/Blueprint';
 import { BlueprintTree } from '../components/BlueprintTree';
 import { MenuBar, type MenuDef } from '../components/MenuBar';
+import { MigrationPanel } from '../components/MigrationPanel';
 import { QuickOpen } from '../components/QuickOpen';
 import { SearchView } from '../components/SearchView';
 import { SourceEditor } from '../components/SourceEditor';
+import { V2PlanPanel } from '../components/V2PlanPanel';
 import {
   ChevronDownIcon, ChevronRightIcon, CloseIcon, DiagramIcon, DebugRunIcon, ErrorIcon, ExtensionsIcon,
   FilesIcon, FolderIcon, GearIcon, NewFileIcon, RefreshIcon, SearchIcon, SourceControlIcon, WarningIcon,
@@ -53,6 +55,8 @@ function buildTree(files: string[], directories: string[] = []): TreeNode[] {
 
 export default function Editor({ project }: { project: Opened }) {
   const { closeProject, reload } = useStore();
+  const modelVersion = project.model_version ?? (project.model as { version?: number }).version;
+  const v2Mode = project.mode ? project.mode === 'v2' : modelVersion === 2;
   const [tabs, setTabs] = useState<string[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
@@ -71,7 +75,8 @@ export default function Editor({ project }: { project: Opened }) {
   const [blueprintFocus, setBlueprintFocus] = useState<{ graphId?: string; nodeId?: string; token: number } | null>(null);
   const [gearOpen, setGearOpen] = useState(false);
   const [quick, setQuick] = useState<'files' | 'goto' | null>(null);
-  const [showBlueprint, setShowBlueprint] = useState(false);
+  const [showBlueprint, setShowBlueprint] = useState(v2Mode);
+  const [showMigration, setShowMigration] = useState(false);
   const [blueprintDirty, setBlueprintDirty] = useState(false);
   const [functionCards, setFunctionCards] = useState(project.functions);
   const blueprintSaveRef = useRef<() => Promise<void>>(() => Promise.resolve());
@@ -88,9 +93,10 @@ export default function Editor({ project }: { project: Opened }) {
   useEffect(() => {
     modelRef.current = project.model as unknown as EfwModel;
     setBlueprintDraft(project.model as unknown as EfwModel);
-    setShowBlueprint(false);
+    setShowBlueprint(v2Mode);
+    setShowMigration(false);
     setBlueprintDirty(false);
-  }, [project]);
+  }, [project, v2Mode]);
 
   const log = useCallback((text: string, error = false) => {
     setOutput((lines) => [...lines, { at: Date.now(), text, error }].slice(-200));
@@ -104,13 +110,14 @@ export default function Editor({ project }: { project: Opened }) {
   }, [project]);
   useEffect(() => { if (newing) newInputRef.current?.focus(); }, [newing]);
 
-  const runAnalyze = useCallback(async () => {
+  const runAnalyze = useCallback(async (): Promise<Analysis | null> => {
+    if (v2Mode) return null;
     const info = await call<Analysis>('project.analyze', { path: project.path, model: modelRef.current as unknown as Record<string, unknown> });
     setAnalysis(info);
     if (info.functions) setFunctionCards(info.functions);
     if (info.diagnostics.some((d) => d.level === 'error')) setPanel((cur) => cur ?? 'problems');
     return info;
-  }, [project.path]);
+  }, [project.path, v2Mode]);
 
   const ensureModuleDirectory = useCallback(async (moduleId: string, sourceDir: string) => {
     try {
@@ -277,6 +284,12 @@ export default function Editor({ project }: { project: Opened }) {
 
   /** 生成：预览 → 提交（generated/ 归工具，一键完成，两阶段协议保证不写旧预览）。 */
   const generateNow = useCallback(async () => {
+    if (v2Mode) {
+      setShowMigration(false);
+      setShowBlueprint(true);
+      log('v2 工程请在“执行计划”中先预览，再显式提交生成。');
+      return;
+    }
     try {
       const textDraftDirty = !!drafts['efw.json']?.dirty;
       if (textDraftDirty && blueprintDirty) {
@@ -296,7 +309,7 @@ export default function Editor({ project }: { project: Opened }) {
       log(`生成失败：${(e as Error).message}`, true);
       setPanel('output');
     }
-  }, [blueprintDirty, drafts, project.path, saveBlueprintDraft, saveFile, tabs, log]);
+  }, [blueprintDirty, drafts, project.path, saveBlueprintDraft, saveFile, tabs, log, v2Mode]);
 
   /** 构建：cmake 子进程，日志经事件流实时进输出面板。 */
   const runBuild = useCallback(async () => {
@@ -419,10 +432,11 @@ export default function Editor({ project }: { project: Opened }) {
       : []
   ), [analysis, active]);
   const crumbs = useMemo(() => {
-    if (showBlueprint) return [project.name, 'efw.json', '蓝图'];
+    if (showMigration) return [project.name, '迁移到 v2'];
+    if (showBlueprint) return v2Mode ? [project.name, '执行计划'] : [project.name, 'efw.json', '蓝图'];
     return active ? [project.name, ...active.split('/')] : [];
-  }, [active, project.name, showBlueprint]);
-  const langLabel = showBlueprint ? 'JSON' : !active ? null : active.endsWith('.json') ? 'JSON' : 'C';
+  }, [active, project.name, showBlueprint, showMigration, v2Mode]);
+  const langLabel = showMigration ? null : showBlueprint ? (v2Mode ? null : 'JSON') : !active ? null : active.endsWith('.json') ? 'JSON' : 'C';
 
   // 编辑类命令经 editorBus 下发给活动编辑器；没有打开文件时置灰
   const edRun = (id: string) => () => getActiveEditor()?.trigger('efw-menu', id, null);
@@ -529,14 +543,21 @@ export default function Editor({ project }: { project: Opened }) {
           <span className="cc-name">{project.name}</span>
         </div>
         <div className="titlebar-right">
+          {!v2Mode && (
+            <button className="btn" data-id="migrate-open"
+              onClick={() => { setShowMigration(true); setShowBlueprint(false); setPanel(null); }}>
+              迁移到 v2
+            </button>
+          )}
           <button className="btn" data-id="switch-project" onClick={() => closeProject()}>切换项目</button>
         </div>
       </header>
 
       <div className={`body ${sidebarOpen ? '' : 'no-side'}`}>
         <nav className="activitybar" aria-label="活动栏">
-          <button className={`act ${sideView === 'blueprint' ? 'active' : ''}`} title="蓝图"
-            aria-label="蓝图" data-id="act-blueprint" onClick={() => toggleSide('blueprint')}><DiagramIcon size={24} /></button>
+          <button className={`act ${sideView === 'blueprint' ? 'active' : ''}`} title={v2Mode ? '执行计划' : '蓝图'}
+            aria-label={v2Mode ? '执行计划' : '蓝图'} data-id="act-blueprint" hidden={v2Mode}
+            onClick={() => toggleSide('blueprint')}><DiagramIcon size={24} /></button>
           <button className={`act ${sideView === 'explorer' ? 'active' : ''}`} title="资源管理器"
             aria-label="资源管理器" data-id="act-explorer" onClick={() => toggleSide('explorer')}><FilesIcon size={24} /></button>
           <button className={`act ${sideView === 'search' ? 'active' : ''}`} title="搜索"
@@ -620,10 +641,10 @@ export default function Editor({ project }: { project: Opened }) {
             <div className="tabs" role="tablist">
               <div role="tab" aria-selected={showBlueprint}
                 className={`tab pinned ${showBlueprint ? 'active' : ''} ${blueprintDirty ? 'dirty' : ''}`}
-                data-id="tab-blueprint" title="efw.json 蓝图（信号 / 数据流 / 状态机）"
-                 onClick={() => { setShowBlueprint(true); setPanel(null); }}>
+                data-id="tab-blueprint" title={v2Mode ? '蓝图 v2 执行计划（只读）' : 'efw.json 蓝图（信号 / 数据流 / 状态机）'}
+                 onClick={() => { setShowBlueprint(true); setShowMigration(false); setPanel(null); }}>
                 <span className="glyph"><DiagramIcon size={14} /></span>
-                <span className="tname">蓝图</span>
+                <span className="tname">{v2Mode ? '执行计划' : '蓝图'}</span>
               </div>
               {tabs.map((t) => (
                 <div key={t} role="tab" aria-selected={!showBlueprint && t === active}
@@ -650,20 +671,26 @@ export default function Editor({ project }: { project: Opened }) {
           </div>
 
           <div className="monaco-wrap">
-            {showBlueprint ? (
-              <Blueprint
-                model={modelRef.current as unknown as EfwModel}
-                draft={blueprintDraft}
-                functions={functionCards}
-                locked={!!drafts['efw.json']?.dirty}
-                registerSave={(fn) => { blueprintSaveRef.current = fn; }}
-                onDirtyChange={setBlueprintDirty}
-                onSave={(content) => blueprintSave(content)}
-                 onDraftChange={setBlueprintDraft}
-                 focus={blueprintFocus}
-                 onCreateModule={ensureModuleDirectory}
-                 onSourcePropertyChange={changeSourceProperty}
-               />
+            {showMigration ? (
+              <MigrationPanel path={project.path} onMigrated={() => reload()} />
+            ) : showBlueprint ? (
+              v2Mode ? (
+                <V2PlanPanel path={project.path} onGenerated={(list) => { setGenerated(list); setFiles((all) => all); }} />
+              ) : (
+                <Blueprint
+                  model={modelRef.current as unknown as EfwModel}
+                  draft={blueprintDraft}
+                  functions={functionCards}
+                  locked={!!drafts['efw.json']?.dirty}
+                  registerSave={(fn) => { blueprintSaveRef.current = fn; }}
+                  onDirtyChange={setBlueprintDirty}
+                  onSave={(content) => blueprintSave(content)}
+                   onDraftChange={setBlueprintDraft}
+                   focus={blueprintFocus}
+                   onCreateModule={ensureModuleDirectory}
+                   onSourcePropertyChange={changeSourceProperty}
+                 />
+              )
             ) : active && drafts[active] ? (
               <SourceEditor
                 key={active}

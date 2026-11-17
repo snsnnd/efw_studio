@@ -2,17 +2,21 @@
 // 渲染进程只经 preload 的白名单方法调用。界面代码与浏览器版一致。
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, '..');
 
 /** 白名单：渲染进程只能调这些方法，其余一律拒绝。 */
 const METHODS = new Set([
   'project.create', 'project.import', 'project.open', 'project.ensure_dir', 'project.analyze', 'project.search',
   'file.read', 'file.write',
   'generate.preview', 'generate.commit', 'build.run',
+  'service.capabilities', 'project.migrate.preview', 'project.migrate.commit',
+  'blueprint.check', 'generate.v2.preview', 'generate.v2.commit',
 ]);
 
 let backend = null;
