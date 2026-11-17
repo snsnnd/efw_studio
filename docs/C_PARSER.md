@@ -66,7 +66,7 @@ The parser rejects missing or ambiguous property assignments; field-name heurist
 
 ## Persistent Index
 
-The parser output is cached under `.efw/index/`, not in `efw.json`. The cache is keyed by source file size/mtime and content fingerprint, parser version, and scan configuration. `project.open` may return cached symbols while a background worker refreshes changed files; `project.analyze` and generation require a fresh index before validating or emitting code.
+The parser output is cached under `.efw/index/`, not in `efw.json`. The cache is keyed by source file size/mtime and content fingerprint, parser version, and scan configuration. `project.open` may return cached symbols while a background worker refreshes changed files; `blueprint.check` and v2 generation require a fresh index before validating or emitting code.
 
 Example:
 

@@ -12,7 +12,7 @@
 - 对比前统一换行为 LF，git autocrlf 的检出差异不影响结论。
 - ``tools/gen_types.py --check`` 证明 ui/efw_studio 下的生成类型与 schema 同步。
 - ``tools/build_catalog.py --check`` 证明 efw/catalog/components.json 与单条组件源文件一致。
-- golden 部分证明的是 legacy v1 行为未漂移，不代表蓝图 v2 已生效。
+- golden 部分证明的是蓝图 v2 产物未漂移。
 """
 from __future__ import annotations
 

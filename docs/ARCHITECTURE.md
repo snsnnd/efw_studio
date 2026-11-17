@@ -74,7 +74,7 @@
 - `id` 由桥接层（开发桥 / 主进程）生成并单调递增；前端不关心 id。
 - 事件行（无 `id`，带 `event` 字段）：转发给 SSE 客户端 / 所有窗口。构建使用 `build.*`，源码索引使用 `index.start`、`index.updated`、`index.error`。
 
-### 4.2 方法表（第一阶段）
+### 4.2 方法表（当前 Service）
 
 | 方法 | 参数 | 结果 |
 | --- | --- | --- |
@@ -82,10 +82,7 @@
 | `project.import` | `path` | 接受 STM32 工程目录、`.ioc` 或 `.uvprojx`；原地新增 `efw.json`，记录 CubeMX/Keil 元数据、源码根目录和头文件搜索路径，不复制或改写原工程文件；已有 `efw.json` → `CONFLICT` |
 | `project.open` | `path` | `{path, name, model, model_version, mode, layout, layout_revision, layout_error, layout_warnings, capabilities, revision, files, directories, functions, types, index, platform?}`；`mode` 为 `legacy`（v1）、`v2` 或 `unsupported`，界面据此选择生成路径；v2 的 `layout` 不参与检查/生成；普通项目扫描 `src/`、`board/`，导入项目按 `platform.source_roots` 扫描；`functions` 默认只扫描导入项目的 `Core`/自定义目录，排除 HAL/启动库目录，并包含 `@efw.property` 的源码当前值；`types` 是命名 `struct`/`union` 字段的源码事实索引；`index.fresh=false` 表示后台正在刷新 `pending` 文件 |
 | `project.ensure_dir` | `path`, `name` | 在 `src/` 或 `board/` 下创建源码目录，返回 `{name, directories}`；模块卡片使用 `src/<module_id>/` 作为自己的函数作用域 |
-| `project.analyze` | `path`, `model` | `{ok, hash, diagnostics[], functions, types, runtime_manifest}`；先等待源码索引刷新，再校验 `efw.json` 结构（§6.1）+ C 函数签名扫描（§6.6）；`runtime_manifest` 只包含生成 task/topic 的模型级只读描述，不持有生成 C 指针或 EFW handle；`hash` 是 model 的 canonical JSON sha256 前 12 位；C 签名诊断附带 `file`/`line` 供点击跳转 |
 | `project.search` | `path`, `query`, `regex?`, `case_sensitive?` | `{files: [{name, matches: [{line, col, len, text}]}], total, truncated}`；范围 = `efw.json` + `src/`、`board/` 全部源码，逐行匹配；默认大小写不敏感的字面量搜索；单文件 50 条、全项目 500 条封顶（`truncated` 标记） |
-| `generate.preview` | `path` | `{token, files: [{name, content}]}`；普通项目生成 `generated/main.c` + `generated/CMakeLists.txt`；STM32 导入项目生成不覆盖 CubeMX `main.c` 的 `generated/efw_runtime.c/.h`；**只预览不落盘** |
-| `generate.commit` | `path`, `token` | token = 预览内容摘要（16 位）；src/board/efw.json 在预览后有变化 → `CONFLICT`（防旧预览覆盖新状态）；通过则原子写入 generated/，返回 `{files, generated}` |
 | `service.capabilities` | `{}` | `{api_version:2, project_versions, migration, v2_generate, methods}`；供 UI 能力探测 |
 | `project.migrate.preview` | `path`, `context?`, `defines?` | `MigrationReport`；候选模型/布局、blocker、token，无写盘 |
 | `project.migrate.commit` | `path`, `token`, `operation_id`, `context?`, `defines?` | 复用 M4 备份/原子写/回滚/幂等；返回 `ApplyReport` |
@@ -97,7 +94,6 @@
 | `build.run` | `path` | `{session}` 立即返回；cmake 配置+构建子进程，日志经事件流实时推送：`build.start` / `build.log` / `build.done{ok,code}`；已有构建进行中 → `CONFLICT`；无 generated/CMakeLists.txt → `NOT_FOUND`；缺工具链 → `TOOLING` |
 | `file.read` | `path`, `name` | `{name, content, revision}`；`revision = sha256(content)[:12]` |
 | `file.write` | `path`, `name`, `content`, `rev` | 三态：目标不存在且 `rev==''` → 创建；`rev` 匹配磁盘 → 原子覆盖；否则 `CONFLICT`。返回同 `file.read` |
-| `source.property.set` | `path`, `function`, `property`, `value`, `rev` | 在函数体中修改注释声明属性绑定的唯一源码字面量；revision 不匹配或赋值缺失/不唯一时拒绝写入 |
 
 ### 4.3 错误码（前端据此分支）
 
@@ -219,7 +215,7 @@ efw_studio/
 - step 三种：`{kind:'set', signal, value}`、`{kind:'toggle', signal}`、`{kind:'call', fn}`；**`call` 的 fn 必须能在 src/、board/ 的 C 签名扫描中找到**（模型层与代码层联动）。
 - 引用完整性：transition 的 `from`/`to` 必须是本机已有状态、`on` 必须是已定义 event、step 的 `signal` 必须已定义。
 - 诊断 `at` 用字段路径：`efw.json/flows/0/steps/2/signal`；violation 一律 error，另有一条 warn——**signal 未被任何 flow 使用**（warn 不影响 `ok`）。
-- 校验实现：`project._model_diagnostics`；TS 侧旧模型类型在 `ui/types.ts`（`EfwModel`）仅用于读取兼容，蓝图页（§10.4）直接消费新的 `components/links`。
+- v1 模型只用于迁移：`migration/dryrun.py` 读取 `component_registry.json` 并生成 v2 模型；旧运行时生成器已移除。蓝图页（§10.4）直接消费 v2 的 `components/links`。
 
 ### 6.9 架构图：components + links（Qt 方案的组件模型）
 
@@ -235,12 +231,12 @@ efw_studio/
 - **实时性边界**：当前目标平台使用单线程 cooperative scheduler，不引入 RTOS 线程栈和上下文切换；`SysTick_Handler` 只维护 HAL tick，USART ISR 只收发环形缓冲和完成标志。遥测发送使用 `HAL_UART_Transmit_IT`，OLED 刷新拆成小块由后台 service 推进。MPU6050 的同步 I2C 读取仍是剩余的最坏延迟来源；如果要达到硬实时 deadline，下一步应把 MPU I2C 改成异步状态机，不能仅靠加 RTOS 解决。
 - **状态机**：`state.state`、`state.branch` 在所属画布同层显示，通过 `machine` 属性组成状态组；`state.state.enter/run` 表示状态进入与执行，`state.branch.in/true/false` 表示分支路径。`state.run → state.enter` 产生自动转换，`state.run → branch.in → branch.true/false → state.enter` 产生带路径事件或自动回落的转换。后端按 `parent + machine` 把这些节点派生为兼容的 `machines[]` 结构，再输出持久化状态枚举、pending 事件和 `switch` step；回环由状态转换回指实现，不展开成无状态分支；每次 step 最多执行一次，避免自动转换形成单 tick 无限循环。
 - **`links[]`**：`{from, to}`，格式 `"<节点id>.<端口名>"`；端口契约（inputs/outputs、`channel`、`value_type`）由注册表声明，**描述符驱动**画布端口渲染与属性面板——新增组件类型不改界面代码。
-- 连接合法性（analyze 校验）：类型在注册表内、端口存在且方向正确（out→in）、`channel` 与 `value_type` 严格匹配（v1 不自动转换）、普通输入端口单来源、无重复连线；同一画布中的状态节点可以与普通组件连线，状态机内部允许多个前驱汇入同一 `state.state.enter`；`sensor.custom` 等的 `*_fn` 属性跨层校验 C 函数存在性。
+- 连接合法性（v2 编译器 `resolve` 校验）：类型在注册表内、端口存在且方向正确（out→in）、`channel` 与 `value_type` 严格匹配、普通输入端口单来源、无重复连线；同一画布中的状态节点可以与普通组件连线，状态机内部允许多个前驱汇入同一 `state.state.enter`；`sensor.custom` 等的 `*_fn` 属性跨层校验 C 函数存在性。
 - 画布交互（照 Qt 工作台形式）：**无限画布**（无边界，允许负坐标）、拖节点（网格吸附）、端口拖线、滚轮/工具条缩放（+/−/重置，带百分比）、空白平移、Delete 删除；**世界坐标网格**随平移缩放移动；左侧面板带**搜索框与 ▾ 可折叠分类**（TemplatePalette 形式，点按插入）；新组件按 220×140 错位摆放防重叠。
 
 ### 6.10 C 类型元数据与组件属性边界
 
-- `project.open` 与 `project.analyze` 额外返回 `types[]`，当前包含命名 `struct`/`union` 的字段名、C 类型、PortContract 可映射类型、文件、作用域和行号。
+- `project.open` 返回 `types[]`，当前包含命名 `struct`/`union` 的字段名、C 类型、PortContract 可映射类型、文件、作用域和行号。
 - `types[]` 是源码事实索引，不根据字段名自动生成 PID、传感器或执行器属性；组件语义仍由注册表与 `efw.json` 明确声明。
 - 绑定函数的第一个命名记录类型指针可以作为组件上下文；解析器报告 `ctx->field` 的 `read`、`write` 或 `read_write` 访问，右侧属性栏只读展示访问事实。
 - 不在无编译目标信息时计算字段字节布局。指针宽度、对齐、编译器扩展和 `#define` 条件分支必须由后续构建配置或 Clang 后端提供。
@@ -263,12 +259,12 @@ efw_studio/
 - **编辑器 Tab**：文件图标 + 文件名 + 未保存圆点/悬停关闭；关闭未保存 Tab 先 `confirm`；`Ctrl/Cmd+S` 保存、`Ctrl/Cmd+W` 关闭；活动 Tab 顶部 1px 白线。**固定"蓝图"页签**（图表图标，永远在 Tab 栏最左）：efw.json 的 Qt 工作台式自定义编辑器——
   - **组件图**：左侧可搜索/折叠的语义组件面板，中央无限 SVG 画布，右侧属性面板；组件卡片支持拖动、缩放、平移、端口连线和 data/event 两种边；卡片会按端口文本自适应宽度并换行，槽位默认按连接目标纵坐标排序，也可在属性面板用 `input_order`/`output_order`（逗号分隔端口名）固定顺序；模块子蓝图内的 publisher/subscriber 会自动投影为上层模块槽位，跨模块事件必须经 topic 总线；状态机及其状态/分支节点不再切换子页面，直接在所属画布同层编辑。
   - **函数绑定**：先创建 `sensor.custom`、`processor.custom` 或 `actuator.custom` 等语义卡片，再从当前蓝图作用域选择函数：主蓝图只显示 `src/`、`board/` 根目录函数，模块只显示自身 `source_dir` 及子目录函数；签名解析结果刷新参数槽、返回类型提示、源码文件/行号与属性摘要。`task.init`/`task.tick` 只负责产生目标平台调度事件，不绑定 C 函数。
-  - 蓝图编辑模型草稿，保存 = 序列化 `components/links` 与基础元数据 → `file.write('efw.json')` 既有 revision 链 → 自动 analyze；efw.json 文本 Tab 有未保存修改时蓝图**锁定**（防两处草稿互踩）。
+  - 蓝图编辑模型草稿，保存 = 序列化 `components/links` 与基础元数据 → `blueprint.save` 事务 → 自动 `blueprint.check`；efw.json 文本 Tab 有未保存修改时蓝图**锁定**（防两处草稿互踩）。
   - 愿景对齐（可视化架构对话）：Design View 与 Runtime View 是同一张图——当前这套盒子/节点/走线就是 Runtime 高亮（状态点亮、连线频率、断流告警）的宿主；先落地条件已留好（模型 schema v1、事件流通道）。
 - **面包屑**：`项目名 › src › app.c`。
 - **编辑区**：只有 Monaco，观感照 VS Code（14px、minimap、行高亮、不自动换行）。`.c/.h` 用 `c` 模式（复用 cpp 的 conf/monarch，需 `monaco-language.d.ts` 声明），`efw.json` 用 `json` 模式；深浅色跟随系统。
 - **底部面板**：两个 Tab（问题/输出，11px 大写、活动项底部白线）。
-  - 问题：`project.analyze` 的 diagnostics（level 图标 + message + at）；空态"没有问题。模型分析通过。"；带 `file` 的诊断**可点击**：打开对应文件并跳到该行（Monaco `revealLineInCenter`），同时以 Monaco marker（波浪线）标在编辑器里。
+  - 问题：`blueprint.check` 的 v2 diagnostics（level 图标 + message + at）；空态"没有问题。模型分析通过。"；带 `file` 的诊断**可点击**：打开对应文件并跳到该行（Monaco `revealLineInCenter`），同时以 Monaco marker（波浪线）标在编辑器里。
   - 输出：时间戳 + 服务操作消息（打开/保存/冲突/错误）；保存失败自动切到此面板。
   - 面板自动弹出只在出现 error 级诊断时发生，warn/info 不打扰。
 - **状态栏**：VS Code 蓝（`--statusbar-bg`）。左：错误/警告计数（图标）；右：当前文件（未保存加 ●）、行/列、空格: 4、UTF-8、LF、语言、模型 hash。
