@@ -1,10 +1,12 @@
-"""蓝图 v2 命令行：check / generate（M2 只读预览，不写盘）。
+"""蓝图 v2 命令行：check / generate（只读预览）、migrate dry-run、inventory。
 
 用法：
     python -m efw_studio.cli check <project>
     python -m efw_studio.cli generate <project> [--json]
+    python -m efw_studio.cli migrate <project> --dry-run [--json]
+    python -m efw_studio.cli inventory [root] [--json]
 
-退出码：0 通过，1 存在 error 诊断，2 输入/IO 错误。
+退出码：0 通过/就绪，1 存在 error 诊断或迁移 blocker，2 输入/IO 错误。
 """
 from __future__ import annotations
 
@@ -17,6 +19,8 @@ from efw_studio.compiler.api import CompileOptions, ProjectSnapshot
 from efw_studio.compiler.canonical import digest
 from efw_studio.compiler.pipeline import check_project, compile_project
 from efw_studio.compiler.registry import load_registry
+from efw_studio.migration import plan_migration, scan_inventory
+from efw_studio.migration.dryrun import MigrationInputError
 from efw_studio.source.c_provider import collect_facts
 from efw_studio.source.snapshot import build_index, read_source_files
 
@@ -79,19 +83,35 @@ def _diagnostic(item) -> dict:
 def _report(diagnostics) -> None:
     for item in diagnostics:
         pointer = f"#{item.location.json_pointer}" if item.location.json_pointer else ""
-        print(f"{item.code} {item.message} [{item.location.file}{pointer}]", file=sys.stderr)
+        level = "warn" if item.level == "warn" else "error"
+        print(
+            f"{item.code} [{level}] {item.message} [{item.location.file}{pointer}]",
+            file=sys.stderr,
+        )
         if item.hint:
             print(f"  hint: {item.hint}", file=sys.stderr)
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="efw", description="蓝图 v2 检查与生成（只读预览）")
+    parser = argparse.ArgumentParser(prog="efw", description="蓝图 v2 检查、生成、迁移预检与样本盘点")
     subparsers = parser.add_subparsers(dest="command", required=True)
     for name in ("check", "generate"):
         command = subparsers.add_parser(name)
         command.add_argument("project", help="包含 efw.json 的工程目录")
         command.add_argument("--json", action="store_true", help="输出机器可读结果")
+    migrate = subparsers.add_parser("migrate", help="v1 → v2 迁移预检")
+    migrate.add_argument("project", help="包含 efw.json 的工程目录")
+    migrate.add_argument("--dry-run", action="store_true", help="只生成候选模型与 blocker，不写盘")
+    migrate.add_argument("--json", action="store_true", help="输出机器可读结果")
+    inventory = subparsers.add_parser("inventory", help="盘点真实样本的迁移能力缺口")
+    inventory.add_argument("root", nargs="?", default="examples", help="扫描根目录，默认 examples")
+    inventory.add_argument("--json", action="store_true", help="输出机器可读结果")
     args = parser.parse_args(argv)
+
+    if args.command == "migrate":
+        return _migrate(args)
+    if args.command == "inventory":
+        return _inventory(args)
 
     try:
         snapshot = load_snapshot(Path(args.project).resolve())
@@ -143,6 +163,78 @@ def main(argv: list[str] | None = None) -> int:
         for item in result.artifacts:
             print(f"{item.sha256}  {item.name}")
     return 0 if result.ok else 1
+
+
+def _migrate(args) -> int:
+    if not args.dry_run:
+        print("当前只支持 --dry-run；apply 尚未实现，不会写任何工程文件", file=sys.stderr)
+        return 2
+    try:
+        report = plan_migration(Path(args.project))
+    except MigrationInputError as error:
+        print(f"无法读取工程：{error}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(report.as_dict(), ensure_ascii=False, indent=2))
+    else:
+        print(f"迁移预检 {report.project}")
+        print(
+            f"  version {report.source_version} → 2  changed={_yes(report.changed)}  "
+            f"ready={_yes(report.ready)}"
+        )
+        print(
+            f"  components {report.counts.get('components_in')}→{report.counts.get('components_out')}，"
+            f"links {report.counts.get('links_in')}→{report.counts.get('links_out')}，"
+            f"types={report.counts.get('types')}，blockers={len(report.blockers)}，"
+            f"warnings={len(report.warnings)}"
+        )
+        _report(report.diagnostics)
+    return 0 if report.ready else 1
+
+
+def _inventory(args) -> int:
+    try:
+        data = scan_inventory(Path(args.root))
+    except MigrationInputError as error:
+        print(f"无法盘点：{error}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+        return 0
+    print(f"工程盘点 {data['root']}")
+    for item in data["blueprints"]:
+        if item.get("ready") and item.get("empty"):
+            status = "READY(empty)"
+        elif item.get("ready"):
+            status = "READY"
+        else:
+            status = f"BLOCKED({item.get('blockers', 0)})"
+        caps = item.get("capabilities", {})
+        legacy = caps.get("legacy_fields") or {}
+        legacy_text = ",".join(f"{key}={value}" for key, value in sorted(legacy.items())) or "-"
+        print(
+            f"  [{item['kind']}] {item['path']}  "
+            f"modules={caps.get('modules', 0)} tasks={caps.get('tick_tasks', 0) + caps.get('init_tasks', 0)} "
+            f"topics={caps.get('topics', 0)} record_topics={caps.get('record_topics', 0)} "
+            f"context?={caps.get('context_candidates', 0)} empty_bind={caps.get('empty_bindings', 0)} "
+            f"legacy={legacy_text}  -> {status}"
+        )
+        reasons = item.get("blocker_reasons") or {}
+        if reasons:
+            print("      " + "，".join(f"{key}×{value}" for key, value in sorted(reasons.items())))
+    for item in data["cli_projects"]:
+        print(f"  [cli-project] {item['path']}  （efw.project.json，非蓝图模型）")
+    totals = data["totals"]
+    print(
+        f"汇总：蓝图 {totals['blueprints']} 个（v1={totals['version_1']}，v2={totals['version_2']}，"
+        f"非法={totals['invalid']}），就绪 {totals['ready']} 个，blockers {totals['blockers']} 个，"
+        f"CLI 工程 {totals['cli_projects']} 个"
+    )
+    return 0
+
+
+def _yes(value: object) -> str:
+    return "yes" if value else "no"
 
 
 if __name__ == "__main__":

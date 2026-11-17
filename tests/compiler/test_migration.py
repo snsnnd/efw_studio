@@ -1,0 +1,274 @@
+"""迁移预检：转换、阻断、只读与真实样本盘点。"""
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from efw_studio.migration import plan_migration, scan_inventory
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def write_model(root: Path, model: dict) -> None:
+    (root / "efw.json").write_text(json.dumps(model, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def write_source(root: Path, relative: str, content: str) -> None:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # 刻意用 CRLF 写入：Windows 工程常用格式，解析必须与换行符无关。
+    path.write_bytes(content.replace("\n", "\r\n").encode("utf-8"))
+
+
+def clean_model() -> dict:
+    return {
+        "version": 1,
+        "name": "mig_ok",
+        "tick_ms": 1,
+        "platform": {"kind": "host"},
+        "components": [
+            {"id": "m", "type": "module", "source_dir": "src/m", "x": -10, "y": 20},
+            {"id": "tick", "type": "task.tick", "parent": "m", "props": {"period_ms": 10}},
+            {"id": "sensor", "type": "sensor.custom", "parent": "m", "props": {"read_fn": "read_value"}},
+            {"id": "act", "type": "actuator.custom", "parent": "m", "props": {"write_fn": "write_value"}},
+        ],
+        "links": [
+            {"from": "tick.tick", "to": "sensor.run"},
+            {"from": "sensor.value", "to": "act.in"},
+        ],
+    }
+
+
+CLEAN_SOURCE = """float read_value(void);
+void write_value(float value);
+float read_value(void) { return 1.0f; }
+void write_value(float value) { (void)value; }
+"""
+
+
+def topic_model() -> dict:
+    return {
+        "version": 1,
+        "name": "mig_topic",
+        "tick_ms": 1,
+        "components": [
+            {"id": "m1", "type": "module", "source_dir": "src"},
+            {"id": "t1", "type": "task.tick", "parent": "m1"},
+            {"id": "pub", "type": "event.publisher", "parent": "m1", "props": {"topic": "bus"}},
+            {"id": "m2", "type": "module", "source_dir": "src"},
+            {"id": "t2", "type": "task.tick", "parent": "m2"},
+            {"id": "sub", "type": "event.subscriber", "parent": "m2", "props": {"topic": "bus"}},
+            {"id": "bus", "type": "event.topic", "props": {"topic": "bus", "payload_type": "void"}},
+        ],
+        "links": [
+            {"from": "t1.tick", "to": "pub.in"},
+            {"from": "t2.tick", "to": "sub.poll"},
+        ],
+    }
+
+
+class MigrationDryRunTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="efw_migrate_")
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+
+    def test_clean_project_becomes_ready(self) -> None:
+        write_model(self.root, clean_model())
+        write_source(self.root, "src/m/code.c", CLEAN_SOURCE)
+        report = plan_migration(self.root)
+        self.assertTrue(report.changed)
+        self.assertTrue(report.ready, msg="\n".join(item.message for item in report.diagnostics))
+        self.assertTrue(report.check_ok)
+        self.assertEqual(report.candidate["version"], 2)
+        self.assertEqual(
+            [item["id"] for item in report.candidate["components"]], ["act", "m", "sensor", "tick"]
+        )
+        self.assertEqual(report.layout["nodes"], {"m": {"x": -10, "y": 20}})
+        links = {item["id"]: item for item in report.candidate["links"]}
+        self.assertIn("connection_sensor_value__act_in", links)
+        self.assertEqual(links["connection_tick_tick__sensor_run"]["channel"], "event")
+
+    def test_dry_run_does_not_write(self) -> None:
+        write_model(self.root, clean_model())
+        write_source(self.root, "src/m/code.c", CLEAN_SOURCE)
+        before = {path.relative_to(self.root): path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
+        plan_migration(self.root)
+        after = {path.relative_to(self.root): path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
+        self.assertEqual(before, after)
+
+    def test_token_is_stable_until_input_changes(self) -> None:
+        write_model(self.root, clean_model())
+        write_source(self.root, "src/m/code.c", CLEAN_SOURCE)
+        first = plan_migration(self.root)
+        second = plan_migration(self.root)
+        self.assertEqual(first.token, second.token)
+        write_source(self.root, "src/m/code.c", CLEAN_SOURCE + "float extra(void) { return 2.0f; }\n")
+        third = plan_migration(self.root)
+        self.assertNotEqual(first.token, third.token)
+
+    def test_empty_binding_and_missing_topic_block(self) -> None:
+        model = clean_model()
+        model["components"][2]["props"] = {"read_fn": ""}
+        model["components"].append({"id": "pub", "type": "event.publisher", "parent": "m"})
+        model["links"].append({"from": "tick.tick", "to": "pub.in"})
+        write_model(self.root, model)
+        write_source(self.root, "src/m/code.c", CLEAN_SOURCE)
+        report = plan_migration(self.root)
+        self.assertFalse(report.ready)
+        reasons = {item.reason for item in report.blockers}
+        self.assertIn("binding-empty", reasons)
+        self.assertIn("topic-ref-missing", reasons)
+
+    def test_root_nodes_are_wrapped_into_module(self) -> None:
+        model = clean_model()
+        for component in model["components"]:
+            component.pop("parent", None)
+        model["components"] = [item for item in model["components"] if item["type"] != "module"]
+        for component in model["components"]:
+            component.pop("source_dir", None)
+        write_model(self.root, model)
+        write_source(self.root, "src/code.c", CLEAN_SOURCE)
+        report = plan_migration(self.root)
+        wrapped = {item.reason for item in report.diagnostics}
+        self.assertIn("module-wrapped", wrapped)
+        modules = [item for item in report.candidate["components"] if item["type"] == "module"]
+        self.assertEqual([item["id"] for item in modules], ["root_module"])
+        self.assertEqual(modules[0]["source_dir"], "src")
+        self.assertTrue(all(item.get("parent") == "root_module" for item in report.candidate["components"] if item["type"] != "module"))
+
+    def test_record_payload_and_legacy_fields_block(self) -> None:
+        model = clean_model()
+        model["components"] = [
+            {"id": "m", "type": "module", "source_dir": "src/m"},
+            {"id": "tick", "type": "task.tick", "parent": "m"},
+            {
+                "id": "pub",
+                "type": "event.publisher",
+                "parent": "m",
+                "props": {
+                    "topic": "bus",
+                    "payload_type": "record",
+                    "payload_c_type": "SensorSample",
+                    "payload_c_header": "efw_messages.h",
+                    "payload_publish_fn": "Efw_SensorSample_FromContext",
+                },
+            },
+            {
+                "id": "bus",
+                "type": "event.topic",
+                "props": {
+                    "topic": "bus",
+                    "payload_type": "record",
+                    "payload_c_type": "SensorSample",
+                    "payload_c_header": "efw_messages.h",
+                },
+            },
+        ]
+        model["links"] = [{"from": "tick.tick", "to": "pub.in"}]
+        model["machines"] = [{"id": "fsm", "initial": "idle", "states": [{"id": "idle"}]}]
+        write_model(self.root, model)
+        write_source(self.root, "src/m/code.c", CLEAN_SOURCE)
+        report = plan_migration(self.root)
+        self.assertFalse(report.ready)
+        reasons = {item.reason for item in report.blockers}
+        self.assertIn("record-payload", reasons)
+        self.assertIn("record-conversion-required", reasons)
+        self.assertIn("legacy-field", reasons)
+        self.assertEqual(
+            report.candidate["types"],
+            [{"id": "sensor_sample", "c_type": "SensorSample", "header": "efw_messages.h"}],
+        )
+
+    def test_topic_routes_are_synthesized_and_publisher_port_renamed(self) -> None:
+        write_model(self.root, topic_model())
+        write_source(self.root, "src/code.c", CLEAN_SOURCE)
+        report = plan_migration(self.root)
+        self.assertTrue(report.ready, msg="\n".join(item.message for item in report.diagnostics))
+        self.assertIn("topic-route-synthesized", {item.reason for item in report.warnings})
+        links = {item["id"]: item for item in report.candidate["links"]}
+        self.assertEqual(
+            links["connection_t1_tick__pub_run"]["to"], {"node": "pub", "port": "run"}
+        )
+        self.assertIn("connection_m1_publish_pub__bus_pub", links)
+        self.assertIn("connection_bus_sub__m2_subscribe_sub", links)
+
+    def test_state_initial_is_normalized_and_links_are_transitions(self) -> None:
+        model = {
+            "version": 1,
+            "name": "mig_state",
+            "tick_ms": 1,
+            "components": [
+                {"id": "m", "type": "module", "source_dir": "src/m"},
+                {"id": "tick", "type": "task.tick", "parent": "m"},
+                {"id": "idle", "type": "state.state", "parent": "m", "props": {"machine": "main", "initial": "yes"}},
+                {"id": "run", "type": "state.state", "parent": "m", "props": {"machine": "main", "initial": "no"}},
+            ],
+            "links": [{"from": "idle.run", "to": "run.enter"}],
+        }
+        write_model(self.root, model)
+        write_source(self.root, "src/m/code.c", CLEAN_SOURCE)
+        report = plan_migration(self.root)
+        self.assertTrue(report.ready, msg="\n".join(item.message for item in report.diagnostics))
+        states = {item["id"]: item for item in report.candidate["components"]}
+        self.assertIs(states["idle"]["props"]["initial"], True)
+        self.assertIs(states["run"]["props"]["initial"], False)
+        self.assertEqual(report.candidate["links"][0]["kind"], "transition")
+        self.assertEqual(report.candidate["links"][0]["priority"], 0)
+        self.assertIn("initial-normalized", {item.reason for item in report.warnings})
+        self.assertIn("state-priority-defaulted", {item.reason for item in report.warnings})
+
+    def test_v2_model_is_unchanged(self) -> None:
+        report = plan_migration(REPO / "schemas" / "fixtures" / "sensor_demo_project")
+        self.assertFalse(report.changed)
+        self.assertTrue(report.ready)
+        self.assertIsNone(report.candidate)
+
+
+class InventoryTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="efw_inventory_")
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+
+    def test_scan_classifies_blueprints_and_cli_projects(self) -> None:
+        v1 = self.root / "v1"
+        v1.mkdir()
+        write_model(v1, clean_model())
+        write_source(v1, "src/m/code.c", CLEAN_SOURCE)
+        v2 = self.root / "v2"
+        v2.mkdir()
+        (v2 / "efw.json").write_bytes(
+            (REPO / "schemas" / "fixtures" / "sensor_demo.efw.json").read_bytes()
+        )
+        cli = self.root / "cli"
+        cli.mkdir()
+        (cli / "efw.project.json").write_text("{}", encoding="utf-8")
+
+        data = scan_inventory(self.root)
+        self.assertEqual(data["totals"]["blueprints"], 2)
+        self.assertEqual(data["totals"]["version_1"], 1)
+        self.assertEqual(data["totals"]["version_2"], 1)
+        self.assertEqual(data["totals"]["ready"], 2)
+        self.assertEqual(data["totals"]["cli_projects"], 1)
+        self.assertEqual(data["cli_projects"][0]["path"], "cli")
+
+    def test_real_examples_are_scanned(self) -> None:
+        data = scan_inventory(REPO / "examples")
+        paths = {item["path"] for item in data["blueprints"]}
+        self.assertIn("blink_demo", paths)
+        self.assertIn("component_binding_demo", paths)
+        self.assertIn("zhixianxunji/mishiduobao_f103", paths)
+        self.assertGreaterEqual(data["totals"]["version_1"], 4)
+        self.assertEqual(
+            [item["path"] for item in data["cli_projects"]], ["line_car"]
+        )
+        zhixian = next(item for item in data["blueprints"] if item["path"].startswith("zhixianxunji"))
+        self.assertFalse(zhixian["ready"])
+        self.assertGreater(zhixian["capabilities"]["record_topics"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

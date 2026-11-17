@@ -147,6 +147,8 @@ def read_source_files(
                 _diagnostic(f"源码不是 UTF-8：{relative}", "统一源码编码后重新索引", "source-not-utf8", relative, f"source:{relative}")
             )
             continue
+        # 摘要仍按原始字节计算；解析与展示统一为 LF，避免 Windows CRLF 让 AST 解析失败。
+        content = content.replace("\r\n", "\n").replace("\r", "\n")
         files.append(SourceFile(path=relative, sha256=sha256_hex(data), content=content))
     return tuple(files), tuple(sort_diagnostics(diagnostics))
 
