@@ -4,5 +4,6 @@
 #include "robot_context.h"
 
 void LineController_UpdateTargets(RobotContext *context);
+void LineController_EfwUpdate(void);
 
 #endif

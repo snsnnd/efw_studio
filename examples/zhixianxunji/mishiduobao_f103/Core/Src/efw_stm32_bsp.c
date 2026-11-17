@@ -1,8 +1,8 @@
 #include "efw_stm32_bsp.h"
 
-#include "efw_stm32_platform.h"
 #include "usart.h"
 #include "efw/efw.h"
+#include "efw/hal/hal.h"
 #include "efw/hal/hal_adapter.h"
 
 static efw_hal_uart_t efw_uart3;
@@ -13,67 +13,28 @@ static const efw_hal_async_ops_t efw_uart3_async_ops = {
 };
 
 static const efw_hal_ops_t efw_uart3_ops = {
-  "uart3",
-  EFW_HAL_UART,
-  3U,
-  &efw_uart3,
-  0,
-  0,
-  0,
-  0,
-  &efw_uart3_async_ops
+  .base = {
+    .name = "uart3",
+    .kind = EFW_IO_KIND_HAL,
+    .ctx = &efw_uart3
+  },
+  .type = EFW_HAL_UART,
+  .bus_id = 3U,
+  .async = &efw_uart3_async_ops
 };
-
-static uint32_t efw_stm32_runtime_time_ms(void *user)
-{
-  (void)user;
-  return efw_platform_time_ms();
-}
-
-#if EFW_ENABLE_SCHEDULER
-static uint32_t efw_stm32_scheduler_time_us(void *user)
-{
-  (void)user;
-  return efw_platform_time_us();
-}
-#endif
 
 efw_status_t efw_stm32_bsp_init(void)
 {
   efw_status_t status;
 
-  status = efw_init();
+  status = efw_hal_registry_init();
   if (status != EFW_OK) return status;
-
-  status = efw_platform_stm32_init();
-  if (status != EFW_OK) return status;
-
-  efw_app_set_time_provider(efw_stm32_runtime_time_ms, 0);
 
   status = efw_hal_uart_init(&efw_uart3, "uart3", huart3.Init.BaudRate);
   if (status != EFW_OK) return status;
   efw_uart3.huart = &huart3;
 
-  status = efw_hal_register(&efw_uart3_ops);
-  if (status != EFW_OK) return status;
-
-#if EFW_ENABLE_SCHEDULER
-  status = efw_scheduler_set_time_providers(efw_stm32_runtime_time_ms,
-                                             efw_stm32_scheduler_time_us,
-                                             0);
-  if (status != EFW_OK) return status;
-#endif
-
-  return EFW_OK;
-}
-
-efw_status_t efw_stm32_bsp_start(void)
-{
-  efw_status_t status;
-
-  status = efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN);
-  if (status != EFW_OK) return status;
-  return efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING);
+  return efw_hal_register(&efw_uart3_ops);
 }
 
 static uint8_t efw_stm32_bsp_uart3_dma_pending(uint8_t direction)

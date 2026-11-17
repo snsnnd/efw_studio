@@ -337,10 +337,10 @@
             <v6WtE>0</v6WtE>
             <v6Rtti>0</v6Rtti>
             <VariousControls>
-              <MiscControls></MiscControls>
-              <Define>USE_HAL_DRIVER,STM32F103xB,USE_STM32_HAL,EFW_ENABLE_COMM=0,EFW_ENABLE_MODULE=0,EFW_ENABLE_SENSOR=0,EFW_ENABLE_ACTUATOR=0,EFW_ENABLE_ALGORITHM=0,EFW_ENABLE_ALGO_PID=0,EFW_ENABLE_ALGO_MOVING_AVG=0,EFW_ENABLE_ALGO_LOW_PASS=0,EFW_ENABLE_ALGO_RAMP=0,EFW_ENABLE_ALGO_ENCODER_SPEED=0,EFW_ENABLE_ALGO_ATTITUDE_COMPLEMENTARY=0,EFW_ENABLE_STATE_MACHINE=0,EFW_ENABLE_EVENT=0,EFW_ENABLE_SCHEDULER=1</Define>
+              <MiscControls>-Wno-unsafe-buffer-usage -Wno-padded</MiscControls>
+              <Define>USE_HAL_DRIVER,STM32F103xB,USE_STM32_HAL,EFW_ENABLE_COMM=0,EFW_ENABLE_MODULE=1,EFW_ENABLE_SENSOR=0,EFW_ENABLE_ACTUATOR=0,EFW_ENABLE_ALGORITHM=0,EFW_ENABLE_ALGO_PID=0,EFW_ENABLE_ALGO_MOVING_AVG=0,EFW_ENABLE_ALGO_LOW_PASS=0,EFW_ENABLE_ALGO_RAMP=0,EFW_ENABLE_ALGO_ENCODER_SPEED=0,EFW_ENABLE_ALGO_ATTITUDE_COMPLEMENTARY=0,EFW_ENABLE_STATE_MACHINE=0,EFW_ENABLE_EVENT=0,EFW_ENABLE_SCHEDULER=1</Define>
               <Undefine></Undefine>
-              <IncludePath>../Core/Inc;../generated;../../../../efw/include;../Drivers/STM32F1xx_HAL_Driver/Inc;../Drivers/STM32F1xx_HAL_Driver/Inc/Legacy;../Drivers/CMSIS/Device/ST/STM32F1xx/Include;../Drivers/CMSIS/Include</IncludePath>
+              <IncludePath>../Core/Inc;../generated;../../../../efw/include;../../../../efw/src;../Drivers/STM32F1xx_HAL_Driver/Inc;../Drivers/STM32F1xx_HAL_Driver/Inc/Legacy;../Drivers/CMSIS/Device/ST/STM32F1xx/Include;../Drivers/CMSIS/Include</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -463,11 +463,6 @@
               <FileName>efw_all.c</FileName>
               <FileType>1</FileType>
               <FilePath>../../../../efw/src/efw_all.c</FilePath>
-            </File>
-            <File>
-              <FileName>hal_adapter_stm32.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>../../../../efw/src/hal/hal_adapter_stm32.c</FilePath>
             </File>
           </Files>
         </Group>

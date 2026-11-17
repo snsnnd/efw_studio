@@ -12,23 +12,6 @@
 
 static RobotContext robot;
 
-void RobotInput_EfwInit(void);
-void SensorService_EfwInit(void);
-void SensorService_EfwUpdate(void);
-void Encoder_EfwInit(void);
-void Encoder_EfwUpdate(void);
-void MotorControl_EfwInit(void);
-void MotorControl_EfwStop(void);
-void MotorControl_EfwUpdate(void);
-void LineController_EfwUpdate(void);
-void RobotUi_EfwInit(void);
-void RobotUi_EfwReady(void);
-void RobotUi_EfwService(void);
-void RobotUi_EfwUpdate(void);
-void Telemetry_EfwInit(void);
-void Telemetry_EfwProcess(void);
-void Telemetry_EfwUpdate(void);
-
 /* @efw.function type=input.command label="按键命令处理" */
 void App_HandleInputEvents(void)
 {

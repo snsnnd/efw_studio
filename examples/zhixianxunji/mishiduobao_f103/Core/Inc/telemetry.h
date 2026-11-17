@@ -6,5 +6,8 @@
 void Telemetry_Init(RobotContext *context);
 void Telemetry_Process(RobotContext *context);
 void Telemetry_Update(const RobotContext *context);
+void Telemetry_EfwInit(void);
+void Telemetry_EfwProcess(void);
+void Telemetry_EfwUpdate(void);
 
 #endif

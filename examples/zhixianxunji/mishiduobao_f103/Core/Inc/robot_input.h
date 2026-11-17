@@ -9,6 +9,7 @@
 #define ROBOT_INPUT_RESET  (1U << 3)
 
 void RobotInput_Init(void);
+void RobotInput_EfwInit(void);
 uint8_t RobotInput_Poll(void);
 
 #endif

@@ -151,12 +151,13 @@ static void ProcessVofaCommands(RobotContext *context)
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
   if (huart == &huart3) {
+    uint8_t next;
     /* EFW DMA owns the callback while active; otherwise telemetry keeps IT RX. */
     if (efw_stm32_bsp_uart3_dma_rx_pending() != 0U) {
       efw_stm32_bsp_uart3_dma_rx_complete();
       return;
     }
-    uint8_t next = (uint8_t)((vofa_rx_head + 1U) % VOFA_RX_RING_SIZE);
+    next = (uint8_t)((vofa_rx_head + 1U) % VOFA_RX_RING_SIZE);
     if (next != vofa_rx_tail) {
       vofa_rx_ring[vofa_rx_head] = vofa_rx_byte;
       vofa_rx_head = next;

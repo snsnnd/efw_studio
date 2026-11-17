@@ -53,7 +53,11 @@ static void efw_stm32_critical_exit(void *user,
 static void efw_stm32_memory_barrier(void *user)
 {
   (void)user;
+#if defined(__clang__)
+  __DMB() /* armclang 的 __DMB 宏自带分号 */
+#else
   __DMB();
+#endif
 }
 
 static bool efw_stm32_in_isr(void *user)
@@ -69,7 +73,7 @@ static efw_status_t efw_stm32_fault_action(efw_platform_fault_action_t action,
   HAL_StatusTypeDef right_status;
 
   (void)user;
-  switch (action) {
+  switch ((int)action) {
   case EFW_PLATFORM_FAULT_SAFE_STATE:
     __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_3, 0U);
     __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_4, 0U);
@@ -86,7 +90,7 @@ static efw_status_t efw_stm32_fault_action(efw_platform_fault_action_t action,
     return EFW_ERR_UNSUPPORTED;
   case EFW_PLATFORM_FAULT_REQUEST_RESET:
     NVIC_SystemReset();
-    return EFW_ERR_IO;
+    /* fall through（NVIC_SystemReset 不返回） */
   default:
     return EFW_ERR_INVALID;
   }

@@ -27,8 +27,10 @@
 /* USER CODE BEGIN Includes */
 #include "app.h"
 #include "efw_runtime.h"
-#include "efw/app/runtime.h"
+#include "efw/efw.h"
+#include "efw/module/module.h"
 #include "efw_stm32_bsp.h"
+#include "efw_stm32_platform.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -49,14 +51,32 @@
 
 /* USER CODE BEGIN PV */
 
-static const efw_app_generated_runtime_t efw_generated_runtime = {
-  efw_component_init,
-  efw_component_tick
-};
+static efw_app_t efw_app;
+static efw_module_handle_t efw_robot_module_handle;
 
-#if EFW_ENABLE_SCHEDULER
-static efw_scheduler_handle_t efw_generated_task_handle;
-#endif
+static efw_status_t efw_module_init(void *ctx)
+{
+  (void)ctx;
+  efw_component_init();
+  return EFW_OK;
+}
+
+static efw_status_t efw_module_poll(void *ctx)
+{
+  (void)ctx;
+  efw_component_tick();
+  return EFW_OK;
+}
+
+static const efw_module_ops_t efw_robot_module = {
+  .name = "robot",
+  .type = EFW_MODULE_APP,
+  .init = efw_module_init,
+  .poll = efw_module_poll,
+  .config = {
+    .period_ms = EFW_GENERATED_RUNTIME_PUMP_PERIOD_MS
+  }
+};
 
 /* USER CODE END PV */
 
@@ -105,24 +125,20 @@ int main(void)
   MX_TIM4_Init();
   MX_I2C1_Init();
   /* USER CODE BEGIN 2 */
+  if (efw_app_prepare(&efw_app, efw_platform_stm32_init) != EFW_OK)
+  {
+    Error_Handler();
+  }
   if (efw_stm32_bsp_init() != EFW_OK)
   {
     Error_Handler();
   }
-  if (efw_app_generated_init(&efw_generated_runtime) != EFW_OK)
+  if (efw_app_add_module(&efw_app, &efw_robot_module,
+                         &efw_robot_module_handle) != EFW_OK)
   {
     Error_Handler();
   }
-#if EFW_ENABLE_SCHEDULER
-  if (efw_app_generated_register_scheduler_task(&efw_generated_runtime,
-                                                "generated_pump",
-                                                EFW_GENERATED_RUNTIME_PUMP_PERIOD_MS,
-                                                &efw_generated_task_handle) != EFW_OK)
-  {
-    Error_Handler();
-  }
-#endif
-  if (efw_stm32_bsp_start() != EFW_OK)
+  if (efw_app_start(&efw_app) != EFW_OK)
   {
     Error_Handler();
   }
@@ -132,11 +148,7 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-#if EFW_ENABLE_SCHEDULER
-    if (efw_scheduler_tick(0U) != EFW_OK)
-#else
-    if (efw_app_generated_tick(&efw_generated_runtime) != EFW_OK)
-#endif
+    if (efw_app_step(&efw_app) != EFW_OK)
     {
       Error_Handler();
     }
@@ -195,7 +207,7 @@ void SystemClock_Config(void)
   * @brief  This function is executed in case of error occurrence.
   * @retval None
   */
-void Error_Handler(void)
+__NO_RETURN void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
