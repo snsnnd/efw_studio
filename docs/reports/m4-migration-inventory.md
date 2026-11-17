@@ -3,6 +3,8 @@
 日期：2026-11-17
 命令：`python -m efw_studio.cli inventory examples --json`（只读，不修改任何工程）
 
+> 后续变更：旧式 CLI（`efw.project.json`）与 `line_car` 示例已下线；下文的 CLI 工程条目仅作历史记录。
+
 ## 1. 结论
 
 - `blink_demo` 已完成样本清理，**成为第一个非空、可直接迁移的 v1 样本**（0 blocker）。

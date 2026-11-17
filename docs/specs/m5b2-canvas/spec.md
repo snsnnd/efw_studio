@@ -5,6 +5,8 @@
 前置：M5-a（版本门禁/迁移/v2 生成）与 M5-b1（layout 契约、`blueprint.save` 事务）已完成。
 不包含：节点新增/删除、状态机编辑、legacy 画布删除、`generate.v2`/`migrate` 迁移到新事务引擎。
 
+> 实施结果（2026-11-17）：v2 画布已完成；legacy `BlueprintCanvas`/`Blueprint*.tsx` 已删除，v1 工程只保留迁移面板。下文“不删除 legacy 画布”是当时的范围声明。
+
 ## 1. 现状证据
 
 - `project.open` 已对 v2 返回 `layout/layout_revision/layout_error/layout_warnings/capabilities`（[project.py](file:///d:/efw_studio/efw_studio/project.py)）。

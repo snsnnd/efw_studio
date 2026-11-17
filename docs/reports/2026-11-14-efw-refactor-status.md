@@ -103,3 +103,4 @@ ctest --test-dir build/refactor-final --output-on-failure
 - 测试全部为宿主单线程契约测试，**未覆盖真实硬件中断并发**；`efw_execution_guard` 的互斥语义只在单线程下验证过。
 - 多 IO 只提供绑定与依赖建模，没有公开访问器告诉驱动"第 i 个 IO 对应 A/B/Z 相"，驱动需自行在 `ctx` 中保存语义。
 - 仓库没有 `.gitattributes`，Git 持续提示 LF→CRLF 转换，不影响功能但会增加跨平台 diff 噪音。
+  - 2026-11-17：已加入 `.gitattributes` 并清理 CRLF-only 噪音。

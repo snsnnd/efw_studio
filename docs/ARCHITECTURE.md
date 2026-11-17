@@ -1,7 +1,7 @@
 # EFW Studio 架构文档
 
-> 版本：0.1（第一阶段：最小编辑器）
-> 配套文档：`STUDIO_REFACTOR_PLAN.md`（重构方案与开工顺序）、参考实现 `/mnt/d/framework/tools/studio/`
+> 版本：0.2（v2 蓝图、编译器与生成）
+> 配套文档：`docs/designs/blueprint-v2.md`（蓝图 v2 契约）、`schemas/`（结构定义）
 > 本文回答三个问题：**系统由哪些部分组成、数据如何流动、哪些规则是不可动摇的。**
 
 ---
@@ -121,8 +121,12 @@ message 必须中文、可读、可行动（例：`src/app.c 已被外部修改�
 efw_studio/
   fsutil.py     边界与工具：ServiceError、digest、json_text、safe_path、
                 atomic_write、canonical_hash
-  project.py    业务：create_project / open_project / analyze /
-                read_file / write_file / _check_template
+  project.py    项目业务：create_project / open_project / search /
+                ensure_directory / read_file / write_file / 源码索引
+  compiler/     v2 蓝图编译：schema → resolve → schedule → codegen
+  migration/    v1 → v2 dry-run / apply
+  source/       源码快照、C 声明索引与工具链上下文
+  studio/       v2 适配层、layout、事务与生成
   service.py    方法白名单调度表 dispatch(method, params)
   server.py     stdio 行循环：解析 → dispatch → 发响应；stdout 只出协议行
 ```
@@ -132,7 +136,7 @@ efw_studio/
 各模块职责边界：
 
 - **fsutil**：只回答“这个路径能不能碰、这个内容指纹是什么、怎么写盘不会写一半”。`safe_path` 拒绝空路径、反斜杠、绝对路径、空段、`.`/`..`；逐段检查符号链接；resolve 后必须仍在项目根内。`atomic_write` = `tempfile.mkstemp` + `os.replace`（先 fsync）。
-- **project**：只回答“这个项目的状态是什么、这次写入合不合法”。校验 `efw.json` 结构、`name` 命名（`^[a-z][a-z0-9_]{0,23}$`，它进入生成的 C 标识符）、文件白名单（`efw.json` + `src|board` 下 `.c/.h`）、模板标记成对。
+- **project**：只回答“这个项目的状态是什么、这次写入合不合法”。校验 `efw.json` 基础结构、`name` 命名（`^[a-z][a-z0-9_]{0,23}$`，它进入生成的 C 标识符）、文件白名单（`efw.json` + `src|board` 下 `.c/.h`）、模板标记成对，并维护源码索引；v2 语义校验交给 `compiler/`。
 - **service**：只做分发，不含业务逻辑；未知方法 `BAD_METHOD`，`TypeError` 归 `BAD_PARAMS`。
 - **server**：单线程行循环；任何异常都必须变成带 id 的 error 响应，**服务不能因单个请求崩溃**；`INTERNAL` 时 traceback 写 stderr。
 

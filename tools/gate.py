@@ -11,7 +11,6 @@
 - 样例或 golden 目录存在未提交修改时直接失败，避免把工作区草稿固化成 golden。
 - 对比前统一换行为 LF，git autocrlf 的检出差异不影响结论。
 - ``tools/gen_types.py --check`` 证明 ui/efw_studio 下的生成类型与 schema 同步。
-- ``tools/build_catalog.py --check`` 证明 efw/catalog/components.json 与单条组件源文件一致。
 - golden 部分证明的是蓝图 v2 产物未漂移。
 """
 from __future__ import annotations
@@ -84,21 +83,6 @@ def run_gen_types_check() -> bool:
         check=False,
     )
     print(f"[gen-types] {'PASS' if result.returncode == 0 else 'FAIL'}")
-    if result.returncode != 0:
-        print(result.stdout)
-        print(result.stderr)
-    return result.returncode == 0
-
-
-def run_catalog_check() -> bool:
-    result = subprocess.run(
-        [sys.executable, str(REPO / "tools" / "build_catalog.py"), "--check"],
-        cwd=REPO,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    print(f"[catalog] {'PASS' if result.returncode == 0 else 'FAIL'}")
     if result.returncode != 0:
         print(result.stdout)
         print(result.stderr)
@@ -187,7 +171,6 @@ def main() -> int:
         ok = run_suite("tests/compiler") and ok
         ok = run_suite("tests/runtime") and ok
         ok = run_gen_types_check() and ok
-        ok = run_catalog_check() and ok
     for case, source in CASES:
         ok = check_case(case, source, args.update) and ok
 

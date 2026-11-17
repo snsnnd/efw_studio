@@ -25,7 +25,7 @@
 | `docs/EFW_LONG_TARGET.md` | 框架、目标平台与硬件证据 | 保留；蓝图验收不能替代其 HIL 门禁 |
 | `docs/ARCHITECTURE.md` | 当前 Studio 与已有 RPC/文件安全约定 | 保留当前行为描述；对应实现切换时同步修订 |
 | `docs/PORT_PROTOCOL.md` | v1 端口与执行约定 | 迁移期间明确为 v1；v2 生效后更新或归档 |
-| `STUDIO_REFACTOR_PLAN.md` | 最小编辑器的历史建设方案 | 不再作为 v2 的开工清单 |
+| `docs/archive/2026-10-14-studio-refactor-plan.md` | 最小编辑器的历史建设方案 | 已归档，不再作为 v2 的开工清单 |
 
 不把文档冲突留给实现者猜测：rev.3 已关闭的选择记录在 §23，剩余扩展与验证门禁记录在 §24。后续改变已确定选择必须更新决策、schema 与测试，不能由实现者自行分叉。保留现有 Electron/浏览器宿主；不把切换 VS Code 插件作为本次重构前提。
 
@@ -143,7 +143,7 @@
 2. **适配件编译前必须绑定**：C 类缺少合法 `bindings.run` 即 error，但允许保存草稿。
 3. **预设必须继承**：D 类只能继承允许的基类，不重新声明同一套执行语义。
 4. **角色不能由实例改写**：组件实例不能把 `logic.if` 配成普通函数节点，或把适配件配置成内置算法。
-5. **逻辑语义不通过 catalog 配置**：`logic.*` / `state.*` 是蓝图原语，执行语义由编译器生成，没有 `emit` / `bindings`；catalog 不接受 `state_machine` kind（见 `docs/contracts/studio-catalog-schema.md` §5.7）。
+5. **逻辑语义不通过 catalog 配置**：`logic.*` / `state.*` 是蓝图原语，执行语义由编译器生成，没有 `emit` / `bindings`；旧 CLI catalog 已下线，v2 组件契约见 `component_registry/` 与 §10。
 
 ### 4.2 判断规则
 
@@ -1487,7 +1487,7 @@ uv run python -m efw_studio.cli check ./examples/component_binding_demo --json
 | 展示诊断并关联 layout 坐标 | 槽位 ID、类型、可观测参数权限 |
 | 在结果未返回时显示 pending | 不得把未知类型显示为“可以连接” |
 
-UI 使用 `blueprint.registry` 和 `CheckResponse.resolved`；删除或替换 `BlueprintCanvas.tsx` 中的 `modulePorts/contractFor/stateLinkError` 等权威语义复制。允许做端点方向这类即时视觉提示，但服务器结论才是生成依据。
+UI 使用 `blueprint.registry` 和 `CheckResponse.resolved`；旧 `BlueprintCanvas.tsx` 已删除，v2 画布不再复制 `modulePorts/contractFor/stateLinkError` 等权威语义。允许做端点方向这类即时视觉提示，但服务器结论才是生成依据。
 
 ### 20.2 状态边界
 
@@ -1654,7 +1654,7 @@ tests/
 | `_graph_machines/_state_machine_runtime` | resolve/schedule/codegen | 状态 region 独立，移除 legacy 持久模型 fallback |
 | 三条 `_component*_runtime` | schedule/codegen | 合并为唯一 plan，不能按 period 是否存在分路 |
 | `generate_preview/commit` | artifacts + compiler | 全图检查闸门、快照 token、可恢复提交 |
-| `BlueprintCanvas` 中语义推导 | 后端 resolved + frontend adapter | 不再自行删除失效边或决定执行顺序 |
+| 旧 `BlueprintCanvas` 中语义推导（已删除） | 后端 resolved + frontend adapter | 不再自行删除失效边或决定执行顺序 |
 
 ### 22.3 Schema 与类型生成工具链
 

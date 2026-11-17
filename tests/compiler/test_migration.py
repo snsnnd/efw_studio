@@ -404,9 +404,7 @@ class InventoryTest(unittest.TestCase):
         self.assertGreaterEqual(data["totals"]["version_1"], 1)
         self.assertGreaterEqual(data["totals"]["version_2"], 3)
         self.assertGreaterEqual(data["totals"]["ready"], 3)
-        self.assertEqual(
-            [item["path"] for item in data["cli_projects"]], ["line_car"]
-        )
+        self.assertEqual([item["path"] for item in data["cli_projects"]], [])
         zhixian = next(item for item in data["blueprints"] if item["path"].startswith("zhixianxunji"))
         self.assertFalse(zhixian["ready"])
         self.assertGreater(zhixian["capabilities"]["record_topics"], 0)

@@ -406,7 +406,7 @@ history 保留。
 
 - UART capture 与 SWD request-object readback 互相印证；
 - 所有测试都没有触碰危险执行器；
-- 实测数据、编译尺寸、栈余量、板级复用和限制写入 `EFW_HANDOFF.md`；
+- 实测数据、编译尺寸、栈余量、板级复用和限制写入 `docs/archive/2026-10-21-efw-handoff.md`；
 - 任何失败都能定位到 EFW、BSP、HAL、DMA/IRQ 或硬件连接层。
 
 ### M7：全量验证与发布门禁
