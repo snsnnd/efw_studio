@@ -34,6 +34,12 @@ from efw_studio.compiler.registry import ResolvedRegistry, load_registry
 from efw_studio.compiler.schema import validate_model
 from efw_studio.source.c_provider import collect_facts
 from efw_studio.source.snapshot import build_index, read_source_files
+from efw_studio.source.toolchain import (
+    build_context,
+    collect_record_facts,
+    detect_toolchain,
+    referenced_record_headers,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 V1_REGISTRY_PATH = REPO / "component_registry.json"
@@ -139,7 +145,11 @@ def _assemble_token(
 
 
 def plan_migration(
-    project: Path, registry_path: Path | None = None, context: Mapping[str, object] | None = None
+    project: Path,
+    registry_path: Path | None = None,
+    context: Mapping[str, object] | None = None,
+    *,
+    defines: tuple[tuple[str, str], ...] = (),
 ) -> MigrationReport:
     """对单个工程做 v1 → v2 预检；不写任何文件。"""
     root = _project_root(project)
@@ -163,15 +173,30 @@ def plan_migration(
         raise MigrationInputError(f"v1 注册表 {v1_path} 顶层必须是对象")
 
     files, source_diagnostics = read_source_files(root, _source_paths(root, model))
-    facts = collect_facts(files)
-    build_hash = digest([{"path": item.path, "sha256": item.sha256} for item in files])
+    build = build_context(model, root, defines)
+    toolchain = detect_toolchain()
+    facts, index_warnings = collect_facts(files, build, root, toolchain)
+    build_hash = digest(
+        [
+            *[{"path": item.path, "sha256": item.sha256} for item in files],
+            {"build": build.as_dict()},
+            {"toolchain": toolchain.compiler_id if toolchain is not None else ""},
+        ]
+    )
     index = build_index(files, facts, build_hash)
     token = _assemble_token(model, files, v1_registry, v2_registry, context)
     version = model.get("version")
     counts = {"components_in": 0, "components_out": 0, "links_in": 0, "links_out": 0, "types": 0}
 
     if version == 2:
-        diagnostics = tuple(sort_diagnostics(list(validate_model(model)) + list(registry_diagnostics)))
+        diagnostics = tuple(
+            sort_diagnostics(
+                list(validate_model(model))
+                + list(registry_diagnostics)
+                + list(index_warnings)
+                + list(index.diagnostics)
+            )
+        )
         return MigrationReport(
             project=root,
             source_version=2,
@@ -207,7 +232,15 @@ def plan_migration(
 
     converter = _Converter(root, model, v1_registry, v2_registry, index, context)
     candidate, layout = converter.run()
-    diagnostics = list(converter.diagnostics) + list(source_diagnostics) + list(registry_diagnostics)
+    records = collect_record_facts(root, referenced_record_headers(candidate, files), build, toolchain)
+    index = build_index(files, facts, build_hash, records)
+    diagnostics = (
+        list(converter.diagnostics)
+        + list(source_diagnostics)
+        + list(index_warnings)
+        + list(index.diagnostics)
+        + list(registry_diagnostics)
+    )
     counts = {
         "components_in": len(converter.original_components),
         "components_out": len(candidate["components"]),
@@ -682,6 +715,23 @@ class _Converter:
                 if key != behavior.get("function_binding", {}).get("property")
                 and key not in ("run_fn", "read_fn", "write_fn")
             }
+            if (
+                uses_context
+                and isinstance(node.get("context"), dict)
+                and behavior.get("function_binding", {}).get("context") == "first_record_pointer"
+                and self._declares_prop(behavior, "scale")
+                and _is_number(remaining.get("scale"))
+            ):
+                node["context"]["initial"] = {"scale": remaining.pop("scale")}
+                self.diagnostics.append(
+                    _warning(
+                        "prop-to-context-initial",
+                        f"组件 {identifier} 的 scale 写入 context.initial",
+                        "该属性由绑定上下文消费；确认字段事实与初值类型",
+                        pointer=f"{pointer}/props/scale",
+                        node_id=identifier,
+                    )
+                )
             if remaining:
                 node["props"] = self._filter_props(remaining, definition, pointer, identifier)
 
@@ -717,6 +767,13 @@ class _Converter:
         if not inputs and not outputs:
             return None
         return {"inputs": inputs, "outputs": outputs}
+
+    @staticmethod
+    def _declares_prop(behavior: Mapping[str, object], name: str) -> bool:
+        props = behavior.get("props")
+        if not isinstance(props, (list, tuple)):
+            return False
+        return any(isinstance(item, Mapping) and item.get("name") == name for item in props)
 
     def _filter_props(
         self,

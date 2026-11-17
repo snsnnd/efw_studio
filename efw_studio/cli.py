@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
+from dataclasses import replace
 from pathlib import Path
 
-from efw_studio.compiler.api import CompileOptions, ProjectSnapshot
+from efw_studio.compiler.api import CompileOptions, ProjectSnapshot, sort_diagnostics
 from efw_studio.compiler.canonical import digest
 from efw_studio.compiler.pipeline import check_project, compile_project
 from efw_studio.compiler.registry import load_registry
@@ -23,6 +25,12 @@ from efw_studio.migration import plan_migration, scan_inventory
 from efw_studio.migration.dryrun import MigrationInputError
 from efw_studio.source.c_provider import collect_facts
 from efw_studio.source.snapshot import build_index, read_source_files
+from efw_studio.source.toolchain import (
+    build_context,
+    collect_record_facts,
+    detect_toolchain,
+    referenced_record_headers,
+)
 
 SOURCE_SUFFIXES = {".c", ".h"}
 
@@ -50,9 +58,20 @@ def load_snapshot(project: Path) -> ProjectSnapshot:
     if not isinstance(model, dict):
         raise ValueError("efw.json 顶层必须是对象")
     files, _ = read_source_files(project, _source_paths(project, model))
-    facts = collect_facts(files)
-    build_hash = digest([{"path": item.path, "sha256": item.sha256} for item in files])
-    index = build_index(files, facts, build_hash)
+    context = build_context(model, project)
+    toolchain = detect_toolchain()
+    facts, index_warnings = collect_facts(files, context, project, toolchain)
+    build_hash = digest(
+        [
+            *[{"path": item.path, "sha256": item.sha256} for item in files],
+            {"build": context.as_dict()},
+            {"toolchain": toolchain.compiler_id if toolchain is not None else ""},
+        ]
+    )
+    records = collect_record_facts(project, referenced_record_headers(model, files), context, toolchain)
+    index = build_index(files, facts, build_hash, records)
+    if index_warnings:
+        index = replace(index, diagnostics=tuple(sort_diagnostics([*index.diagnostics, *index_warnings])))
     registry, _ = load_registry()
     platform = model.get("platform")
     return ProjectSnapshot(
@@ -106,6 +125,13 @@ def main(argv: list[str] | None = None) -> int:
     migrate.add_argument("--context-type", help="实例 context 或 record 转换上下文的 C 类型，如 SensorContext")
     migrate.add_argument("--context-header", help="上下文声明所在头文件，如 components.h")
     migrate.add_argument("--context-accessor", help="仅 record 转换钩子需要：返回共享上下文指针的已验证函数")
+    migrate.add_argument(
+        "--define",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="覆盖目标 TU 的预处理宏；可重复",
+    )
     inventory = subparsers.add_parser("inventory", help="盘点真实样本的迁移能力缺口")
     inventory.add_argument("root", nargs="?", default="examples", help="扫描根目录，默认 examples")
     inventory.add_argument("--json", action="store_true", help="输出机器可读结果")
@@ -186,8 +212,12 @@ def _migrate(args) -> int:
         }
         if args.context_accessor:
             context["accessor"] = args.context_accessor
+    defines, error = _parse_defines(args.define)
+    if error is not None:
+        print(error, file=sys.stderr)
+        return 2
     try:
-        report = plan_migration(Path(args.project), context=context)
+        report = plan_migration(Path(args.project), context=context, defines=defines)
     except MigrationInputError as error:
         print(f"无法读取工程：{error}", file=sys.stderr)
         return 2
@@ -248,6 +278,17 @@ def _inventory(args) -> int:
         f"CLI 工程 {totals['cli_projects']} 个"
     )
     return 0
+
+
+def _parse_defines(values: list[str]) -> tuple[tuple[tuple[str, str], ...], str | None]:
+    result: list[tuple[str, str]] = []
+    for raw in values:
+        name, sep, value = raw.partition("=")
+        name = name.strip()
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+            return (), f"无效宏定义：{raw}（需要 NAME 或 NAME=VALUE）"
+        result.append((name, value.strip() if sep else "1"))
+    return tuple(result), None
 
 
 def _yes(value: object) -> str:

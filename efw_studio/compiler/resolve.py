@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Mapping
@@ -1219,24 +1220,64 @@ class _Resolver:
                     node_id=node_id,
                 )
             initial = context.get("initial")
+            record = self._context_record(c_type)
+            fields = [
+                {"name": item.name, "c_type": item.type, "value_type": item.value_type}
+                for item in (record.fields if record is not None else ())
+            ]
+            normalized: dict[str, object] = {}
             if isinstance(initial, Mapping) and initial:
-                self.error(
-                    EFW0340,
-                    f"节点 {node_id} 的 context.initial 尚无字段事实可用",
-                    "首版 context 零初始化；等待 struct 字段索引后再写入初值",
-                    "context-initial-unverified",
-                    node_id=node_id,
-                )
+                if record is None:
+                    self.error(
+                        EFW0211,
+                        f"节点 {node_id} 的 context.initial 没有可用的字段事实",
+                        "补齐上下文头文件并让源码索引 verified；或删除 initial 使用零初始化",
+                        "context-initial-unverified",
+                        node_id=node_id,
+                    )
+                else:
+                    declared = {item.name: item for item in record.fields}
+                    for name, value in initial.items():
+                        field = declared.get(name)
+                        if field is None:
+                            self.error(
+                                EFW0211,
+                                f"节点 {node_id} 的 context 字段不存在：{name}",
+                                f"{record.name} 没有该字段；按头文件定义修正 initial",
+                                "context-initial-field",
+                                node_id=node_id,
+                            )
+                            continue
+                        problem = _initial_problem(field.value_type, value)
+                        if problem is not None:
+                            self.error(
+                                EFW0211,
+                                f"节点 {node_id} 的 context 初值无效：{name}（{problem[1]}）",
+                                "context.initial 只接受与字段标量类型匹配的常量",
+                                problem[0],
+                                node_id=node_id,
+                            )
+                            continue
+                        normalized[str(name)] = value
             contexts.append(
                 {
                     "node_id": node_id,
                     "c_type": c_type if isinstance(c_type, str) else "",
                     "header": header if isinstance(header, str) else "",
-                    "fields": [],
-                    "initial": {},
+                    "fields": fields,
+                    "initial": normalized,
                 }
             )
         return tuple(contexts)
+
+    def _context_record(self, c_type: object):
+        if self.source_index is None or not isinstance(c_type, str) or not c_type.strip():
+            return None
+        name = c_type.strip()
+        if name.startswith("struct "):
+            name = name[7:].strip()
+        finder = getattr(self.source_index, "find_record", None)
+        return finder(name) if callable(finder) else None
 
     # ---- 话题 -------------------------------------------------------------
     def _build_topics(self) -> tuple[dict, ...]:
@@ -1829,3 +1870,36 @@ def resolve(snapshot: ProjectSnapshot, options: CompileOptions | None = None) ->
     if snapshot.registry is None or not isinstance(snapshot.registry, ResolvedRegistry):
         raise ValueError("ProjectSnapshot 必须携带已解析的 ResolvedRegistry")
     return resolve_model(snapshot.model, snapshot.registry, options, snapshot.source_index)
+
+
+_INT_RANGES = {
+    "i8": (-128, 127),
+    "u8": (0, 255),
+    "i16": (-32768, 32767),
+    "u16": (0, 65535),
+    "i32": (-2**31, 2**31 - 1),
+    "u32": (0, 2**32 - 1),
+}
+
+
+def _initial_problem(value_type: str, value: object) -> tuple[str, str] | None:
+    """返回 (reason, 说明)；None 表示该标量初值可用于生成。"""
+    if value_type == "bool":
+        return None if isinstance(value, bool) else ("context-initial-type", "需要布尔值")
+    if value_type == "f32":
+        valid = (
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and math.isfinite(float(value))
+        )
+        return None if valid else ("context-initial-type", "需要有限数值")
+    limits = _INT_RANGES.get(value_type)
+    if limits is not None:
+        if not isinstance(value, int) or isinstance(value, bool):
+            return ("context-initial-type", "需要整数")
+        if not limits[0] <= value <= limits[1]:
+            return ("context-initial-type", f"超出 {value_type} 范围")
+        return None
+    if value_type.startswith(("struct:", "union:", "record:")) or value_type in {"void", "unknown"}:
+        return ("context-initial-unsupported", "只支持标量字段初值")
+    return ("context-initial-type", "字段类型不受支持")

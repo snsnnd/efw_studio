@@ -153,10 +153,32 @@ class _Codegen:
         )
 
     def _context_declarations(self) -> list[str]:
-        return [
-            f"static {entry['c_type']} efw_context_{node_id};"
-            for node_id, entry in sorted(self.contexts.items())
-        ]
+        lines: list[str] = []
+        for node_id, entry in sorted(self.contexts.items()):
+            initial = entry.get("initial")
+            if not isinstance(initial, Mapping) or not initial:
+                lines.append(f"static {entry['c_type']} efw_context_{node_id};")
+                continue
+            fields = entry.get("fields")
+            parts = [
+                f".{field['name']} = {self._initial_value(field['value_type'], initial[field['name']])}"
+                for field in fields or ()
+                if isinstance(field, Mapping) and field.get("name") in initial
+            ]
+            lines.append(f"static {entry['c_type']} efw_context_{node_id} = {{ {', '.join(parts)} }};")
+        return lines
+
+    def _initial_value(self, value_type: str, value: object) -> str:
+        if value_type == "bool":
+            return "true" if value else "false"
+        if value_type.startswith("u"):
+            return f"{int(value)}u"
+        if value_type == "f32":
+            text = repr(float(value))
+            if "." not in text and "e" not in text and "E" not in text:
+                text += ".0"
+            return f"{text}f"
+        return str(int(value))
 
     def _topic_hooks(self, topic: Mapping[str, object]) -> dict | None:
         resolved = self.graph_topics.get(str(topic["id"]))

@@ -72,6 +72,9 @@ def check_project(
 
     registry, registry_diagnostics = _registry(snapshot)
     diagnostics.extend(registry_diagnostics)
+    source_index = getattr(snapshot, "source_index", None)
+    if source_index is not None:
+        diagnostics.extend(getattr(source_index, "diagnostics", ()) or ())
     semantic = semantic_hash(snapshot.model)
     resolved = resolve_model(snapshot.model, registry, chosen, snapshot.source_index)
     diagnostics.extend(resolved.diagnostics)

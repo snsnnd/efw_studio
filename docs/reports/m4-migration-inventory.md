@@ -9,28 +9,37 @@
 - 唯一 `ready` 的是 `stm32_import_demo`，但它的模型只有平台元数据（components=0），不能算迁移成功。
 - 迁移前必须补齐的能力集中在两类：record 转换的共享 context accessor、STM32 源码的 verified 索引。
 - record 载荷与 `payload_publish_fn/payload_subscribe_fn` 已能转换为 v2 的 record topic + hooks；9 个 v1 preset 已补齐等价类型；绑定参数的每实例 context 已可生成。
+- **M3.5-d 已完成**：GCC 兼容工具链（`-fsyntax-only -aux-info`）+ Keil `/target` 宏与 include 提供 verified 索引；struct 字段事实打通 `context.initial` 校验与 C99 指定初始化。`zhixianxunji` 的 19 个 `binding-unverified` 已全部消除，只剩 3 个需要显式 accessor 的预期阻断。
 - `line_car` 只有 `efw.project.json`（CLI v1 模型），按 §12.3 不计入蓝图迁移；`stm32_g431_cmd_demo` 没有蓝图模型。
 
 | 样本 | 版本 | 组件 | 模块/任务 | 话题（record） | 结果 | blocker 主因 |
 |---|---|---:|---|---|---|---|
 | `blink_demo` | v1 | 6 | 1/1 | 0 | BLOCKED(5) | 3 个空绑定、`scale` 属性、发布者无话题 |
-| `component_binding_demo` | v1 | 4 | 0/1 | 0 | BLOCKED(6) | 3 个函数无 verified 定义、2 条旧端口连线、`scale` |
+| `component_binding_demo` | v1 | 4 | 0/1 | 0 | BLOCKED(4) | 2 条旧端口连线、context 未显式声明、`scale` |
 | `stm32_import_demo` | v1 | 0 | 0/0 | 0 | READY(empty) | 仅平台元数据 |
-| `zhixianxunji/mishiduobao_f103` | v1 | 40 | 6/6 | 3（3） | BLOCKED(19) | 16 个函数无 verified 定义、3 个 record 转换缺共享 context accessor |
+| `zhixianxunji/mishiduobao_f103` | v1 | 40 | 6/6 | 3（3） | BLOCKED(3) | 3 个 record 转换缺共享 context accessor |
 | `line_car` | CLI | - | - | - | 不计入 | `efw.project.json` 非蓝图 |
 
-汇总：蓝图 4 个（v1=4、v2=0、非法=0），就绪 1 个（空模型），blockers 30 个，CLI 工程 1 个。
+汇总：蓝图 4 个（v1=4、v2=0、非法=0），就绪 1 个（空模型），blockers 12 个，CLI 工程 1 个。
 
 blocker 分布：
 
 ```text
-binding-unverified           19
 binding-empty                 3
 context-accessor-required     3
+context-required              1
 prop-unsupported              2
-unknown-port                  2
 topic-ref-missing             1
+unknown-port                  2
 ```
+
+`component_binding_demo` 用显式上下文参数复跑后只剩 2 个 `unknown-port`：
+
+```bash
+python -m efw_studio.cli migrate examples/component_binding_demo --dry-run \
+  --context-type SensorContext --context-header src/components.h
+```
+
 
 ## 2. 预检器已验证的行为
 
@@ -92,16 +101,21 @@ v1 的 `first_record_pointer` 由函数卡推断，模型里没有 `context.c_ty
 
 - v2 绑定 context 生成已实现：每个实例声明独立的静态 `Ctx`，绑定参数传 `&efw_context_<node>`；同一函数绑定到多个实例时互不共享状态（Host 样本 `context_demo` 用两个实例验证各自累计到 2）。
 - 迁移必须显式提供 `--context-type/--context-header`；迁移器用 verified 首参校验类型，丢失声明报 `context-required`，类型不符报 `context-signature`。
-- `context.initial` 仍要求 struct 字段事实，当前非空初值报 `context-initial-unverified`；`component_binding_demo` 的 `scale` 因此仍被阻断，待 3.4 的 struct 索引补齐。
+- `context.initial` 已可用：迁移器用工具链预处理候选 context 头文件，得到 verified struct 字段事实后，才允许把 `scale` 写入 `context.initial`；无字段事实时仍报 `context-initial-unverified`。
 - `zhixianxunji` 的 `RobotContext_Global()` 是共享上下文，只用于 record 转换钩子（`--context-accessor`）；不把它注入绑定参数，避免把全局别名冒充每实例状态。
 
-### 3.4 源码 verified 索引（19 个函数）
+### 3.4 源码 verified 索引（已实现）
 
-`component_binding_demo` 的 `components.c` 依赖 `SensorContext`，`zhixianxunji` 的大量 TU 依赖 STM32 头文件与条件编译，pycparser 只能得到 discovery。按 §23.2，这些函数不能生成。需要：
+`component_binding_demo` 的 `components.c` 依赖 `SensorContext`，`zhixianxunji` 的大量 TU 依赖 STM32 头文件与条件编译。现在由 `efw_studio/source/toolchain.py` 提供 verified 索引：
 
-- 为目标 TU 提供有效宏/include 上下文后预处理，再解析；
-- 或在 M6 的构建门禁中接入目标编译器；
-- 不能把 regex 结果升级为 verified。
+- 用 GCC 兼容的 `-std=c11 -fsyntax-only -aux-info` 逐个 TU 编译，只接受项目内文件、`F` 定义与 `C` 声明；
+- 构建上下文来自 v2 `build.defines/extra_include_roots`、`platform.include_roots`，v1 读取 Keil `.uvprojx` 的首个 `<Target>` 宏与 include；CLI `--define NAME=VALUE` 可覆盖；
+- 工具探测顺序 `EFW_CC` → `arm-none-eabi-gcc` → `gcc`，Windows 下回退 `wsl -e <tool>`；
+- 单 TU 编译失败回退 pycparser 并 warn `toolchain-compile-error`，没有工具链时全体回退并 warn `tooling-missing`，警告不阻断其他 TU；
+- 返回值顶层限定符（如 `__NO_RETURN` 展开出的 `volatile void`）规范化后再比较签名，避免同一函数的声明/定义被误判为矛盾。
+
+`zhixianxunji` 的 3 个 TU 已能完整索引，`binding-unverified` 归零；剩余 3 个 blocker 是需要显式 `--context-accessor` 的 record 转换函数，属于预期的人工声明。
+
 
 ### 3.5 样本自身需要清理
 
@@ -115,7 +129,7 @@ v1 的 `first_record_pointer` 由函数卡推断，模型里没有 `context.c_ty
 1. ~~**M3.5-a**：record 载荷 + 转换函数（直接解锁 `zhixianxunji` 的 3 个话题）。~~ 已完成：record 槽位/topic/codegen、topic hooks 与迁移映射。
 2. ~~**M3.5-b**：9 个旧 preset 的 v2 等价类型（决定保留 preset 还是降级）。~~ 已完成：同名 `role: preset` 继承 `system.action`。
 3. ~~**M3.5-c**：绑定参数的显式 context 契约与生成（含 `RobotContext` 迁移规则）。~~ 已完成：每实例静态 context、绑定参数生成与迁移校验；`context.initial` 待 struct 字段事实。
-4. **M3.5-d**：STM32 TU 的 verified 索引能力（目标宏/include/预处理）。
+4. ~~**M3.5-d**：STM32 TU 的 verified 索引能力（目标宏/include/预处理）。~~ 已完成：工具链 aux-info 索引、Keil 构建上下文、struct 字段事实与 `context.initial`。`zhixianxunji` 19 → 3 个预期 blocker；`component_binding_demo` 6 → 2（显式 context 参数时）。
 5. 清理两个陈旧 demo，或在迁移报告中明确标注为“样本需更新”。
 6. 以上完成后再实现 `migrate --apply`：token 比对、`.efw/backups/`、失败原样保留、迁移后 `efw check` 必须无 error。
 
@@ -127,6 +141,8 @@ v1 的 `first_record_pointer` 由函数卡推断，模型里没有 `context.c_ty
 python -m efw_studio.cli inventory examples          # 人类可读
 python -m efw_studio.cli inventory examples --json   # 机器可读
 python -m efw_studio.cli migrate examples/zhixianxunji/mishiduobao_f103 --dry-run --json
+python -m efw_studio.cli migrate examples/component_binding_demo --dry-run --json \
+  --context-type SensorContext --context-header src/components.h
 ```
 
 对应测试：`tests/compiler/test_migration.py`（16 个用例，覆盖转换、阻断、record hooks、preset、绑定 context、只读、token、盘点）。

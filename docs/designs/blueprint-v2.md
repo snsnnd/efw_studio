@@ -709,7 +709,7 @@ adapter 的 run 是否必需连接取决于 §7.1 的显式 event/隐式数据�
 
 每个声明的 data 输出必须恰好有一个写入来源。不能把普通 `int` 返回值当作状态码，不能把 `efw_status_t` 当作传感器数值。
 
-context 为每实例独立静态对象，在 CONFIGURING 零初始化并应用 `context.initial` 的已验证标量字段。指针字段、任意初始化表达式和共享 context 注入不在首版范围。`init` 成功后持久到 stop；实例不可保存调用栈临时地址。
+context 为每实例独立静态对象，在 CONFIGURING 零初始化并应用 `context.initial` 的已验证标量字段。指针字段、任意初始化表达式和共享 context 注入不在首版范围。`init` 成功后持久到 stop；实例不可保存调用栈临时地址。`context.initial` 的字段存在性、标量类型与整数范围由工具链 verified 的 struct 字段事实校验；缺少字段事实时报 EFW0211，不按变量名猜测。
 
 原有 `source.property.set` 是显式修改用户源码的功能，不等同于蓝图运行参数；本次不把源码字面量自动搬到 props 或在线调参，迁移必须检查其所有权。
 
@@ -1763,6 +1763,7 @@ class SourceIndexProvider(Protocol):
 - `efw_status_t` 必须从有效头文件确认，不能仅按拼写判定；scalar/record 也不能只按变量名字猜类型。
 - 实际宏/include/目标参数来自 §23.5；缺工具链返回 TOOLING，不伪装成“找不到函数”。解析内容不支持则返回 EFW0212，二者分开。
 - M2 保证 Host C11 子集；复杂 STM32 TU 先禁用其能力，只有预处理与签名 fixture 通过后才发布。将来替换为 Clang provider 不改变上述接口。
+- 2026-11-17 已落地首版 provider（`efw_studio/source/toolchain.py`）：GCC 兼容 `-std=c11 -fsyntax-only -aux-info`，只接受项目内文件；构建上下文来自 v2 `build.defines/extra_include_roots`、`platform.include_roots`，v1 读取 Keil `.uvprojx` 首个 `<Target>`；探测顺序 `EFW_CC` → `arm-none-eabi-gcc` → `gcc`，Windows 下经 WSL 调用。单 TU 编译失败回退 discovery 并 warn，不阻断其他 TU。struct 字段事实用 `-E -P` 预处理头文件后解析，只有预处理与解析都成功才 verified；`context.initial` 仅接受这些字段事实，生成 C99 指定初始化。
 - 绑定事实不证明整个工程链接成功；仍需目标编译/链接，以及对使用类型的 sizeof/对齐约束检查。
 - 索引 deadline 固定默认 120 s，可由调用层选择更短等待；超时不接受旧快照。索引缓存是可重建工具数据，不计入“check 写入业务文件”。
 

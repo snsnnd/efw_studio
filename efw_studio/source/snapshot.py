@@ -47,6 +47,29 @@ class FunctionFact:
 
 
 @dataclass(frozen=True)
+class FieldFact:
+    """记录字段事实：只描述文本类型与标量映射，不判断组件语义。"""
+
+    name: str
+    type: str
+    value_type: str
+
+
+@dataclass(frozen=True)
+class RecordFact:
+    name: str
+    kind: str
+    path: str
+    line: int
+    fields: tuple[FieldFact, ...]
+    confidence: Confidence = "discovery"
+
+    @property
+    def signature(self) -> tuple[tuple[str, str, str], ...]:
+        return tuple((field.name, field.type, field.value_type) for field in self.fields)
+
+
+@dataclass(frozen=True)
 class TranslationUnitSpec:
     source: str
     compiler_id: str
@@ -69,7 +92,9 @@ class SourceIndexSnapshot:
     effective_build_hash: str
     functions: tuple[FunctionFact, ...] = ()
     diagnostics: tuple[Diagnostic, ...] = ()
+    records: tuple[RecordFact, ...] = ()
     _index: Mapping[str, FunctionFact] = field(default_factory=dict, repr=False, compare=False)
+    _records: Mapping[str, RecordFact] = field(default_factory=dict, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         index: dict[str, FunctionFact] = {}
@@ -80,6 +105,11 @@ class SourceIndexSnapshot:
             if current is None or (fact.definition and not current.definition):
                 index[fact.name] = fact
         object.__setattr__(self, "_index", index)
+        records: dict[str, RecordFact] = {}
+        for record in self.records:
+            if record.confidence == "verified":
+                records.setdefault(record.name, record)
+        object.__setattr__(self, "_records", records)
 
     @property
     def digest(self) -> str:
@@ -91,6 +121,10 @@ class SourceIndexSnapshot:
 
     def candidates(self, name: str) -> tuple[FunctionFact, ...]:
         return tuple(sorted((fact for fact in self.functions if fact.name == name), key=lambda item: (item.path, item.line)))
+
+    def find_record(self, name: str) -> RecordFact | None:
+        """只返回 verified 记录；字段事实不足时由 resolve 拒绝 context.initial。"""
+        return self._records.get(name)
 
 
 class SourceIndexProvider(Protocol):
@@ -157,8 +191,9 @@ def build_index(
     files: tuple[SourceFile, ...],
     facts: Iterable[FunctionFact],
     effective_build_hash: str,
+    records: Iterable[RecordFact] = (),
 ) -> SourceIndexSnapshot:
-    """把事实合并成不可变索引快照；矛盾签名与重复定义报 EFW0212。"""
+    """把事实合并成不可变索引快照；矛盾签名、重复定义与字段矛盾报 EFW0212。"""
     file_paths = {item.path for item in files}
     diagnostics: list[Diagnostic] = []
     grouped: dict[str, list[FunctionFact]] = {}
@@ -190,6 +225,44 @@ def build_index(
         grouped.setdefault(fact.name, []).append(fact)
 
     blocked: set[str] = set()
+    record_groups: dict[str, list[RecordFact]] = {}
+    for record in records:
+        if record.path not in file_paths:
+            diagnostics.append(
+                _diagnostic(
+                    f"记录 {record.name} 的来源不在快照中：{record.path}",
+                    "索引事实必须来自本次读取的 sources",
+                    "record-source-missing",
+                    record.path,
+                    f"record:{record.name}",
+                    record.line,
+                )
+            )
+            continue
+        record_groups.setdefault(record.name, []).append(record)
+
+    blocked_records: set[str] = set()
+    for name in sorted(record_groups):
+        items = record_groups[name]
+        signatures = {item.signature for item in items}
+        if len(signatures) > 1:
+            blocked_records.add(name)
+            diagnostics.append(
+                Diagnostic(
+                    code=EFW0212,
+                    level="error",
+                    phase="resolve",
+                    message=f"记录 {name} 的字段在不同头文件中矛盾",
+                    hint="移除条件编译歧义或同名 struct；索引不接受任选一个定义",
+                    location=DiagnosticLocation(
+                        file=f"{SOURCE_FILE}/{items[0].path}",
+                        line=items[0].line,
+                    ),
+                    subject=f"record:{name}",
+                    reason="ambiguous-record",
+                    related=tuple(_record_related(item) for item in items),
+                )
+            )
     for name in sorted(grouped):
         items = grouped[name]
         signatures = {item.signature for item in items}
@@ -247,6 +320,23 @@ def build_index(
             )
         ),
         diagnostics=tuple(sort_diagnostics(diagnostics)),
+        records=tuple(
+            sorted(
+                (
+                    replace(record, confidence="ambiguous") if record.name in blocked_records else record
+                    for items in record_groups.values()
+                    for record in items
+                ),
+                key=lambda item: (item.name, item.path, item.line),
+            )
+        ),
+    )
+
+
+def _record_related(record: RecordFact) -> RelatedDiagnostic:
+    return RelatedDiagnostic(
+        message=f"{record.path}:{record.line} {record.kind} {record.name}",
+        location=DiagnosticLocation(file=f"{SOURCE_FILE}/{record.path}", line=record.line),
     )
 
 

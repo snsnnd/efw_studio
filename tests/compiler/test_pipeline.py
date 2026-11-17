@@ -9,7 +9,7 @@ from efw_studio.compiler.api import CompileOptions, ProjectSnapshot, SourceFile
 from efw_studio.compiler.canonical import sha256_hex
 from efw_studio.compiler.pipeline import check_project, compile_project
 from efw_studio.compiler.registry import load_registry
-from efw_studio.source.snapshot import FunctionFact, build_index
+from efw_studio.source.snapshot import FieldFact, FunctionFact, RecordFact, build_index
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURE = REPO / "schemas" / "fixtures" / "sensor_demo.efw.json"
@@ -35,11 +35,15 @@ def fact(
     )
 
 
-def snapshot(model: dict | None = None, facts: tuple[FunctionFact, ...] | None = None) -> ProjectSnapshot:
+def snapshot(
+    model: dict | None = None,
+    facts: tuple[FunctionFact, ...] | None = None,
+    records: tuple[RecordFact, ...] = (),
+) -> ProjectSnapshot:
     content = "/* generated fixture */\n"
     source = SourceFile(path=SOURCE_PATH, sha256=sha256_hex(content.encode("utf-8")), content=content)
     chosen = facts if facts is not None else (fact("read_sensor", return_type="float"), fact("write_value", ("float",)))
-    index = build_index((source,), chosen, BUILD_HASH)
+    index = build_index((source,), chosen, BUILD_HASH, records)
     return ProjectSnapshot(
         model=model if model is not None else fixture(),
         model_revision="rev-1",
@@ -336,6 +340,33 @@ class ContextCodegenTest(unittest.TestCase):
         self.assertEqual({entry["c_type"] for entry in ir["contexts"]}, {"CounterContext"})
         schedule = json.loads(content["generated/schedule.json"])
         self.assertEqual(schedule["resources"]["context_count"], 2)
+
+    def test_context_initial_generates_designated_values(self) -> None:
+        model = fixture()
+        sensor = next(item for item in model["components"] if item["id"] == "sensor")
+        sensor["context"] = {"c_type": "SensorContext", "header": "sensor.h", "initial": {"scale": 1, "count": 3}}
+        sensor["bindings"]["run"]["args"] = [{"param": 0, "source": {"kind": "context"}}]
+        record = RecordFact(
+            name="SensorContext",
+            kind="struct",
+            path=SOURCE_PATH,
+            line=1,
+            fields=(
+                FieldFact(name="scale", type="float", value_type="f32"),
+                FieldFact(name="count", type="unsigned char", value_type="u8"),
+                FieldFact(name="enabled", type="bool", value_type="bool"),
+            ),
+            confidence="verified",
+        )
+        result = compile_project(
+            snapshot(model, facts=(fact("read_sensor", ("SensorContext*",), "float"), fact("write_value", ("float",))), records=(record,))
+        )
+        self.assertTrue(result.ok, msg="\n".join(item.message for item in result.diagnostics))
+        app = {item.name: item.content for item in result.artifacts}["generated/efw_app.c"]
+        self.assertIn(
+            "static SensorContext efw_context_sensor = { .scale = 1.0f, .count = 3u };",
+            app,
+        )
 
 
 class TopicCodegenTest(unittest.TestCase):

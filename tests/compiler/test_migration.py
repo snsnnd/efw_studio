@@ -167,6 +167,29 @@ float read_context(SensorContext *ctx) { return ctx->scale; }
         self.assertFalse(report.ready)
         self.assertIn("context-signature", {item.reason for item in report.blockers})
 
+    def test_scale_moves_into_context_initial(self) -> None:
+        model = self.context_binding_model()
+        model["components"][2]["props"]["scale"] = 2.5
+        write_model(self.root, model)
+        write_source(self.root, "src/m/code.c", self.context_binding_source())
+        write_source(self.root, "src/m/sensor.h", "typedef struct { float scale; } SensorContext;\n")
+        report = plan_migration(
+            self.root, context={"c_type": "SensorContext", "header": "sensor.h"}
+        )
+        self.assertTrue(report.ready, msg="\n".join(item.message for item in report.diagnostics))
+        self.assertIn("prop-to-context-initial", {item.reason for item in report.diagnostics})
+        sensor = next(item for item in report.candidate["components"] if item["id"] == "sensor")
+        self.assertEqual(sensor["context"]["initial"], {"scale": 2.5})
+        self.assertNotIn("props", sensor)
+
+    def test_scale_without_context_stays_unsupported(self) -> None:
+        model = self.context_binding_model()
+        model["components"][2]["props"]["scale"] = 2.5
+        write_model(self.root, model)
+        write_source(self.root, "src/m/code.c", self.context_binding_source())
+        report = plan_migration(self.root)
+        self.assertIn("prop-unsupported", {item.reason for item in report.blockers})
+
     def test_dry_run_does_not_write(self) -> None:
         write_model(self.root, clean_model())
         write_source(self.root, "src/m/code.c", CLEAN_SOURCE)

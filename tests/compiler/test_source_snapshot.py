@@ -9,7 +9,9 @@ from efw_studio.compiler.api import SourceFile
 from efw_studio.compiler.canonical import sha256_hex
 from efw_studio.source.snapshot import (
     MAX_FILE_BYTES,
+    FieldFact,
     FunctionFact,
+    RecordFact,
     build_index,
     read_source_files,
 )
@@ -132,6 +134,47 @@ class BuildIndexTest(unittest.TestCase):
         facts = (FunctionFact(name="tick", path="app/a.c", line=1, return_type="void", params=(), confidence="guessed"),)
         snapshot = build_index((source,), facts, BUILD_HASH)
         self.assertEqual([item.reason for item in snapshot.diagnostics], ["unknown-confidence"])
+
+
+class RecordIndexTest(unittest.TestCase):
+    def record(self, path: str, fields: tuple[str, ...], confidence: str = "verified") -> RecordFact:
+        return RecordFact(
+            name="SensorContext",
+            kind="struct",
+            path=path,
+            line=1,
+            fields=tuple(FieldFact(name=name, type="float", value_type="f32") for name in fields),
+            confidence=confidence,
+        )
+
+    def test_verified_record_is_findable(self) -> None:
+        source = SourceFile(path="src/sensor.h", sha256="2" * 64, content="...")
+        record = self.record("src/sensor.h", ("scale",))
+        snapshot = build_index((source,), (), BUILD_HASH, (record,))
+        self.assertEqual(snapshot.diagnostics, ())
+        self.assertIs(snapshot.find_record("SensorContext"), record)
+
+    def test_discovery_record_is_not_findable(self) -> None:
+        source = SourceFile(path="src/sensor.h", sha256="3" * 64, content="...")
+        snapshot = build_index((source,), (), BUILD_HASH, (self.record("src/sensor.h", ("scale",), "discovery"),))
+        self.assertIsNone(snapshot.find_record("SensorContext"))
+
+    def test_conflicting_record_fields_report(self) -> None:
+        source = SourceFile(path="src/sensor.h", sha256="4" * 64, content="...")
+        snapshot = build_index(
+            (source,),
+            (),
+            BUILD_HASH,
+            (self.record("src/sensor.h", ("scale",)), self.record("src/sensor.h", ("gain",))),
+        )
+        self.assertEqual([item.reason for item in snapshot.diagnostics], ["ambiguous-record"])
+        self.assertEqual(snapshot.diagnostics[0].code, "EFW0212")
+        self.assertIsNone(snapshot.find_record("SensorContext"))
+
+    def test_record_from_unknown_file_reports(self) -> None:
+        source = SourceFile(path="src/sensor.h", sha256="5" * 64, content="...")
+        snapshot = build_index((source,), (), BUILD_HASH, (self.record("src/ghost.h", ("scale",)),))
+        self.assertEqual([item.reason for item in snapshot.diagnostics], ["record-source-missing"])
 
 
 if __name__ == "__main__":

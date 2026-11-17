@@ -10,7 +10,7 @@ from efw_studio.compiler.api import CompileOptions, SourceFile
 from efw_studio.compiler.registry import load_registry
 from efw_studio.compiler.resolve import resolve_model
 from efw_studio.compiler.schema import validate_resolved_graph
-from efw_studio.source.snapshot import FunctionFact, build_index
+from efw_studio.source.snapshot import FieldFact, FunctionFact, RecordFact, build_index
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURE = REPO / "schemas" / "fixtures" / "sensor_demo.efw.json"
@@ -33,8 +33,8 @@ def remove(model: dict, node_id: str) -> None:
     model["components"] = [item for item in model["components"] if item["id"] != node_id]
 
 
-def resolve(model: dict, options: CompileOptions | None = None):
-    return resolve_model(model, REGISTRY, options)
+def resolve(model: dict, options: CompileOptions | None = None, index=None):
+    return resolve_model(model, REGISTRY, options, index)
 
 
 def codes(model: dict, options: CompileOptions | None = None) -> list[str]:
@@ -478,6 +478,86 @@ class ContextResolveTest(unittest.TestCase):
         model = self.model()
         node(model, "sensor")["context"]["initial"] = {"scale": 1.0}
         self.assertIn("context-initial-unverified", reasons(model))
+
+    def record(self, *fields: FieldFact) -> RecordFact:
+        return RecordFact(
+            name="SensorContext",
+            kind="struct",
+            path="src/sensor.h",
+            line=1,
+            fields=fields,
+            confidence="verified",
+        )
+
+    def index(self, *records: RecordFact):
+        source = SourceFile(path="src/sensor.h", sha256="0" * 64, content="")
+        facts = (
+            FunctionFact(
+                name="read_sensor",
+                path="src/sensor.h",
+                line=1,
+                return_type="float",
+                params=(),
+                confidence="verified",
+            ),
+            FunctionFact(
+                name="write_value",
+                path="src/sensor.h",
+                line=2,
+                return_type="void",
+                params=("float",),
+                confidence="verified",
+            ),
+        )
+        return build_index((source,), facts, "hash", records)
+
+    def test_context_initial_resolves_with_record_fields(self) -> None:
+        model = self.model()
+        node(model, "sensor")["context"]["initial"] = {"scale": 1}
+        record = self.record(
+            FieldFact(name="scale", type="float", value_type="f32"),
+            FieldFact(name="count", type="unsigned char", value_type="u8"),
+        )
+        result = resolve(model, index=self.index(record))
+        self.assertEqual([item.message for item in result.diagnostics], [])
+        context = result.graph.contexts[0]
+        self.assertEqual(context["initial"], {"scale": 1})
+        self.assertEqual([field["name"] for field in context["fields"]], ["scale", "count"])
+
+    def test_context_initial_rejects_unknown_field(self) -> None:
+        model = self.model()
+        node(model, "sensor")["context"]["initial"] = {"gain": 1}
+        result = resolve(
+            model,
+            index=self.index(self.record(FieldFact(name="scale", type="float", value_type="f32"))),
+        )
+        self.assertIn("context-initial-field", [item.reason for item in result.diagnostics])
+
+    def test_context_initial_rejects_wrong_type_and_range(self) -> None:
+        model = self.model()
+        node(model, "sensor")["context"]["initial"] = {"scale": True, "count": 300}
+        result = resolve(
+            model,
+            index=self.index(
+                self.record(
+                    FieldFact(name="scale", type="float", value_type="f32"),
+                    FieldFact(name="count", type="unsigned char", value_type="u8"),
+                )
+            ),
+        )
+        self.assertEqual(
+            [item.reason for item in result.diagnostics],
+            ["context-initial-type", "context-initial-type"],
+        )
+
+    def test_context_initial_rejects_nested_record(self) -> None:
+        model = self.model()
+        node(model, "sensor")["context"]["initial"] = {"inner": 1}
+        result = resolve(
+            model,
+            index=self.index(self.record(FieldFact(name="inner", type="Inner", value_type="struct:Inner"))),
+        )
+        self.assertEqual([item.reason for item in result.diagnostics], ["context-initial-unsupported"])
 
 
 class ResolveNegativeTest(unittest.TestCase):
