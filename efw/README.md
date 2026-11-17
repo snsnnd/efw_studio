@@ -135,11 +135,18 @@ static const efw_sensor_ops_t encoder = {
 
 没写出来的宏沿用 [`include/efw/core/config.h`](include/efw/core/config.h) 的默认值，所以配置文件只写改动项即可——`efw_studio` 生成配置时也只输出这几行。多工程或自动生成时用 `-DEFW_USER_CONFIG="my_config.h"` 指向工程自己的文件，库内文件保持不动。
 
-关掉一个模块等于把它的 `.c` 从编译单元里移除：不占 ROM/RAM，也没有运行期开销。
+关掉一个模块等于把它的代码从编译单元里移除：不占 ROM/RAM，也没有运行期开销。
+CMake 路径会保留源文件参与编译，但每个模块的 `.c` 内部用同一组 `EFW_ENABLE_*`
+宏包住全部实现，因此禁用后同样不产生代码/数据。也可以直接用
+`cmake -DEFW_ENABLE_COMM=0 -DEFW_BUILD_TESTS=OFF ...`：CMake 会把显式传入的
+模块/驱动级 `EFW_ENABLE_*` 变量作为编译定义传给所有 EFW 目标。注意：
+功能裁剪与测试套件互斥（测试覆盖所有模块，配置阶段会报错要求关闭测试）；
+调试模块仍由 `EFW_ENABLE_DEBUG_BUILD` 激活，`EFW_ENABLE_DEBUG*` 不作为
+CMake 变量转发。
 
 ## Keil / 裸机
 
-只把 `src/efw_all.c` 加进工程，用 `EFW_ENABLE_*` 宏裁剪模块；未启用的模块不会进入编译单元。CMake 工程不走这条路径。
+只把 `src/efw_all.c` 加进工程，用 `EFW_ENABLE_*` 宏裁剪模块；未启用的模块不会进入编译单元。CMake 工程不使用聚合入口，而是编译分层静态库；禁用模块的实现由各 `.c` 内部的 `#if` 剔除。
 
 **目标内核**：Cortex-M3 / M4 / M7（ARMv7-M 及以上）。Cortex-M0/M0+ 不支持——它没有原生原子指令，C11 原子操作会退化为 `__atomic_*` 库调用，而 Keil bare-metal 运行时不提供这些符号，链接会失败。`config.h` 会在编译期直接报错说明这一点。
 

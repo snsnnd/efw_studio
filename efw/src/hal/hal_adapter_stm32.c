@@ -5,7 +5,9 @@
 
 #include "efw/hal/hal_adapter.h"
 
-#if EFW_BACKEND_STM32
+#include "efw/core/config.h"
+
+#if EFW_ENABLE_HAL_STM32 && EFW_BACKEND_STM32
 
 #include <string.h>
 #include "efw/platform/platform.h"
@@ -65,30 +67,37 @@ static const struct {
     {NULL, NULL}
 };
 
-// GPIO 引脚映射
+/* Parse "P<port><pin>" with a complete, 1-2 digit pin in 0..15.  Reading past
+ * the terminator or shifting by >= 32 is undefined behaviour, so validate the
+ * whole name before doing any arithmetic. */
 static uint16_t gpio_pin_from_name(const char *name) {
-    // 解析 "PA0" -> GPIO_PIN_0
-    if (name[0] == 'P' && name[2] >= '0' && name[2] <= '9') {
-        int pin = name[2] - '0';
-        if (name[3] >= '0' && name[3] <= '9') {
-            pin = pin * 10 + (name[3] - '0');
-        }
-        return (1 << pin);
+    const char *digits;
+    unsigned pin = 0u;
+    size_t digit_count = 0u;
+
+    if (!name || name[0] != 'P' || name[1] == '\0') return 0;
+    digits = name + 2;
+    while (digits[digit_count] >= '0' && digits[digit_count] <= '9') {
+        pin = pin * 10u + (unsigned)(digits[digit_count] - '0');
+        ++digit_count;
+        if (digit_count > 2u) return 0;
     }
-    return 0;
+    if (digit_count == 0u || digits[digit_count] != '\0') return 0;
+    if (pin > 15u) return 0;
+    return (uint16_t)(1u << pin);
 }
 
 static GPIO_TypeDef* gpio_port_from_name(const char *name) {
-    // 解析 "PA0" -> GPIOA
-    if (name[0] == 'P') {
-        char port_name[8] = "GPIO";
-        port_name[4] = name[1];
-        port_name[5] = '\0';
-        
-        for (int i = 0; gpio_port_map[i].name; i++) {
-            if (strcmp(gpio_port_map[i].name, port_name) == 0) {
-                return gpio_port_map[i].port;
-            }
+    char port_name[8] = "GPIO";
+
+    // 解析 "PA0" -> GPIOA；name[1] 已确认存在。
+    if (!name || name[0] != 'P' || name[1] == '\0') return NULL;
+    port_name[4] = name[1];
+    port_name[5] = '\0';
+
+    for (int i = 0; gpio_port_map[i].name; i++) {
+        if (strcmp(gpio_port_map[i].name, port_name) == 0) {
+            return gpio_port_map[i].port;
         }
     }
     return NULL;
@@ -111,7 +120,34 @@ efw_status_t efw_hal_gpio_init(efw_hal_gpio_t *gpio, const char *name) {
     else if (gpio->port == GPIOC) __HAL_RCC_GPIOC_CLK_ENABLE();
     else if (gpio->port == GPIOD) __HAL_RCC_GPIOD_CLK_ENABLE();
     else if (gpio->port == GPIOE) __HAL_RCC_GPIOE_CLK_ENABLE();
-    
+#ifdef GPIOF
+    else if (gpio->port == GPIOF) {
+#ifdef __HAL_RCC_GPIOF_CLK_ENABLE
+        __HAL_RCC_GPIOF_CLK_ENABLE();
+#else
+        return EFW_ERR_UNSUPPORTED;
+#endif
+    }
+#endif
+#ifdef GPIOG
+    else if (gpio->port == GPIOG) {
+#ifdef __HAL_RCC_GPIOG_CLK_ENABLE
+        __HAL_RCC_GPIOG_CLK_ENABLE();
+#else
+        return EFW_ERR_UNSUPPORTED;
+#endif
+    }
+#endif
+#ifdef GPIOH
+    else if (gpio->port == GPIOH) {
+#ifdef __HAL_RCC_GPIOH_CLK_ENABLE
+        __HAL_RCC_GPIOH_CLK_ENABLE();
+#else
+        return EFW_ERR_UNSUPPORTED;
+#endif
+    }
+#endif
+
     return EFW_OK;
 }
 
@@ -153,7 +189,7 @@ uint16_t efw_hal_adc_read(const efw_hal_adc_t *adc) {
     
     HAL_ADC_Start(adc->hadc);
     HAL_ADC_PollForConversion(adc->hadc, 10);
-    uint16_t value = HAL_ADC_GetValue(adc->hadc);
+    uint16_t value = (uint16_t)HAL_ADC_GetValue(adc->hadc);
     HAL_ADC_Stop(adc->hadc);
     
     return value;
@@ -830,4 +866,4 @@ void efw_hal_delay_us(uint32_t us) {
     }
 }
 
-#endif /* EFW_BACKEND_STM32 */
+#endif /* EFW_ENABLE_HAL_STM32 && EFW_BACKEND_STM32 */

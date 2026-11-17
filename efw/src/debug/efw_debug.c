@@ -81,6 +81,12 @@ static efw_debug_algo_snapshot_t g_algo_debug[EFW_MAX_ALGOS];
 static uint16_t g_algo_debug_count;
 #endif
 
+#if EFW_ENABLE_HAL
+/* efw_hal_type_t may be a short enum.  Never expose &ops->type as a U32
+ * monitor point: the debug table promises a 4-byte object. */
+static uint32_t g_hal_debug_type[EFW_MAX_HALS];
+#endif
+
 /* ==================================================================
  *  内部辅助函数
  * ================================================================== */
@@ -120,8 +126,8 @@ static efw_status_t validate_writable_bounds(efw_debug_type_t type,
 #define EFW_VALIDATE_ORDERED_VALUE(value_type) \
     do { \
         value_type value; \
-        value_type minimum; \
-        value_type maximum; \
+        value_type minimum = (value_type)0; \
+        value_type maximum = (value_type)0; \
         (void)memcpy(&value, value_ptr, sizeof(value)); \
         if (min_value_ptr) (void)memcpy(&minimum, min_value_ptr, sizeof(minimum)); \
         if (max_value_ptr) (void)memcpy(&maximum, max_value_ptr, sizeof(maximum)); \
@@ -237,9 +243,9 @@ static efw_status_t register_point_with_access(const char *name,
         return EFW_ERR_FULL;
     }
 
-    /* 填充监控点 */
+    /* 填充监控点。debug_name_valid() 已保证 strlen(name) < 名称容量。 */
     memset(slot, 0, sizeof(*slot));
-    strncpy(slot->name, name, EFW_DEBUG_NAME_MAX_LEN - 1);
+    memcpy(slot->name, name, strlen(name) + 1u);
     slot->source = source;
     slot->type = type;
     slot->value_ptr = value_ptr;
@@ -274,21 +280,6 @@ static efw_status_t validate_point_readable(const efw_debug_point_t *point)
     return EFW_OK;
 }
 
-#if EFW_ENABLE_STATE_MACHINE
-static uint32_t debug_hash_string(const char *text)
-{
-    uint32_t hash = 2166136261u;
-    if (!text) {
-        return 0u;
-    }
-    while (*text) {
-        hash ^= (uint8_t)(*text++);
-        hash *= 16777619u;
-    }
-    return hash;
-}
-#endif
-
 #if EFW_ENABLE_ALGORITHM
 static uint32_t debug_ptr_to_u32(const void *ptr)
 {
@@ -300,10 +291,6 @@ static uint32_t debug_ptr_to_u32(const void *ptr)
     return hash;
 }
 #endif
-
-static void update_dynamic_debug_points(void)
-{
-}
 
 static void debug_app_trace_callback(const char *event,
                                      const char *name,
@@ -354,15 +341,21 @@ static void hal_register_callback(const efw_hal_ops_t *ops, void *user)
     int *count = (int *)user;
     char name[EFW_DEBUG_NAME_MAX_LEN];
     int written;
+    efw_status_t ret;
+
+    if (!ops || !count || *count < 0 || (size_t)*count >= EFW_MAX_HALS) return;
 
     /* 生成名称: "hal.{name}" */
     written = snprintf(name, sizeof(name), "hal.%s", ops->base.name);
     if (written < 0 || (size_t)written >= sizeof(name)) return;
+    /* 重复枚举时不要覆盖已注册监控点引用的快照槽位。 */
+    if (find_by_name(name)) return;
 
-    /* 对于 HAL，我们监控其类型和总线 ID */
-    /* 注意：这里简化为监控一个静态值，实际应用中可能需要更复杂的逻辑 */
-    efw_status_t ret = register_point(name, EFW_DEBUG_SOURCE_HAL,
-                                       EFW_DEBUG_TYPE_U32, &ops->type);
+    /* 快照为 uint32_t：efw_hal_type_t 可能是 short enum，直接暴露其地址
+     * 会让 U32 监控点读到相邻字段。 */
+    g_hal_debug_type[*count] = (uint32_t)ops->type;
+    ret = register_point(name, EFW_DEBUG_SOURCE_HAL,
+                         EFW_DEBUG_TYPE_U32, &g_hal_debug_type[*count]);
     if (ret == EFW_OK) {
         (*count)++;
     }
@@ -390,9 +383,9 @@ static void algo_register_callback(const efw_algo_ops_t *ops, void *user)
     }
 
     g_algo_debug[g_algo_debug_count].type = (uint32_t)ops->type;
-    g_algo_debug[g_algo_debug_count].ctx_addr = debug_ptr_to_u32(ops->ctx);
+    g_algo_debug[g_algo_debug_count].ctx_addr = debug_ptr_to_u32(ops->base.ctx);
 
-    written = snprintf(name, sizeof(name), "algo.%s.type", ops->name);
+    written = snprintf(name, sizeof(name), "algo.%s.type", ops->base.name);
     if (written < 0 || (size_t)written >= sizeof(name)) return;
     ret = register_point(name, EFW_DEBUG_SOURCE_ALGORITHM,
                          EFW_DEBUG_TYPE_U32, &g_algo_debug[g_algo_debug_count].type);
@@ -400,7 +393,7 @@ static void algo_register_callback(const efw_algo_ops_t *ops, void *user)
         (*count)++;
     }
 
-    written = snprintf(name, sizeof(name), "algo.%s.ctx", ops->name);
+    written = snprintf(name, sizeof(name), "algo.%s.ctx", ops->base.name);
     if (written < 0 || (size_t)written >= sizeof(name)) return;
     ret = register_point(name, EFW_DEBUG_SOURCE_ALGORITHM,
                          EFW_DEBUG_TYPE_U32, &g_algo_debug[g_algo_debug_count].ctx_addr);
@@ -445,9 +438,8 @@ efw_status_t efw_debug_init(void)
     g_algo_debug_count = 0;
     memset(g_algo_debug, 0, sizeof(g_algo_debug));
 #endif
-#if EFW_ENABLE_STATE_MACHINE
-    g_sm_debug_count = 0;
-    memset(g_sm_debug, 0, sizeof(g_sm_debug));
+#if EFW_ENABLE_HAL
+    memset(g_hal_debug_type, 0, sizeof(g_hal_debug_type));
 #endif
 
     g_debug.initialized = 1;
@@ -464,8 +456,6 @@ efw_status_t efw_debug_update(void)
 
     uint16_t synced = 0;
     uint16_t errors = 0;
-
-    update_dynamic_debug_points();
 
     /* 检查所有已注册监控点仍可读取。LiteTune 上报由集成层显式调用。 */
     for (uint16_t i = 0; i < EFW_MAX_DEBUG_POINTS; i++) {
@@ -627,6 +617,10 @@ int efw_debug_register_efw_algorithms(void)
 
 int efw_debug_register_efw_state_machines(void)
 {
+    /* efw_sm_context_t is a caller-owned value type with no registry (see
+     * efw/logic.h), so there is nothing to enumerate.  Applications register
+     * the state/time variables they care about with
+     * efw_debug_register_custom() instead. */
     return 0;
 }
 

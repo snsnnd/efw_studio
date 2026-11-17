@@ -153,7 +153,7 @@ static lt_status_t lt_init_calc_cmd_desc_payload_len_(const lt_cmd_registry_t *r
         if (name_len == 0u) {
             return LT_STATUS_TOO_LARGE;
         }
-        if (!lt_cmd_id_is_valid(cmd->cmd_id) || ((cmd->cmd_flags & (uint8_t)~LT_CMD_FLAG_HOST_TO_MCU) != 0u) || (cmd->callback == (lt_cmd_callback_t)0)) {
+        if (!lt_cmd_id_is_valid(cmd->cmd_id) || ((cmd->cmd_flags & (uint8_t)(0xFFu & ~(uint32_t)LT_CMD_FLAG_HOST_TO_MCU)) != 0u) || (cmd->callback == (lt_cmd_callback_t)0)) {
             return LT_STATUS_BAD_PAYLOAD;
         }
         if ((uint16_t)(0xFFFFu - len) < (uint16_t)(3u + name_len)) {
@@ -511,12 +511,14 @@ LT_API lt_status_t lt_register_complete(void)
 LT_API lt_status_t lt_init_handle_discover(lt_frame_id_t request_frame_id, const uint8_t *payload, uint16_t payload_len)
 {
     lt_reader_t r;
-    uint8_t host_major;
-    uint8_t host_minor;
-    uint8_t host_patch;
-    uint16_t host_max_decoded_frame;
-    uint32_t requested_features;
-    uint16_t response_timeout_ms;
+    /* Zero-initialized so a short/failed read never leaves a value that a
+     * compiler data-flow pass (correctly or not) considers observable. */
+    uint8_t host_major = 0u;
+    uint8_t host_minor = 0u;
+    uint8_t host_patch = 0u;
+    uint16_t host_max_decoded_frame = 0u;
+    uint32_t requested_features = 0u;
+    uint16_t response_timeout_ms = 0u;
     lt_str8_view_t host_name;
     uint16_t peer_max;
     uint32_t enabled_features;

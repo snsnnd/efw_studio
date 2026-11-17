@@ -49,6 +49,17 @@ typedef struct {
     uint16_t max_queue_depth;
 } efw_debug_litetune_perf_t;
 
+/**
+ * @brief Build the LiteTune registries from the debug point table.
+ *
+ * Must run in CONFIGURING after efw_debug_init(); otherwise EFW_ERR_NOT_READY
+ * is returned instead of exporting an empty registry.
+ *
+ * On success this installs LiteTune's debug event sink and attaches its app /
+ * scheduler trace callbacks, replacing any callbacks installed earlier.  It
+ * also freezes debug-point registration for the epoch
+ * (efw_debug_litetune_is_ready() becomes true).
+ */
 efw_status_t efw_debug_litetune_init(const efw_debug_litetune_config_t *config);
 void efw_debug_litetune_tx_complete(void);
 efw_status_t efw_debug_litetune_rx(const void *data, uint16_t len);

@@ -42,9 +42,8 @@
  * 依赖说明
  * =========================================================================
  *
- *   需要标准库的 atan2() 和 sqrt() 函数。
- *   用 extern 声明而非 #include <math.h> —— 由用户确保链接时这些符号可用。
- *   这样做的好处：不强制引入 math.h (某些嵌入式工具链的 math.h 可能不可用)。
+ *   需要数学库的 atan2f()/sqrtf()（或设置 EFW_ALGO_ATTITUDE_USE_FLOAT=0
+ *   使用 double 版本）。目标工具链需正常提供 <math.h> 并链接数学库。
  *
  *   常数 EFW_RAD_TO_DEG = 180/π ≈ 57.29578
  *   用于将 atan2 返回的弧度值转换为角度值。
@@ -75,9 +74,13 @@
 
 #if EFW_ENABLE_ALGO_ATTITUDE_COMPLEMENTARY  /**< 编译开关 */
 
-/* 外部声明：依赖标准库的 atan2 和 sqrt，由链接时提供 */
-extern double atan2(double, double);    /**< 标准库反三角函数 */
-extern double sqrt(double);             /**< 标准库平方根 */
+/* The target FPU is single-precision (Cortex-M4F); double atan2/sqrt run in
+ * software there.  Single precision is ample for a complementary attitude
+ * filter and is several times faster.  Define the switch to 0 to restore the
+ * double implementation for numerical comparison. */
+#ifndef EFW_ALGO_ATTITUDE_USE_FLOAT
+#define EFW_ALGO_ATTITUDE_USE_FLOAT 1
+#endif
 
 /** @brief 弧度转角度常数：180/π */
 #define EFW_RAD_TO_DEG 57.29577951308232f
@@ -115,11 +118,18 @@ efw_status_t efw_attitude_complementary_run(void *ctx, const void *in, uint16_t 
     if (est->alpha < 0.0f || est->alpha > 1.0f) return EFW_ERR_RANGE;
 
     /* ① 加速度计 → 绝对角度 (atan2 反三角，弧度转度) */
+#if EFW_ALGO_ATTITUDE_USE_FLOAT
+    accel_roll = atan2f(input->ay, input->az) * EFW_RAD_TO_DEG;
+    accel_pitch = atan2f(-input->ax,
+                         sqrtf(input->ay * input->ay +
+                               input->az * input->az)) * EFW_RAD_TO_DEG;
+#else
     accel_roll = (float)(atan2((double)input->ay, (double)input->az) * EFW_RAD_TO_DEG);
     accel_pitch = (float)(atan2((double)-input->ax,
                        sqrt((double)input->ay * (double)input->ay +
                             (double)input->az * (double)input->az))
                        * EFW_RAD_TO_DEG);
+#endif
     if (!isfinite(accel_roll) || !isfinite(accel_pitch)) return EFW_ERR_RANGE;
 
     base_roll = est->initialized ? est->roll : accel_roll;

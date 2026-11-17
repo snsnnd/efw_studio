@@ -89,11 +89,35 @@ efw_status_t efw_app_set_fault_policy(const efw_platform_fault_policy_t *policy)
 
 #if EFW_ENABLE_MODULE && EFW_ENABLE_SCHEDULER
 
+/* Parameter, ordering and capacity errors are caller bugs: report them via
+ * diagnostics/return value, but never escalate them to WATCHDOG/RESET.  Only
+ * genuine runtime failures (I/O, deadline) reach the fault policy. */
+static bool app_status_is_usage_error(efw_status_t status)
+{
+    switch (status) {
+    case EFW_ERR_INVALID:
+    case EFW_ERR_FULL:
+    case EFW_ERR_NOT_FOUND:
+    case EFW_ERR_ALREADY_EXISTS:
+    case EFW_ERR_NOT_READY:
+    case EFW_ERR_RANGE:
+    case EFW_ERR_UNSUPPORTED:
+    case EFW_ERR_INVALID_STATE:
+    case EFW_ERR_FROZEN:
+    case EFW_ERR_INVALID_HANDLE:
+    case EFW_ERR_BUSY:
+        return true;
+    default:
+        return false;
+    }
+}
+
 static void app_report_fault(const char *phase, efw_status_t status)
 {
     efw_status_t action_status;
 
-    if (status == EFW_OK || !app_in_task_context()) return;
+    if (status == EFW_OK || app_status_is_usage_error(status) ||
+        !app_in_task_context()) return;
     action_status = efw_platform_apply_fault_policy(&g_app_fault_policy);
     if (action_status != EFW_OK) {
         efw_diag_set(action_status, "app", phase, "fault action failed");
@@ -292,6 +316,41 @@ efw_status_t efw_app_step(efw_app_t *app)
     return app_functional_leave("app.step", 0, s);
 }
 
+/* Walk the one-way lifecycle to its terminal state.  CONFIGURING/FROZEN have
+ * no direct edge to SAFE_STOP, so the abort path passes through the adjacent
+ * transitional states without invoking any module callback; module_stop_all()
+ * has already quiesced the modules.  This keeps the documented invariant
+ * "successful stop => SAFE_STOP" true for every entry state. */
+static efw_status_t app_quiesce_to_safe_stop(void)
+{
+    efw_status_t s;
+
+    switch (efw_lifecycle_get_state()) {
+    case EFW_LIFECYCLE_CONFIGURING:
+        s = efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN);
+        if (s != EFW_OK) return s;
+        /* fall through */
+    case EFW_LIFECYCLE_FROZEN:
+        s = efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING);
+        if (s != EFW_OK) return s;
+        /* fall through */
+    case EFW_LIFECYCLE_RUNNING:
+        s = efw_lifecycle_transition(EFW_LIFECYCLE_MAINTENANCE);
+        if (s != EFW_OK) return s;
+        /* fall through */
+    case EFW_LIFECYCLE_MAINTENANCE:
+        return efw_lifecycle_transition(EFW_LIFECYCLE_SAFE_STOP);
+    case EFW_LIFECYCLE_SAFE_STOP:
+        /* A previous transition may have entered SAFE_STOP but failed its
+         * idempotent backend action. Retry it before releasing ownership. */
+        s = efw_platform_fault_action(EFW_PLATFORM_FAULT_SAFE_STATE);
+        return s == EFW_ERR_UNSUPPORTED ? EFW_OK : s;
+    case EFW_LIFECYCLE_RESET:
+    default:
+        return EFW_OK;
+    }
+}
+
 efw_status_t efw_app_stop(efw_app_t *app)
 {
     efw_status_t s = app_execution_enter(true);
@@ -307,14 +366,7 @@ efw_status_t efw_app_stop(efw_app_t *app)
     app->state = EFW_APP_STATE_STOPPING;
     s = efw_module_stop_all();
     if (s == EFW_OK) {
-        if (efw_lifecycle_get_state() == EFW_LIFECYCLE_MAINTENANCE) {
-            s = efw_lifecycle_transition(EFW_LIFECYCLE_SAFE_STOP);
-        } else if (efw_lifecycle_get_state() == EFW_LIFECYCLE_SAFE_STOP) {
-            /* A previous transition may have entered SAFE_STOP but failed its
-             * idempotent backend action. Retry it before releasing ownership. */
-            s = efw_platform_fault_action(EFW_PLATFORM_FAULT_SAFE_STATE);
-            if (s == EFW_ERR_UNSUPPORTED) s = EFW_OK;
-        }
+        s = app_quiesce_to_safe_stop();
     }
     if (s == EFW_OK) {
         app->state = EFW_APP_STATE_STOPPED;

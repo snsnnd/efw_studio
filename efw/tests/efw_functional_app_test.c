@@ -124,6 +124,9 @@ static int test_lifecycle(void)
     CHECK(efw_app_prepare(&app, efw_platform_host_init) == EFW_OK);
     CHECK(efw_module_count() == 0u && efw_scheduler_task_count() == 0u);
     CHECK(efw_app_stop(&app) == EFW_OK);
+    /* M4: a successful stop always reaches the terminal SAFE_STOP, even from
+     * CONFIGURING where no module was ever started. */
+    CHECK(efw_lifecycle_get_state() == EFW_LIFECYCLE_SAFE_STOP);
     return 0;
 }
 
@@ -171,7 +174,8 @@ static int test_configuration(void)
     {
         static efw_module_ops_t modules[EFW_MAX_SCHEDULER_TASKS + 1u];
         static char names[EFW_MAX_SCHEDULER_TASKS + 1u][24];
-        CHECK(EFW_MAX_MODULES > EFW_MAX_SCHEDULER_TASKS);
+        _Static_assert(EFW_MAX_MODULES > EFW_MAX_SCHEDULER_TASKS,
+                       "capacity test requires more Module slots than Scheduler tasks");
         for (size_t i = 0; i <= EFW_MAX_SCHEDULER_TASKS; ++i) {
             (void)snprintf(names[i], sizeof(names[i]), "capacity_%u", (unsigned)i);
             modules[i] = (efw_module_ops_t){ .name = names[i], .type = EFW_MODULE_APP };

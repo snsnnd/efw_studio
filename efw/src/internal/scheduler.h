@@ -77,6 +77,13 @@ typedef struct {
     uint32_t last_runtime_cycles;         // 上一次任务运行耗时(cycle counter delta)，无 provider 时为0
     uint32_t max_runtime_cycles;          // 历史最大任务运行耗时(cycle counter delta)
 
+    /* 注册期预计算的运行期常量（饱和到 UINT32_MAX），避免每 tick
+     * 做 64 位乘除/分支。cycle 换算因子按 tick 缓存于调度循环局部。
+     * 注意：budget/deadline 的微秒值超过 UINT32_MAX 时饱和为“无限”，
+     * 极端值不再触发 overrun/deadline 判定；正常范围（<71 分钟）不变。 */
+    uint32_t effective_budget_us;
+    uint32_t effective_deadline_us;
+
     uint8_t active;                       // 任务激活标志：1=启用参与调度；0=挂起不参与释放判断
     volatile uint8_t release_pending;     // 待释放标记：外部事件触发一次，不补跑暂停期间的周期；由平台临界区保护
 

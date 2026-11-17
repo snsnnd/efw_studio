@@ -3,6 +3,7 @@
 #include "internal/app_runtime.h"
 #include "efw/compute.h"
 #include "efw/devices.h"
+#include "efw/algorithm/control/pid.h"
 #include "efw/platform/host.h"
 
 #include <math.h>
@@ -21,6 +22,9 @@ static uint32_t g_left_writes;
 static uint32_t g_right_writes;
 static uint8_t g_invalid_sensor_count;
 static uint8_t g_fail_right_once;
+/* 0 = analog bright-left/dark-right, 1 = digital active-high, 2 = digital
+ * active-low (both represent the black line on channel 1 / the right). */
+static uint8_t g_sensor_mode;
 static efw_motor_cmd_t g_last_left;
 static efw_motor_cmd_t g_last_right;
 
@@ -36,8 +40,16 @@ static efw_status_t follower_sensor_read(void *ctx, void *out, uint16_t out_size
     }
     data->count = g_invalid_sensor_count != 0u
         ? (uint8_t)(EFW_LINE_TRACKING_MAX_CHANNELS + 1u) : 2u;
-    data->value[0] = 100u;
-    data->value[1] = 0u;
+    if (g_sensor_mode == 1u) {
+        data->value[0] = 0u;
+        data->value[1] = 1u;
+    } else if (g_sensor_mode == 2u) {
+        data->value[0] = 1u;
+        data->value[1] = 0u;
+    } else {
+        data->value[0] = 100u;
+        data->value[1] = 0u;
+    }
     return EFW_OK;
 }
 
@@ -51,7 +63,9 @@ static efw_status_t follower_pid_run(void *ctx, const void *in, uint16_t in_size
         return EFW_ERR_RANGE;
     }
     if (!isfinite(input->dt)) return EFW_ERR_INVALID;
-    output->output = 0.25f;
+    /* Same sign convention as the real efw_pid_run: output = Kp*(sp - fb).
+     * A constant-output stub would hide an inverted feedback/error chain. */
+    output->output = 0.25f * (input->setpoint - input->feedback);
     output->error = input->setpoint - input->feedback;
     output->feedforward = 0.0f;
     return EFW_OK;
@@ -99,12 +113,46 @@ int main(void)
     };
     static float weights[2] = { -1.0f, 1.0f };
     efw_line_follower_t follower = { 0 };
+    efw_line_follower_t binary_high = { 0 };
+    efw_line_follower_t binary_low = { 0 };
     efw_line_follower_config_t config = {
         "contract.line", "contract.pid", "contract.left", "contract.right",
         weights, 0.5f, 0.0f, 1.0f, 0.01f, 1u, 0u
     };
+    efw_line_follower_config_t binary_high_config = config;
+    efw_line_follower_config_t binary_low_config = config;
     float error = 0.0f;
     float turn = 0.0f;
+
+    binary_high_config.binary_mode = 1u;
+    binary_high_config.active_value = 1u;
+    binary_low_config.binary_mode = 1u;
+    binary_low_config.active_value = 0u;
+
+    /* Both error modes must agree: black line on the right -> error > 0. */
+    {
+        efw_line_tracking_data_t analog = { 2u, { 100u, 0u } };
+        efw_line_tracking_data_t digital = { 2u, { 0u, 1u } };
+        static const float direction_weights[2] = { -1.0f, 1.0f };
+        static const float direction_table[2] = { -1.0f, 1.0f };
+        CHECK(fabsf(efw_line_tracking_error_weighted(&analog, direction_weights) - 1.0f) < 0.0001f);
+        CHECK(fabsf(efw_line_tracking_error_binary(&digital, direction_table, 1u) - 1.0f) < 0.0001f);
+    }
+
+    /* Pin the real PID sign convention used by the follower chain:
+     * error = setpoint - feedback, so black-right feedback +1 -> output -0.25
+     * with Kp=0.25. */
+    {
+        efw_pid_t real_pid = { 0 };
+        efw_pid_input_t pid_input = { 0 };
+        efw_pid_output_t pid_output = { 0 };
+        real_pid.kp = 0.25f;
+        pid_input.feedback = 1.0f;
+        pid_input.dt = 0.01f;
+        CHECK(efw_pid_run(&real_pid, &pid_input, (uint16_t)sizeof(pid_input),
+                          &pid_output, (uint16_t)sizeof(pid_output)) == EFW_OK);
+        CHECK(fabsf(pid_output.output + 0.25f) < 0.0001f);
+    }
 
     CHECK(efw_test_init() == EFW_OK);
     CHECK(efw_sensor_register(&sensor) == EFW_OK);
@@ -125,6 +173,8 @@ int main(void)
     weights[0] = -1.0f;
     config.base_speed = 0.5f;
     CHECK(efw_line_follower_bind_config(&follower, &config) == EFW_OK);
+    CHECK(efw_line_follower_bind_config(&binary_high, &binary_high_config) == EFW_OK);
+    CHECK(efw_line_follower_bind_config(&binary_low, &binary_low_config) == EFW_OK);
     g_follower = &follower;
     CHECK(efw_line_follower_update(&follower, &error, &turn) == EFW_ERR_INVALID_STATE);
     efw_actuator_handle_t left_handle = { 0 };
@@ -141,12 +191,42 @@ int main(void)
     CHECK(efw_line_follower_update(&follower, &error, &turn) == EFW_OK);
     CHECK(g_nested_update_status == EFW_ERR_BUSY);
     CHECK(g_sensor_reads == 1u && g_left_writes == 1u && g_right_writes == 1u);
-    CHECK(fabsf(error + 1.0f) < 0.0001f);
+    /* Black line on the right -> positive turn -> left wheel faster. */
+    CHECK(fabsf(error - 1.0f) < 0.0001f);
     CHECK(fabsf(turn - 0.25f) < 0.0001f);
-    CHECK(fabsf(g_last_left.speed - 0.25f) < 0.0001f &&
+    CHECK(fabsf(g_last_left.speed - 0.75f) < 0.0001f &&
           fabsf(g_last_left.direction - 1.0f) < 0.0001f);
-    CHECK(fabsf(g_last_right.speed - 0.75f) < 0.0001f &&
+    CHECK(fabsf(g_last_right.speed - 0.25f) < 0.0001f &&
           fabsf(g_last_right.direction - 1.0f) < 0.0001f);
+
+    /* Binary mode, both polarities, must produce the same direction through
+     * the full read -> error -> PID -> wheel chain. */
+    g_sensor_mode = 1u;
+    CHECK(efw_line_follower_update(&binary_high, &error, &turn) == EFW_OK);
+    CHECK(fabsf(error - 1.0f) < 0.0001f);
+    CHECK(fabsf(turn - 0.25f) < 0.0001f);
+    CHECK(fabsf(g_last_left.speed - 0.75f) < 0.0001f);
+    CHECK(fabsf(g_last_right.speed - 0.25f) < 0.0001f);
+    g_sensor_mode = 2u;
+    CHECK(efw_line_follower_update(&binary_low, &error, &turn) == EFW_OK);
+    CHECK(fabsf(error - 1.0f) < 0.0001f);
+    CHECK(fabsf(turn - 0.25f) < 0.0001f);
+    CHECK(fabsf(g_last_left.speed - 0.75f) < 0.0001f);
+    CHECK(fabsf(g_last_right.speed - 0.25f) < 0.0001f);
+    g_sensor_mode = 0u;
+
+    /* Motor differential convention: positive turn drives the left wheel
+     * faster, which is a right turn. */
+    CHECK(efw_motor_set_diff_limited_handle(left_handle, right_handle,
+                                            0.5f, 0.1f, 0.0f, 1.0f) == EFW_OK);
+    CHECK(fabsf(g_last_left.speed - 0.6f) < 0.0001f &&
+          fabsf(g_last_left.direction - 1.0f) < 0.0001f);
+    CHECK(fabsf(g_last_right.speed - 0.4f) < 0.0001f &&
+          fabsf(g_last_right.direction - 1.0f) < 0.0001f);
+    CHECK(efw_motor_set_diff_handle(left_handle, right_handle,
+                                    0.5f, 0.1f) == EFW_OK);
+    CHECK(fabsf(g_last_left.speed - 0.6f) < 0.0001f);
+    CHECK(fabsf(g_last_right.speed - 0.4f) < 0.0001f);
 
     /* A malformed device sample is rejected and both outputs receive a
      * bounded safe-stop command rather than retaining the previous command. */

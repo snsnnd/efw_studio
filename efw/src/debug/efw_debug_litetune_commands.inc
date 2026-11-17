@@ -1,3 +1,46 @@
+/* Wire integers are little-endian.  Reading through a same-size integer and
+ * shifting out produces little-endian bytes on both little- and big-endian
+ * hosts, including IEEE float bit patterns. */
+static void write_value_le(uint8_t *dst, const void *src, uint8_t size)
+{
+    uint64_t value = 0u;
+    uint8_t i;
+
+    if (!dst || !src) return;
+    switch (size) {
+    case 1u: {
+        uint8_t v;
+        memcpy(&v, src, sizeof(v));
+        value = v;
+        break;
+    }
+    case 2u: {
+        uint16_t v;
+        memcpy(&v, src, sizeof(v));
+        value = v;
+        break;
+    }
+    case 4u: {
+        uint32_t v;
+        memcpy(&v, src, sizeof(v));
+        value = v;
+        break;
+    }
+    case 8u: {
+        uint64_t v;
+        memcpy(&v, src, sizeof(v));
+        value = v;
+        break;
+    }
+    default:
+        memcpy(dst, src, size);
+        return;
+    }
+    for (i = 0u; i < size; ++i) {
+        dst[i] = (uint8_t)((value >> (8u * i)) & 0xFFu);
+    }
+}
+
 static lt_status_t debug_command_callback(const uint8_t *req_payload,
                                           uint16_t req_len,
                                           uint8_t *resp_payload,
@@ -119,6 +162,6 @@ static void write_debug_snapshot_item(const efw_debug_point_t *point, void *user
     writer->buffer[writer->offset++] = (uint8_t)(point->param_id & 0xFFu);
     writer->buffer[writer->offset++] = (uint8_t)((point->param_id >> 8) & 0xFFu);
     writer->buffer[writer->offset++] = value_size;
-    (void)memcpy(&writer->buffer[writer->offset], point->value_ptr, value_size);
+    write_value_le(&writer->buffer[writer->offset], point->value_ptr, value_size);
     writer->offset = (uint16_t)(writer->offset + value_size);
 }

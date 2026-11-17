@@ -140,10 +140,16 @@ static void build_litetune_point_iter(const efw_debug_point_t *point, void *user
 
 static efw_status_t build_litetune_registries(uint16_t telemetry_period_ms)
 {
+    uint16_t source_index;
+
     g_litetune_param_count = 0u;
     (void)memset(g_litetune_params, 0, sizeof(g_litetune_params));
     (void)memset(g_litetune_fields, 0, sizeof(g_litetune_fields));
-    (void)memset(g_litetune_string_sources, 0, sizeof(g_litetune_string_sources));
+    /* The array element type is const-qualified; a plain loop avoids the
+     * MSVC C4090 warning that memset() on it produces under /W4 /WX. */
+    for (source_index = 0u; source_index < EFW_MAX_DEBUG_POINTS; ++source_index) {
+        g_litetune_string_sources[source_index] = (const void *)0;
+    }
     (void)memset(g_litetune_string_views, 0, sizeof(g_litetune_string_views));
     (void)memset(g_litetune_staging, 0, sizeof(g_litetune_staging));
     (void)memset(g_litetune_writable_targets, 0, sizeof(g_litetune_writable_targets));

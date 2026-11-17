@@ -58,6 +58,10 @@ efw_status_t efw_registry_add(efw_registry_t *registry, const char *name,
     if (s != EFW_OK) return s;
     for (size_t i = 0; i < registry->count; ++i) {
         if (efw_name_eq(registry->entries[i].name, name)) return EFW_ERR_ALREADY_EXISTS;
+        /* The handle registry tracks one slot per object pointer.  Allowing
+         * the same ops under two names would share that slot and make
+         * unregistering either name invalidate both. */
+        if (registry->pool[i] == ops) return EFW_ERR_ALREADY_EXISTS;
     }
     if (registry->count >= registry->capacity) return EFW_ERR_FULL;
     s = efw_handle_registry_attach(&registry->handles, ops);
@@ -108,12 +112,22 @@ efw_status_t efw_registry_get_handle(const efw_registry_t *registry, const char 
 efw_status_t efw_registry_get_by_handle(const efw_registry_t *registry, efw_handle_t handle,
                                         const void **out_ops)
 {
+    return efw_registry_get_by_handle_ex(registry, handle, out_ops, 0);
+}
+
+efw_status_t efw_registry_get_by_handle_ex(const efw_registry_t *registry,
+                                           efw_handle_t handle,
+                                           const void **out_ops,
+                                           size_t *out_index)
+{
     efw_status_t s;
     if (!out_ops) return EFW_ERR_INVALID;
     *out_ops = 0;
+    if (out_index) *out_index = 0u;
     s = efw_registry_require_task_context(registry);
     if (s != EFW_OK) return s;
-    return efw_handle_registry_resolve(&registry->handles, handle, out_ops);
+    return efw_handle_registry_resolve_index(&registry->handles, handle, out_ops,
+                                             out_index);
 }
 
 efw_status_t efw_registry_remove(efw_registry_t *registry, const char *name)

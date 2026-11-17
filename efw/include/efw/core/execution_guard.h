@@ -13,6 +13,10 @@
  * never dereferences it. A caller that cannot acquire the guard must return
  * EFW_ERR_BUSY rather than spin or block. Initialization and owner changes are
  * configuration-time operations and require external quiescence.
+ *
+ * try_acquire() re-checks the owner after winning the atomic flag, so an owner
+ * can safely change the identity (or retire a slot by initializing it with a
+ * private token) while a stale caller is trying to acquire it.
  */
 typedef struct {
     atomic_flag busy;

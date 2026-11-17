@@ -1,8 +1,11 @@
 #include <string.h>
 
+#include "efw/core/config.h"
 #include "efw/core/mailbox.h"
 #include "efw/core/lifecycle.h"
 #include "efw/platform/platform.h"
+
+#if EFW_ENABLE_ASYNC_IO
 
 static bool mailbox_is_valid(const efw_mailbox_t *mailbox)
 {
@@ -289,3 +292,5 @@ efw_status_t efw_mailbox_read_new(const efw_mailbox_t *mailbox,
     return efw_mailbox_read_new_owned(mailbox, reader, 0, out_data,
                                       out_size, out_timestamp_ms);
 }
+
+#endif /* EFW_ENABLE_ASYNC_IO */

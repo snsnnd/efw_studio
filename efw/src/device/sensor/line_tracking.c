@@ -16,12 +16,13 @@
  * 算法一：加权误差 (模拟量) — efw_line_tracking_error_weighted
  * =========================================================================
  *
- * 【原理】以传感器读数为权重的加权平均位置——"亮度分布的质心(一阶矩)"
- *   error = Σ(w[i] × v[i]) / Σ(v[i])
+ * 【原理】以"黑暗度"为权重的加权平均位置——"黑线质心(一阶矩)"
+ *   darkness[i] = max(v[]) - v[i]
+ *   error = Σ(w[i] × darkness[i]) / Σ(darkness[i])
  *
- *   黑线吸收红外光 → 反射弱 → 该通道读数小 → 质心被"小值"拉向黑线位置
- *   实际上：大值(白)的通道把质心推向对面，小值(黑)的通道不贡献位置
- *   fact check：error>0 表示黑线偏右 (右侧 readings 低，大值集中在左侧)
+ *   黑线吸收红外光 → 反射弱 → 该通道读数小 → darkness 大，质心落在黑线处。
+ *   符号约定：w[i] 是通道 i 的空间位置 (左负右正)，因此
+ *   error>0 表示黑线偏右，error<0 表示偏左，0 表示居中。
  *
  * 【参数调节】
  *   权重范围         → 与 PID Kp 共同决定响应强度。推荐固定 weights 只调 Kp
@@ -88,23 +89,30 @@ efw_status_t efw_line_tracking_read_handle(efw_sensor_handle_t handle,
  * ================================================================== */
 
 float efw_line_tracking_error_weighted(const efw_line_tracking_data_t *data, const float *weights) {
-    float weighted_sum = 0.0f;  /* 分子：Σ(w[i] × v[i]) */
-    float total = 0.0f;         /* 分母：Σ(v[i]) */
+    float max_value = 0.0f;     /* 最亮通道：作为白电平参考 */
+    float weighted_sum = 0.0f;  /* 分子：Σ(w[i] × darkness[i]) */
+    float total = 0.0f;         /* 分母：Σ(darkness[i]) */
 
     if (!data || !weights || data->count == 0) return 0.0f;
     if (data->count > EFW_LINE_TRACKING_MAX_CHANNELS) return 0.0f;
 
     for (uint8_t i = 0; i < data->count && i < EFW_LINE_TRACKING_MAX_CHANNELS; ++i) {
         float value = (float)data->value[i];    /* uint16_t → float */
-        if (!isfinite(weights[i])) return 0.0f;
-        weighted_sum += weights[i] * value;     /* 加权位置累加 */
-        total += value;                          /* 总亮度累加 */
+        if (!isfinite(weights[i]) || !isfinite(value)) return 0.0f;
+        if (value > max_value) max_value = value;
+    }
+    if (max_value <= 0.0f) return 0.0f;          /* 全黑/无有效读数：无法定位 */
+
+    for (uint8_t i = 0; i < data->count && i < EFW_LINE_TRACKING_MAX_CHANNELS; ++i) {
+        float darkness = max_value - (float)data->value[i];
+        weighted_sum += weights[i] * darkness;   /* 加权位置累加 */
+        total += darkness;                       /* 黑暗度总和 */
     }
 
     if (!isfinite(weighted_sum) || !isfinite(total) || total <= 0.0f) {
         return 0.0f;                             /* 除零/非有限保护 */
     }
-    return weighted_sum / total;                /* 归一化 → 加权平均位置 */
+    return weighted_sum / total;                 /* 归一化 → 黑线质心位置 */
 }
 
 /* ==================================================================
@@ -306,6 +314,7 @@ efw_status_t efw_line_follower_update(efw_line_follower_t *follower, float *out_
     efw_motor_cmd_t left_cmd;
     efw_motor_cmd_t right_cmd;
     float error;
+    float turn;
     float left_speed;
     float right_speed;
     efw_status_t s;
@@ -358,9 +367,13 @@ efw_status_t efw_line_follower_update(efw_line_follower_t *follower, float *out_
         goto done;
     }
 
-    /* ④ 差速公式 + 限速 */
-    left_speed = follower->base_speed - pid_out.output;
-    right_speed = follower->base_speed + pid_out.output;
+    /* ④ 差速公式 + 限速
+     * PID 输出 = Kp × (setpoint - feedback) = -Kp × error，因此它指向
+     * “误差的反方向”。先转换成全框架统一的“右转为正”turn，再套用
+     * motor 的 left = base + turn / right = base - turn 约定。 */
+    turn = -pid_out.output;
+    left_speed = follower->base_speed + turn;
+    right_speed = follower->base_speed - turn;
     if (!isfinite(left_speed) || !isfinite(right_speed)) {
         s = EFW_ERR_RANGE;
         goto done;
@@ -388,7 +401,7 @@ efw_status_t efw_line_follower_update(efw_line_follower_t *follower, float *out_
 
     /* ⑦ 可选输出 */
     if (out_error) *out_error = error;
-    if (out_turn) *out_turn = pid_out.output;
+    if (out_turn) *out_turn = turn;
     s = EFW_OK;
 done:
     if (s != EFW_OK) {

@@ -387,6 +387,30 @@ static int test_dependency_registration_rollback(void)
     CHECK(init_host_framework());
     CHECK(efw_hal_register(&registry_hal) == EFW_OK);
 
+    /* M6: one ops object may own only one handle slot.  Re-registering the
+     * same pointer under a second name must be rejected, otherwise removing
+     * either alias would detach the shared slot for both. */
+    {
+        static efw_hal_ops_t shared_hal;
+        shared_hal = registry_hal;
+        shared_hal.base.name = "registry.shared.hal";
+        CHECK(efw_hal_register(&shared_hal) == EFW_OK);
+        shared_hal.base.name = "registry.shared.hal.alt";
+        CHECK(efw_hal_register(&shared_hal) == EFW_ERR_ALREADY_EXISTS);
+        shared_hal.base.name = "registry.shared.hal";
+        CHECK(efw_hal_unregister("registry.shared.hal") == EFW_OK);
+    }
+    {
+        static efw_module_ops_t shared_module;
+        shared_module = registry_module;
+        shared_module.name = "registry.shared.module";
+        CHECK(efw_module_register(&shared_module) == EFW_OK);
+        shared_module.name = "registry.shared.module.alt";
+        CHECK(efw_module_register(&shared_module) == EFW_ERR_ALREADY_EXISTS);
+        shared_module.name = "registry.shared.module";
+        CHECK(efw_module_unregister("registry.shared.module") == EFW_OK);
+    }
+
     CHECK(efw_dependency_add(EFW_DEPENDENCY_COMM, registry_comm.base.name,
                              EFW_DEPENDENCY_HAL, registry_hal.base.name) == EFW_OK);
     CHECK(efw_comm_register(&registry_comm) == EFW_ERR_ALREADY_EXISTS);
@@ -401,34 +425,33 @@ static int test_dependency_registration_rollback(void)
     registry_sensor.base.io = efw_io_handle_from_comm(comm_handle);
     registry_actuator.base.io = efw_io_handle_from_comm(comm_handle);
 
+    /* A dependency edge declared before registration is idempotent: the
+     * device accepts the existing edge instead of failing its whole
+     * registration.  The registry owns the name's edge set from then on, so
+     * unregistering the device removes it. */
     CHECK(efw_dependency_add(EFW_DEPENDENCY_SENSOR, registry_sensor.base.name,
                              EFW_DEPENDENCY_COMM, registry_comm.base.name) == EFW_OK);
-    CHECK(efw_sensor_register(&registry_sensor) == EFW_ERR_ALREADY_EXISTS);
-    CHECK(efw_sensor_count() == 0u);
-    CHECK(efw_sensor_get(registry_sensor.base.name, &sensor_out) == EFW_ERR_NOT_FOUND);
-    CHECK(!efw_dependency_has_edge(EFW_DEPENDENCY_SENSOR, registry_sensor.base.name,
-                                   EFW_DEPENDENCY_HAL, registry_hal.base.name));
+    CHECK(efw_sensor_register(&registry_sensor) == EFW_OK);
+    CHECK(efw_sensor_count() == 1u);
+    CHECK(efw_sensor_get(registry_sensor.base.name, &sensor_out) == EFW_OK);
+    CHECK(sensor_out == &registry_sensor);
     CHECK(efw_dependency_has_edge(EFW_DEPENDENCY_SENSOR, registry_sensor.base.name,
                                   EFW_DEPENDENCY_COMM, registry_comm.base.name));
-    CHECK(efw_dependency_remove(EFW_DEPENDENCY_SENSOR, registry_sensor.base.name,
-                                EFW_DEPENDENCY_COMM, registry_comm.base.name) == EFW_OK);
-    CHECK(efw_sensor_register(&registry_sensor) == EFW_OK);
+    CHECK(efw_sensor_unregister(registry_sensor.base.name) == EFW_OK);
+    CHECK(!efw_dependency_has_edge(EFW_DEPENDENCY_SENSOR, registry_sensor.base.name,
+                                   EFW_DEPENDENCY_COMM, registry_comm.base.name));
 
     CHECK(efw_dependency_add(EFW_DEPENDENCY_ACTUATOR, registry_actuator.base.name,
                              EFW_DEPENDENCY_COMM, registry_comm.base.name) == EFW_OK);
-    CHECK(efw_actuator_register(&registry_actuator) == EFW_ERR_ALREADY_EXISTS);
-    CHECK(efw_actuator_count() == 0u);
-    CHECK(efw_actuator_get(registry_actuator.base.name, &actuator_out) == EFW_ERR_NOT_FOUND);
-    CHECK(!efw_dependency_has_edge(EFW_DEPENDENCY_ACTUATOR, registry_actuator.base.name,
-                                   EFW_DEPENDENCY_HAL, registry_hal.base.name));
+    CHECK(efw_actuator_register(&registry_actuator) == EFW_OK);
+    CHECK(efw_actuator_count() == 1u);
+    CHECK(efw_actuator_get(registry_actuator.base.name, &actuator_out) == EFW_OK);
+    CHECK(actuator_out == &registry_actuator);
     CHECK(efw_dependency_has_edge(EFW_DEPENDENCY_ACTUATOR, registry_actuator.base.name,
                                   EFW_DEPENDENCY_COMM, registry_comm.base.name));
-    CHECK(efw_dependency_remove(EFW_DEPENDENCY_ACTUATOR, registry_actuator.base.name,
-                                EFW_DEPENDENCY_COMM, registry_comm.base.name) == EFW_OK);
-    CHECK(efw_actuator_register(&registry_actuator) == EFW_OK);
-
-    CHECK(efw_sensor_unregister(registry_sensor.base.name) == EFW_OK);
     CHECK(efw_actuator_unregister(registry_actuator.base.name) == EFW_OK);
+    CHECK(!efw_dependency_has_edge(EFW_DEPENDENCY_ACTUATOR, registry_actuator.base.name,
+                                   EFW_DEPENDENCY_COMM, registry_comm.base.name));
     CHECK(efw_comm_unregister(registry_comm.base.name) == EFW_OK);
     CHECK(efw_hal_unregister(registry_hal.base.name) == EFW_OK);
     CHECK(efw_dependency_count() == 0u);

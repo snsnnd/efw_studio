@@ -5,6 +5,8 @@
 #include "efw/platform/host.h"
 #include "efw/hal/hal_adapter.h"
 
+#include <string.h>
+
 #define CHECK(condition) \
     do { \
         if (!(condition)) return 1; \
@@ -497,6 +499,25 @@ int main(void)
     uint16_t actual;
 
     fake_reset();
+
+    /* GPIO name parsing must reject truncated/out-of-range/malformed names
+     * instead of reading past the string or shifting by >= 32. */
+    {
+        efw_hal_gpio_t gpio;
+        memset(&gpio, 0, sizeof(gpio));
+        CHECK(efw_hal_gpio_init(&gpio, "PA0") == EFW_OK);
+        CHECK(gpio.port == GPIOA && gpio.pin == 1u);
+        CHECK(efw_hal_gpio_init(&gpio, "PB13") == EFW_OK);
+        CHECK(gpio.port == GPIOB && gpio.pin == (uint16_t)(1u << 13));
+        CHECK(efw_hal_gpio_init(&gpio, "P") == EFW_ERR_INVALID);
+        CHECK(efw_hal_gpio_init(&gpio, "PA") == EFW_ERR_INVALID);
+        CHECK(efw_hal_gpio_init(&gpio, "PA16") == EFW_ERR_INVALID);
+        CHECK(efw_hal_gpio_init(&gpio, "PA99") == EFW_ERR_INVALID);
+        CHECK(efw_hal_gpio_init(&gpio, "PA0x") == EFW_ERR_INVALID);
+        CHECK(efw_hal_gpio_init(&gpio, "PX0") == EFW_ERR_INVALID);
+        CHECK(efw_hal_gpio_init(&gpio, "P13") == EFW_ERR_INVALID);
+    }
+
     uart3.huart = &fake_uart;
     CHECK(efw_test_init() == EFW_OK);
     CHECK(efw_platform_host_init() == EFW_OK);

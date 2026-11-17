@@ -5,9 +5,12 @@
 
 #include "internal/command.h"
 
+#include "efw/core/config.h"
 #include "efw/core/lifecycle.h"
 
 #include <string.h>
+
+#if EFW_ENABLE_COMMAND
 
 #define EFW_CMD_DEFAULT_PROMPT "efw> "
 
@@ -448,3 +451,5 @@ efw_status_t efw_cmd_feed(efw_cmd_shell_t *shell,
     }
     return result;
 }
+
+#endif /* EFW_ENABLE_COMMAND */

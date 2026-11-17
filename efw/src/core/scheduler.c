@@ -74,15 +74,46 @@ static uint32_t absolute_difference_u32(uint32_t left, uint32_t right)
     return left >= right ? left - right : right - left;
 }
 
-static uint32_t cycles_to_microseconds(uint32_t cycles, uint32_t frequency_hz)
+static uint32_t saturating_mul_u32(uint32_t value, uint32_t factor)
+{
+    return value > UINT32_MAX / factor ? UINT32_MAX : value * factor;
+}
+
+static uint32_t millis_to_microseconds(uint32_t milliseconds)
+{
+    return saturating_mul_u32(milliseconds, 1000u);
+}
+
+static uint32_t cycles_to_microseconds(uint32_t cycles, uint16_t cycles_per_us,
+                                       uint32_t frequency_hz)
 {
     uint64_t scaled;
     uint64_t microseconds;
 
+    /* Common case: the platform reports an integer number of cycles per
+     * microsecond (1/72/168 MHz...).  A 32-bit divide is enough and avoids
+     * the compiler runtime helper on Cortex-M. */
+    if (cycles_per_us != 0u) {
+        uint32_t value = cycles / (uint32_t)cycles_per_us;
+        if ((cycles % (uint32_t)cycles_per_us) != 0u && value != UINT32_MAX) {
+            ++value;
+        }
+        return value;
+    }
     if (frequency_hz == 0u) return 0u;
     scaled = (uint64_t)cycles * 1000000u;
     microseconds = (scaled + frequency_hz - 1u) / frequency_hz;
     return microseconds > UINT32_MAX ? UINT32_MAX : (uint32_t)microseconds;
+}
+
+/* Derive the integral cycles/us divider once per tick. */
+static uint16_t scheduler_cycles_per_us_for(uint32_t frequency_hz)
+{
+    if (frequency_hz == 0u || (frequency_hz % 1000000u) != 0u) return 0u;
+    {
+        uint32_t value = frequency_hz / 1000000u;
+        return value > UINT16_MAX ? 0u : (uint16_t)value;
+    }
 }
 
 static efw_status_t scheduler_require_control(void)
@@ -241,6 +272,8 @@ static void clear_slot(efw_scheduler_slot_t *slot) {
     slot->max_runtime_us = 0;
     slot->last_runtime_cycles = 0;
     slot->max_runtime_cycles = 0;
+    slot->effective_budget_us = 0u;
+    slot->effective_deadline_us = 0u;
     slot->active = 0;
     slot->release_pending = 0;
     slot->callback_failure_count = 0;
@@ -311,7 +344,8 @@ efw_status_t efw_scheduler_init(void) {
 
 static efw_status_t scheduler_register_descriptor_at_impl(
     const efw_scheduler_task_descriptor_t *task,
-    uint32_t first_release_ms)
+    uint32_t first_release_ms,
+    bool active)
 {
     efw_platform_critical_state_t critical_state;
     efw_status_t s;
@@ -363,8 +397,15 @@ static efw_status_t scheduler_register_descriptor_at_impl(
     clear_slot(&g_slots[slot_index]);
     /* 按值拷贝 canonical descriptor；借用指针本身不复制对象。 */
     g_slots[slot_index].def = *task;
+    g_slots[slot_index].effective_budget_us = task->config.budget_us != 0u
+        ? task->config.budget_us
+        : millis_to_microseconds(task->config.period_ms);
+    g_slots[slot_index].effective_deadline_us = millis_to_microseconds(
+        task->config.deadline_ms != 0u
+            ? task->config.deadline_ms
+            : task->config.period_ms);
     g_slots[slot_index].next_release_ms = first_release_ms;
-    g_slots[slot_index].active = 1;
+    g_slots[slot_index].active = active ? 1u : 0u;
     g_task_order[g_task_n++] = (uint16_t)slot_index;
 
     scheduler_end_write(critical_state);
@@ -399,7 +440,30 @@ efw_status_t efw_scheduler_register_descriptor_at(
     if (efw_platform_require_task_context() != EFW_OK) return EFW_ERR_INVALID_STATE;
     s = validate_descriptor(task);
     if (s != EFW_OK) return s;
-    return scheduler_register_descriptor_at_impl(task, first_release_ms);
+    return scheduler_register_descriptor_at_impl(task, first_release_ms, true);
+}
+
+/* Internal Module bridge variant: insert the task paused, then let the owner
+ * resume it after all fallible setup (dependencies, handle publication) has
+ * succeeded.  A concurrent tick therefore cannot run a half-registered
+ * bridge, and a later failure cleanup leaves no active orphan. */
+efw_status_t efw_scheduler_register_descriptor_paused(
+    const efw_scheduler_task_descriptor_t *task)
+{
+    efw_status_t lifecycle_status = efw_lifecycle_require_configuring();
+    uint32_t first_release_ms;
+    if (lifecycle_status != EFW_OK) return lifecycle_status;
+    if (efw_platform_require_task_context() != EFW_OK) return EFW_ERR_INVALID_STATE;
+    lifecycle_status = validate_descriptor(task);
+    if (lifecycle_status != EFW_OK) return lifecycle_status;
+
+    first_release_ms = task->config.period_ms;
+    if (g_time_ms) {
+        first_release_ms = g_time_ms(g_time_user) + task->config.period_ms;
+    } else if (g_has_tick) {
+        first_release_ms = g_last_tick_ms + task->config.period_ms;
+    }
+    return scheduler_register_descriptor_at_impl(task, first_release_ms, false);
 }
 
 // 注销任务
@@ -633,7 +697,13 @@ efw_status_t efw_scheduler_tick(uint32_t elapsed_ms) {
     // 标记已经执行过 tick，新注册任务可以以此作为时间基准
     // 进入运行态
     /* 原子运行标记阻止 tick/enumerate 重入；配置表仍禁止在回调期间修改。 */
-    
+
+    /* 频率与换算因子在整个 tick 内不变：只查询/推导一次，任务循环不再
+     * 重复调用平台函数，也不会受平台在注册后重新初始化影响。 */
+    uint32_t cycle_counter_hz = efw_platform_cycle_counter_hz();
+    uint16_t tick_cycles_per_us = scheduler_cycles_per_us_for(cycle_counter_hz);
+    bool cycle_measurement = cycle_counter_hz != 0u;
+
     for (size_t i = 0; i < g_task_n; ++i) {
         // 开始执行任务表
 
@@ -649,6 +719,9 @@ efw_status_t efw_scheduler_tick(uint32_t elapsed_ms) {
             // 周期基于理论到期时刻，不跟随任务结束时间，虽然当次运行可能推迟，但不会导致越跑越慢，后续的运行周期更固定
         }
 
+        /* Wrap-safe uint32 subtraction viewed as int32: correct for a task
+         * that is at most INT32_MAX ms (~24.8 days) late.  A larger gap is
+         * outside the supported scheduling horizon and reads as not-yet-due. */
         int32_t lateness = (int32_t)(now_ms - slot->next_release_ms);
         // 当前时间 − 任务下次到期时间。
         if (lateness < 0) continue;
@@ -685,8 +758,6 @@ efw_status_t efw_scheduler_tick(uint32_t elapsed_ms) {
 
         uint32_t start_us = 0u;
         uint32_t start_cycles = 0u;
-        uint32_t cycle_counter_hz = efw_platform_cycle_counter_hz();
-        bool cycle_measurement = cycle_counter_hz != 0u;
         if (cycle_measurement) {
             start_cycles = efw_platform_cycle_counter();
         } else if (g_time_us) {
@@ -702,8 +773,9 @@ efw_status_t efw_scheduler_tick(uint32_t elapsed_ms) {
         }
         if (cycle_measurement) {
             slot->last_runtime_cycles = efw_platform_cycle_counter() - start_cycles;
-            slot->last_runtime_us = cycles_to_microseconds(slot->last_runtime_cycles,
-                                                           cycle_counter_hz);
+            slot->last_runtime_us = cycles_to_microseconds(
+                slot->last_runtime_cycles, tick_cycles_per_us,
+                cycle_counter_hz);
         } else {
             slot->last_runtime_cycles = 0u;
             slot->last_runtime_us = g_time_us ?
@@ -717,18 +789,18 @@ efw_status_t efw_scheduler_tick(uint32_t elapsed_ms) {
         }
         // 执行用户任务回调，测量运行耗时
 
-        uint64_t budget_us = slot->def.config.budget_us != 0u
-            ? (uint64_t)slot->def.config.budget_us
-            : (uint64_t)slot->def.config.period_ms * 1000u;
-        bool budget_overrun = (uint64_t)slot->last_runtime_us > budget_us;
+        /* Registration cached these limits; the tick only does 32-bit
+         * saturating arithmetic, avoiding 64-bit multiply/divide helpers. */
+        uint32_t budget_us = slot->effective_budget_us;
+        bool budget_overrun = slot->last_runtime_us > budget_us;
         if (budget_overrun) {
             slot->overrun_count = saturating_add_u32(slot->overrun_count, 1u);
         }
 
-        uint64_t deadline_us = (uint64_t)(slot->def.config.deadline_ms != 0u
-            ? slot->def.config.deadline_ms : slot->def.config.period_ms) * 1000u;
-        uint64_t elapsed_to_completion_us =
-            (uint64_t)slot->last_start_lateness_ms * 1000u + slot->last_runtime_us;
+        uint32_t deadline_us = slot->effective_deadline_us;
+        uint32_t elapsed_to_completion_us = saturating_add_u32(
+            millis_to_microseconds(slot->last_start_lateness_ms),
+            slot->last_runtime_us);
         bool deadline_missed = elapsed_to_completion_us > deadline_us;
         uint8_t fault_flags = 0u;
         efw_status_t fault_status = EFW_OK;
@@ -745,10 +817,10 @@ efw_status_t efw_scheduler_tick(uint32_t elapsed_ms) {
             if (fault_status == EFW_OK) fault_status = EFW_ERR_DEADLINE;
         }
         if (deadline_missed) {
-            uint64_t lateness_us = elapsed_to_completion_us - deadline_us;
-            uint32_t lateness_ms = lateness_us > (uint64_t)UINT32_MAX * 1000u
+            uint32_t lateness_us = elapsed_to_completion_us - deadline_us;
+            uint32_t lateness_ms = lateness_us > UINT32_MAX - 999u
                 ? UINT32_MAX
-                : (uint32_t)((lateness_us + 999u) / 1000u);
+                : (lateness_us + 999u) / 1000u;
             slot->deadline_miss_count = saturating_add_u32(slot->deadline_miss_count, 1u);
             slot->last_deadline_lateness_ms = lateness_ms;
             if (lateness_ms > slot->max_deadline_lateness_ms) {

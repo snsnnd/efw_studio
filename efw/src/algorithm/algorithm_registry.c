@@ -14,6 +14,8 @@ static efw_registry_entry_t g_algo_entries[EFW_MAX_ALGOS];
 static const efw_algo_ops_t *g_algo_default_pool[EFW_MAX_ALGOS];
 static efw_handle_slot_t g_algo_handle_slots[EFW_MAX_ALGOS];
 static efw_execution_guard_t g_algo_execution_guards[EFW_MAX_ALGOS];
+/* Private owner token used to retire a guard slot while unregister holds it. */
+static uint8_t g_algo_guard_retired;
 static _Atomic(uint8_t) g_algo_enumerating;
 static efw_registry_t g_algo_registry = {
     .entries = g_algo_entries,
@@ -34,13 +36,65 @@ static efw_status_t algorithm_require_run(void)
     return state == EFW_LIFECYCLE_SAFE_STOP ? EFW_ERR_INVALID_STATE : EFW_OK;
 }
 
-static size_t algorithm_index_of(const efw_algo_ops_t *ops)
+/* Guards are indexed by the stable handle-slot index, so the run path does
+ * not need a linear pool scan just to find the instance's guard. */
+static bool algorithm_guard_index(const efw_algo_ops_t *ops, size_t *out_index)
 {
-    size_t count = efw_registry_count(&g_algo_registry);
-    for (size_t i = 0u; i < count; ++i) {
-        if (efw_registry_at(&g_algo_registry, i) == (const void *)ops) return i;
+    if (!ops || !out_index) return false;
+    return efw_handle_registry_find_index(&g_algo_registry.handles, ops, out_index);
+}
+
+/* A caller may resolve (ops, index) before acquiring the guard.  After the
+ * acquire succeeds, verify that the same registration still owns that slot;
+ * unregister retires the guard, so this also covers a slot reused by a new
+ * algorithm between the resolve and the acquire. */
+static bool algorithm_slot_still_valid(efw_handle_t handle,
+                                       const efw_algo_ops_t *ops,
+                                       size_t index)
+{
+    const void *current = 0;
+    size_t current_index = 0;
+
+    if (efw_handle_registry_resolve_index(&g_algo_registry.handles, handle,
+                                          &current, &current_index) != EFW_OK) {
+        return false;
     }
-    return count;
+    return current == (const void *)ops && current_index == index;
+}
+
+static efw_status_t algorithm_run_ops_at(size_t index,
+                                         const efw_algo_ops_t *ops,
+                                         efw_handle_t handle,
+                                         const void *in,
+                                         uint16_t in_size,
+                                         void *out,
+                                         uint16_t out_size)
+{
+    efw_status_t status;
+    efw_status_t release_status;
+
+    if (!ops || index >= EFW_MAX_ALGOS) return EFW_ERR_INVALID_HANDLE;
+    status = efw_execution_guard_try_acquire(&g_algo_execution_guards[index], ops);
+    if (status != EFW_OK) return status;
+    if (handle != 0u) {
+        if (!algorithm_slot_still_valid(handle, ops, index)) {
+            (void)efw_execution_guard_release(&g_algo_execution_guards[index], ops);
+            return EFW_ERR_INVALID_HANDLE;
+        }
+    } else {
+        size_t current_index = 0;
+        /* Name path: the object must still occupy the slot whose guard we
+         * just acquired (it may have been detached in the meantime). */
+        if (!efw_handle_registry_find_index(&g_algo_registry.handles, ops,
+                                            &current_index) ||
+            current_index != index) {
+            (void)efw_execution_guard_release(&g_algo_execution_guards[index], ops);
+            return EFW_ERR_INVALID_HANDLE;
+        }
+    }
+    status = ops->base.run(ops->base.ctx, in, in_size, out, out_size);
+    release_status = efw_execution_guard_release(&g_algo_execution_guards[index], ops);
+    return release_status == EFW_OK ? status : release_status;
 }
 
 static efw_status_t algorithm_run_ops(const efw_algo_ops_t *ops,
@@ -50,17 +104,10 @@ static efw_status_t algorithm_run_ops(const efw_algo_ops_t *ops,
                                       uint16_t out_size)
 {
     size_t index;
-    efw_status_t status;
-    efw_status_t release_status;
 
     if (!ops) return EFW_ERR_INVALID;
-    index = algorithm_index_of(ops);
-    if (index >= efw_registry_count(&g_algo_registry)) return EFW_ERR_INVALID_HANDLE;
-    status = efw_execution_guard_try_acquire(&g_algo_execution_guards[index], ops);
-    if (status != EFW_OK) return status;
-    status = ops->base.run(ops->base.ctx, in, in_size, out, out_size);
-    release_status = efw_execution_guard_release(&g_algo_execution_guards[index], ops);
-    return release_status == EFW_OK ? status : release_status;
+    if (!algorithm_guard_index(ops, &index)) return EFW_ERR_INVALID_HANDLE;
+    return algorithm_run_ops_at(index, ops, 0u, in, in_size, out, out_size);
 }
 
 /* 算法注册表只管理算法入口和 ctx，不解释 in/out 的具体数据类型。 */
@@ -117,8 +164,15 @@ efw_status_t efw_algo_register(const efw_algo_ops_t *ops) {
         return lifecycle_status;
     }
     if (lifecycle_status != EFW_OK) return lifecycle_status;
-    lifecycle_status = efw_execution_guard_init(
-        &g_algo_execution_guards[efw_registry_count(&g_algo_registry) - 1u], ops);
+    {
+        size_t guard_index;
+        if (!algorithm_guard_index(ops, &guard_index) || guard_index >= EFW_MAX_ALGOS) {
+            (void)efw_registry_remove(&g_algo_registry, ops->base.name);
+            return EFW_ERR_INVALID_HANDLE;
+        }
+        lifecycle_status = efw_execution_guard_init(
+            &g_algo_execution_guards[guard_index], ops);
+    }
     if (lifecycle_status != EFW_OK) {
         (void)efw_registry_remove(&g_algo_registry, ops->base.name);
         return lifecycle_status;
@@ -172,26 +226,33 @@ efw_status_t efw_algo_unregister(const char *name) {
     lifecycle_status = efw_registry_find(&g_algo_registry, name,
                                          (const void **)&ops);
     if (lifecycle_status != EFW_OK) return lifecycle_status;
-    size_t index = algorithm_index_of(ops);
-    lifecycle_status = efw_execution_guard_try_acquire(
-        &g_algo_execution_guards[index], ops);
-    if (lifecycle_status != EFW_OK) return lifecycle_status;
-    lifecycle_status = efw_execution_guard_release(
-        &g_algo_execution_guards[index], ops);
-    if (lifecycle_status != EFW_OK) return lifecycle_status;
-    if (efw_dependency_has_dependents(EFW_DEPENDENCY_ALGORITHM, name)) {
-        return EFW_ERR_BUSY;
+    {
+        size_t index;
+        efw_status_t release_status;
+        if (!algorithm_guard_index(ops, &index)) return EFW_ERR_INVALID_HANDLE;
+        lifecycle_status = efw_execution_guard_try_acquire(
+            &g_algo_execution_guards[index], ops);
+        if (lifecycle_status != EFW_OK) return lifecycle_status;
+        if (efw_dependency_has_dependents(EFW_DEPENDENCY_ALGORITHM, name)) {
+            (void)efw_execution_guard_release(&g_algo_execution_guards[index], ops);
+            return EFW_ERR_BUSY;
+        }
+        (void)efw_dependency_remove_for_dependent(EFW_DEPENDENCY_ALGORITHM, name);
+        /* Hold the guard across removal and retire it before releasing: a run
+         * that resolved this handle before the detach will fail either the
+         * post-acquire revalidation or the guard owner check, so it can never
+         * invoke the removed ops pointer. */
+        lifecycle_status = efw_registry_remove(&g_algo_registry, name);
+        if (lifecycle_status == EFW_OK) {
+            (void)efw_execution_guard_init(&g_algo_execution_guards[index],
+                                           &g_algo_guard_retired);
+        } else {
+            release_status = efw_execution_guard_release(
+                &g_algo_execution_guards[index], ops);
+            lifecycle_status = release_status;
+        }
     }
-    (void)efw_dependency_remove_for_dependent(EFW_DEPENDENCY_ALGORITHM, name);
-    lifecycle_status = efw_registry_remove(&g_algo_registry, name);
-    if (lifecycle_status != EFW_OK) return lifecycle_status;
-    /* 末尾填洞后，新占用该下标的算法需要把 execution guard 重新绑定。 */
-    if (index < efw_registry_count(&g_algo_registry)) {
-        (void)efw_execution_guard_init(
-            &g_algo_execution_guards[index],
-            (const efw_algo_ops_t *)efw_registry_at(&g_algo_registry, index));
-    }
-    return EFW_OK;
+    return lifecycle_status;
 }
 
 size_t efw_algo_count(void) {
@@ -225,16 +286,20 @@ efw_status_t efw_algo_run(const char *name, const void *in, uint16_t in_size, vo
 
 efw_status_t efw_algo_run_handle(efw_algo_handle_t handle, const void *in,
                                   uint16_t in_size, void *out, uint16_t out_size) {
-    const efw_algo_ops_t *ops;
+    const void *object;
+    size_t index;
     efw_status_t s = algorithm_require_run();
     if (s != EFW_OK) return s;
-    s = efw_algo_get_by_handle(handle, &ops);
+    /* One handle decode yields both the ops pointer and the guard index. */
+    s = efw_registry_get_by_handle_ex(&g_algo_registry, handle, &object, &index);
     if (s != EFW_OK) return s;
-    return algorithm_run_ops(ops, in, in_size, out, out_size);
+    return algorithm_run_ops_at(index, (const efw_algo_ops_t *)object, handle,
+                                in, in_size, out, out_size);
 }
 
 efw_status_t efw_algo_reset_handle(efw_algo_handle_t handle) {
     const efw_algo_ops_t *ops;
+    const void *object;
     size_t index;
     efw_status_t status;
     efw_status_t release_status;
@@ -243,13 +308,22 @@ efw_status_t efw_algo_reset_handle(efw_algo_handle_t handle) {
     if (state == EFW_LIFECYCLE_RESET) return EFW_ERR_NOT_READY;
     status = efw_registry_require_task_context(&g_algo_registry);
     if (status != EFW_OK) return status;
-    status = efw_algo_get_by_handle(handle, &ops);
+    status = efw_registry_get_by_handle_ex(&g_algo_registry, handle, &object, &index);
     if (status != EFW_OK) return status;
-    if (!ops->base.reset) return EFW_ERR_INVALID;
-    index = algorithm_index_of(ops);
-    if (index >= efw_registry_count(&g_algo_registry)) return EFW_ERR_INVALID_HANDLE;
+    ops = (const efw_algo_ops_t *)object;
+    if (index >= EFW_MAX_ALGOS) return EFW_ERR_INVALID_HANDLE;
     status = efw_execution_guard_try_acquire(&g_algo_execution_guards[index], ops);
     if (status != EFW_OK) return status;
+    /* Do not dereference ops before the guard prove the registration is
+     * still current; unregister retires the guard slot. */
+    if (!algorithm_slot_still_valid(handle, ops, index)) {
+        (void)efw_execution_guard_release(&g_algo_execution_guards[index], ops);
+        return EFW_ERR_INVALID_HANDLE;
+    }
+    if (!ops->base.reset) {
+        (void)efw_execution_guard_release(&g_algo_execution_guards[index], ops);
+        return EFW_ERR_INVALID;
+    }
     status = ops->base.reset(ops->base.ctx);
     release_status = efw_execution_guard_release(&g_algo_execution_guards[index], ops);
     return release_status == EFW_OK ? status : release_status;

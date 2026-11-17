@@ -1,8 +1,11 @@
 #include <string.h>
 
+#include "efw/core/config.h"
 #include "efw/core/channel.h"
 #include "efw/core/lifecycle.h"
 #include "efw/platform/platform.h"
+
+#if EFW_ENABLE_ASYNC_IO
 
 static bool spsc_channel_is_valid(const efw_spsc_channel_t *channel)
 {
@@ -285,3 +288,5 @@ efw_status_t efw_spsc_channel_get_stats(const efw_spsc_channel_t *channel,
                                                      memory_order_relaxed);
     return EFW_OK;
 }
+
+#endif /* EFW_ENABLE_ASYNC_IO */

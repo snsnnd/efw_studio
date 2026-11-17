@@ -26,13 +26,13 @@ static efw_status_t recursive_algorithm(void *ctx,
                                         void *out,
                                         uint16_t out_size)
 {
-    efw_status_t *nested_status = (efw_status_t *)ctx;
+    efw_status_t *nested_result = (efw_status_t *)ctx;
     (void)in;
     (void)in_size;
     (void)out;
     (void)out_size;
-    *nested_status = efw_algo_run("recursive", NULL, 0u, NULL, 0u);
-    return *nested_status == EFW_ERR_BUSY ? EFW_OK : EFW_ERR_INVALID_STATE;
+    *nested_result = efw_algo_run("recursive", NULL, 0u, NULL, 0u);
+    return *nested_result == EFW_ERR_BUSY ? EFW_OK : EFW_ERR_INVALID_STATE;
 }
 
 static int reset_calls;

@@ -150,6 +150,14 @@ void efw_app_set_fault_callback(efw_app_fault_fn_t callback, void *user);
  *
  * The setter is allowed before `efw_init()` or during CONFIGURING and rejects
  * mutation after configuration has been frozen.
+ *
+ * 只有运行时故障（如 EFW_ERR_IO / EFW_ERR_DEADLINE）会触发 backend action；
+ * 参数错误、调用顺序错误和容量不足（INVALID/RANGE/FROZEN/BUSY/FULL 等）
+ * 只通过返回值和诊断上报，避免调用方 bug 导致整机复位或看门狗。
+ *
+ * 与 Module/Scheduler 在 registry init 时清零不同，App fault policy 会跨
+ * epoch 保留：这是为了支持在 efw_app_prepare()/efw_init() 之前预配置下一次
+ * 运行的安全策略。若不希望沿用，显式调用 efw_app_set_fault_policy(NULL)。
  */
 efw_status_t efw_app_set_fault_policy(const efw_platform_fault_policy_t *policy);
 

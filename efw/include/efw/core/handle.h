@@ -196,10 +196,37 @@ static inline efw_status_t efw_handle_registry_get(const efw_handle_registry_t *
     return EFW_ERR_UNSUPPORTED;
 }
 
-/** @brief Resolve and validate a numeric handle. */
-static inline efw_status_t efw_handle_registry_resolve(const efw_handle_registry_t *registry,
-                                                        efw_handle_t handle,
-                                                        const void **out_object)
+/** @brief Find the active slot index for an object; false when not attached. */
+static inline bool efw_handle_registry_find_index(const efw_handle_registry_t *registry,
+                                                  const void *object,
+                                                  size_t *out_index)
+{
+    size_t capacity;
+    if (!registry || !object || !out_index) return false;
+    if (!efw_handle_registry_is_current(registry)) return false;
+    capacity = efw_handle_registry_capacity(registry);
+    for (size_t i = 0; i < capacity; ++i) {
+        if (registry->slots[i].active && registry->slots[i].object == object) {
+            *out_index = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @brief Resolve and validate a numeric handle, also returning its slot index.
+ *
+ * The index is the handle-slot index, not the (fill-hole) registry pool index.
+ * It is stable until the object is detached, which lets layers such as the
+ * algorithm registry keep one execution guard per handle slot without a
+ * linear search on the run path.
+ */
+static inline efw_status_t efw_handle_registry_resolve_index(
+    const efw_handle_registry_t *registry,
+    efw_handle_t handle,
+    const void **out_object,
+    size_t *out_index)
 {
     uint32_t encoded_index;
     uint32_t encoded_generation;
@@ -220,7 +247,16 @@ static inline efw_status_t efw_handle_registry_resolve(const efw_handle_registry
         return EFW_ERR_INVALID_HANDLE;
     }
     *out_object = registry->slots[index].object;
+    if (out_index) *out_index = index;
     return EFW_OK;
+}
+
+/** @brief Resolve and validate a numeric handle. */
+static inline efw_status_t efw_handle_registry_resolve(const efw_handle_registry_t *registry,
+                                                        efw_handle_t handle,
+                                                        const void **out_object)
+{
+    return efw_handle_registry_resolve_index(registry, handle, out_object, 0);
 }
 
 #endif

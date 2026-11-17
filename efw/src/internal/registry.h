@@ -79,6 +79,11 @@ efw_status_t efw_registry_get_handle(const efw_registry_t *registry, const char 
 /** @brief 按 numeric handle 解析 ops。 */
 efw_status_t efw_registry_get_by_handle(const efw_registry_t *registry, efw_handle_t handle,
                                         const void **out_ops);
+/** @brief 解析 ops 并同时返回稳定的 handle 槽位下标（运行期 O(1) 路径）。 */
+efw_status_t efw_registry_get_by_handle_ex(const efw_registry_t *registry,
+                                           efw_handle_t handle,
+                                           const void **out_ops,
+                                           size_t *out_index);
 /** @brief 解除 handle 绑定并末尾填洞删除。 */
 efw_status_t efw_registry_remove(efw_registry_t *registry, const char *name);
 

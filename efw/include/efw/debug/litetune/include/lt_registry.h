@@ -269,7 +269,7 @@ LT_API lt_status_t lt_registry_validate_cmd(const lt_cmd_registry_t *registry)
         if (cmd->callback == (lt_cmd_callback_t)0) {
             return LT_STATUS_BAD_PAYLOAD;
         }
-        if ((cmd->cmd_flags & (uint8_t)~LT_CMD_FLAG_WIRE_MASK) != 0u) {
+        if ((cmd->cmd_flags & (uint8_t)(0xFFu & ~(uint32_t)LT_CMD_FLAG_WIRE_MASK)) != 0u) {
             return LT_STATUS_BAD_PAYLOAD;
         }
         for (j = (uint16_t)(i + 1u); j < registry->cmd_count; ++j) {

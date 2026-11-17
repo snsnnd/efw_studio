@@ -74,6 +74,7 @@ typedef union {
     int32_t  i32;
     float    f32;
     uint64_t u64;
+    int64_t  i64;
     double   f64;
     void    *ptr;
 } efw_debug_value_t;
@@ -195,13 +196,16 @@ void efw_debug_fast_get_stats(uint32_t *update_us, uint32_t *sync_us,
         default: 0x06 \
     ), &(var), param_id)
 
+/** @brief 记录一次外部测得的 update 耗时（微秒）；Release 下为空操作。 */
+void efw_debug_fast_set_update_us(uint32_t update_us);
+
 /**
  * @brief 快速更新宏 - 包含时间测量
  */
 #define EFW_DEBUG_FAST_UPDATE_TIMED() do { \
     uint32_t _start = efw_debug_get_us(); \
     efw_debug_fast_update(); \
-    g_debug_fast.stats.update_us = efw_debug_get_us() - _start; \
+    efw_debug_fast_set_update_us(efw_debug_get_us() - _start); \
 } while(0)
 
 /* ==================================================================

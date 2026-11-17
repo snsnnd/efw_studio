@@ -2,9 +2,17 @@ cmake_minimum_required(VERSION 3.16)
 
 project(efw LANGUAGES C)
 
+# MSVC defaults to the active code page and does not fully enable C11 atomics.
+# Both are required by EFW's UTF-8 sources and <stdatomic.h> usage; without
+# them the documented /W4 /WX host build fails before reaching project code.
+if(MSVC)
+    add_compile_options(/utf-8 /experimental:c11atomics)
+endif()
+
 option(EFW_BUILD_TESTS "Build EFW host smoke tests" ON)
 option(EFW_ENABLE_DEBUG_BUILD "Compile EFW debug sources" OFF)
 option(EFW_BUILD_EXAMPLES "Build EFW Host examples" OFF)
+option(EFW_BUILD_BENCHMARKS "Build EFW host micro-benchmarks (not part of ctest)" OFF)
 
 option(EFW_BUILD_CORE "Build the EFW core runtime library" ON)
 option(EFW_BUILD_IO "Build the EFW IO library" ON)
@@ -15,11 +23,42 @@ option(EFW_BUILD_TOOLS "Build the EFW tools library" ON)
 option(EFW_BUILD_COMPONENTS "Provide the EFW components aggregate target" ON)
 option(EFW_BUILD_PLATFORM_HOST "Build the EFW host platform library" ON)
 
+# Optional CMake-variable form of the module/driver EFW_ENABLE_* switches.
+# Only variables explicitly supplied (for example -DEFW_ENABLE_COMM=0) are
+# forwarded, so an unset variable keeps the header default and never fights a
+# macro passed through CMAKE_C_FLAGS.  PUBLIC usage requirements propagate the
+# same value to every consumer that links an EFW layer.
+#
+# Debug is deliberately NOT forwarded here: the debug/async/fast/runtime
+# sources are activated by EFW_ENABLE_DEBUG_BUILD, and forwarding
+# EFW_ENABLE_DEBUG* without it produces unresolved debug symbols.  Sub-switch
+# trimming is done by editing EFW_TOOLS_SOURCES or via efw_user_config.h.
+set(EFW_USER_CONFIG_SWITCHES
+    HAL COMM MODULE SENSOR ACTUATOR ALGORITHM STATE_MACHINE
+    EVENT SCHEDULER COMMAND ASYNC_IO HAL_STM32
+    SENSOR_LINE_TRACKING SENSOR_IMU SENSOR_ENCODER
+    SENSOR_ULTRASONIC SENSOR_CUSTOM ACTUATOR_MOTOR
+    ALGO_PID ALGO_MOVING_AVG ALGO_LOW_PASS ALGO_RAMP
+    ALGO_ENCODER_SPEED ALGO_ATTITUDE_COMPLEMENTARY)
+
+function(efw_apply_user_config target)
+    foreach(name IN LISTS EFW_USER_CONFIG_SWITCHES)
+        if(DEFINED EFW_ENABLE_${name})
+            if(EFW_ENABLE_${name})
+                target_compile_definitions(${target} PUBLIC EFW_ENABLE_${name}=1)
+            else()
+                target_compile_definitions(${target} PUBLIC EFW_ENABLE_${name}=0)
+            endif()
+        endif()
+    endforeach()
+endfunction()
+
 function(efw_apply_layer_defaults target)
     target_include_directories(${target} PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
         "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_features(${target} PUBLIC c_std_11)
+    efw_apply_user_config(${target})
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /WX)
     else()
@@ -118,6 +157,9 @@ if(EFW_BUILD_TOOLS)
         src/debug/efw_debug_litetune.c
     )
     if(EFW_ENABLE_DEBUG_BUILD)
+        # All four sources are compiled together; the individual
+        # EFW_ENABLE_DEBUG_FAST/ASYNC/RUNTIME macros gate the public headers in
+        # efw/tools.h. Remove entries here for per-source size trimming.
         list(APPEND EFW_TOOLS_SOURCES
             src/debug/efw_debug.c
             src/debug/efw_debug_async.c
@@ -168,9 +210,43 @@ if(EFW_BUILD_TESTS AND NOT (EFW_BUILD_CORE AND EFW_BUILD_IO AND EFW_BUILD_DEVICE
     message(FATAL_ERROR "EFW_BUILD_TESTS requires every EFW layer target")
 endif()
 
+# The host test suite exercises every module.  A trimmed feature set would
+# compile the guarded implementations away and fail at link time, so reject it
+# at configure time with an actionable message.  Trimmed builds use
+# -DEFW_BUILD_TESTS=OFF.
+if(EFW_BUILD_TESTS)
+    foreach(name IN LISTS EFW_USER_CONFIG_SWITCHES)
+        if(DEFINED EFW_ENABLE_${name} AND NOT EFW_ENABLE_${name})
+            message(FATAL_ERROR
+                "EFW_BUILD_TESTS=ON requires EFW_ENABLE_${name}=1; "
+                "configure trimmed builds with -DEFW_BUILD_TESTS=OFF")
+        endif()
+    endforeach()
+endif()
+
 if(EFW_BUILD_EXAMPLES)
     add_executable(efw_functional_app_example examples/functional_app.c)
     target_link_libraries(efw_functional_app_example PRIVATE efw)
+endif()
+
+if(EFW_BUILD_BENCHMARKS)
+    if(NOT (EFW_BUILD_CORE AND EFW_BUILD_COMPUTE AND EFW_BUILD_PLATFORM_HOST))
+        message(FATAL_ERROR "EFW_BUILD_BENCHMARKS requires core, compute and platform_host")
+    endif()
+    foreach(name MODULE SCHEDULER ALGORITHM)
+        if(DEFINED EFW_ENABLE_${name} AND NOT EFW_ENABLE_${name})
+            message(FATAL_ERROR "EFW_BUILD_BENCHMARKS requires EFW_ENABLE_${name}=1")
+        endif()
+    endforeach()
+    add_executable(efw_bench bench/efw_bench.c)
+    target_link_libraries(efw_bench PRIVATE efw)
+    target_compile_features(efw_bench PRIVATE c_std_11)
+    efw_apply_user_config(efw_bench)
+    if(MSVC)
+        target_compile_options(efw_bench PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_bench PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
 endif()
 
 if(EFW_BUILD_TESTS)
@@ -339,6 +415,7 @@ if(EFW_BUILD_TESTS)
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
         "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_features(efw_aggregate_smoke PRIVATE c_std_11)
+    efw_apply_user_config(efw_aggregate_smoke)
     if(NOT MSVC)
         target_link_libraries(efw_aggregate_smoke PRIVATE m)
     endif()
@@ -555,6 +632,18 @@ if(EFW_BUILD_TESTS)
         endif()
     endif()
     add_test(NAME efw_full_link_test COMMAND efw_full_link_test)
+
+    # COBS codec boundaries are independent of the EFW debug build.
+    add_executable(efw_litetune_codec_test tests/efw_litetune_codec_test.c)
+    target_include_directories(efw_litetune_codec_test PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_compile_features(efw_litetune_codec_test PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(efw_litetune_codec_test PRIVATE /W4 /WX)
+    else()
+        target_compile_options(efw_litetune_codec_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME efw_litetune_codec_test COMMAND efw_litetune_codec_test)
 
     if(EFW_ENABLE_DEBUG_BUILD)
         add_executable(efw_debug_litetune_test tests/efw_debug_litetune_test.c)

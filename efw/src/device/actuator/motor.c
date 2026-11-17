@@ -10,14 +10,14 @@
  * =========================================================================
  *
  *   efw_motor_set_diff_handle(left, right, base_speed, turn):
- *     左轮 = base_speed - turn
- *     右轮 = base_speed + turn
+ *     左轮 = base_speed + turn
+ *     右轮 = base_speed - turn
  *
  *   efw_motor_set_diff_limited_handle(left, right, base, turn, min, max):
- *     左轮 = clamp(base_speed - turn, min, max)
- *     右轮 = clamp(base_speed + turn, min, max)
+ *     左轮 = clamp(base_speed + turn, min, max)
+ *     右轮 = clamp(base_speed - turn, min, max)
  *
- *   差速原理：turn>0 → 左减速右加速 → 右转；turn<0 → 反向。
+ *   差速原理：turn>0 → 左轮加速右轮减速 → 右转；turn<0 → 左转。
  *
  *   set_diff_limited 的优势：
  *     设 min_speed=0 → 保证速度不会为负 (不会意外反转)
@@ -113,7 +113,7 @@ efw_status_t efw_motor_stop_handle(efw_actuator_handle_t handle) {
 /**
  * @brief 差速驱动 (无速度限制)
  *
- * 左轮 = base - turn, 右轮 = base + turn
+ * 左轮 = base + turn, 右轮 = base - turn；turn>0 表示右转。
  * 注意：无速度限制，turn 过大可能导致某轮反转。
  */
 efw_status_t efw_motor_set_diff_handle(efw_actuator_handle_t left_motor,
@@ -125,8 +125,8 @@ efw_status_t efw_motor_set_diff_handle(efw_actuator_handle_t left_motor,
     s = motor_require_handle_pair(left_motor, right_motor);
     if (s != EFW_OK) return s;
     if (!isfinite(base_speed) || !isfinite(turn)) return EFW_ERR_INVALID;
-    left_speed = base_speed - turn;
-    right_speed = base_speed + turn;
+    left_speed = base_speed + turn;
+    right_speed = base_speed - turn;
     if (!isfinite(left_speed) || !isfinite(right_speed)) return EFW_ERR_RANGE;
     s = efw_motor_set_speed_handle(left_motor, left_speed);
     if (s != EFW_OK) {
@@ -144,8 +144,8 @@ efw_status_t efw_motor_set_diff_handle(efw_actuator_handle_t left_motor,
  * @brief 限速差速驱动 ★ 推荐使用
  *
  * 对差速后的每轮速度单独做 clamp：
- *   left  = clamp(base_speed - turn, min_speed, max_speed)
- *   right = clamp(base_speed + turn, min_speed, max_speed)
+ *   left  = clamp(base_speed + turn, min_speed, max_speed)
+ *   right = clamp(base_speed - turn, min_speed, max_speed)
  *
  * 即使 PID 输出异常大的 turn 值，速度也不会超出 [min, max] 范围。
  *
@@ -163,8 +163,8 @@ efw_status_t efw_motor_set_diff_limited_handle(efw_actuator_handle_t left_motor,
     if (!isfinite(base_speed) || !isfinite(turn) ||
         !isfinite(min_speed) || !isfinite(max_speed)) return EFW_ERR_INVALID;
     if (min_speed < 0.0f || min_speed > max_speed) return EFW_ERR_RANGE;
-    left_speed = base_speed - turn;
-    right_speed = base_speed + turn;
+    left_speed = base_speed + turn;
+    right_speed = base_speed - turn;
     if (!isfinite(left_speed) || !isfinite(right_speed)) return EFW_ERR_RANGE;
     left_speed = clamp_float(left_speed, min_speed, max_speed);
     right_speed = clamp_float(right_speed, min_speed, max_speed);

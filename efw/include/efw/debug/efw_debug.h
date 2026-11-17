@@ -148,6 +148,14 @@ efw_status_t efw_debug_update(void);
  */
 efw_status_t efw_debug_get_stats(efw_debug_stats_t *stats);
 void efw_debug_set_event_sink(efw_debug_event_sink_fn sink, void *user);
+
+/**
+ * @brief 同步派发一个调试事件（sink 在调用者上下文中执行）。
+ *
+ * LiteTune 集成层的 trace 队列为单执行上下文设计：emit 与 process 必须由
+ * 同一个任务/owner 串行调用，或在调用方提供外部互斥。不要同时在多个任务
+ * 或 ISR 中 emit，也不要一边 emit 一边在另一个任务里 process。
+ */
 void efw_debug_emit_event(const char *event, const char *name, const char *detail);
 void efw_debug_attach_runtime_trace(void);
 
@@ -210,12 +218,13 @@ efw_status_t efw_debug_register_sensor_value(const char *sensor_name,
 int efw_debug_register_efw_algorithms(void);
 
 /**
- * @brief 注册所有状态机数据为监控点
+ * @brief 状态机监控占位 API（当前没有可遍历的注册表）
  *
- * 自动遍历状态机注册表，为每个已注册的状态机创建监控点。
- * 监控点名称格式: "sm.{name}.state_hash", "sm.{name}.time_ms"
+ * efw_sm_context_t 是调用方持有的值类型，框架不保存全局状态机表
+ * （见 efw/logic.h），因此本函数总是返回 0。需要监控状态机的应用
+ * 应使用 efw_debug_register_custom() 注册自己的当前状态/时间变量。
  *
- * @return 成功注册的监控点数量，负值表示错误
+ * @return 总是 0
  */
 int efw_debug_register_efw_state_machines(void);
 

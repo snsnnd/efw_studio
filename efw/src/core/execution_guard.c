@@ -7,11 +7,13 @@ efw_status_t efw_execution_guard_init(efw_execution_guard_t *guard,
         return EFW_ERR_INVALID;
     }
 
-    /* Initialization is a configuration/quiescence operation. Clearing the
-     * atomic flag here also makes a zero-filled caller-owned object usable. */
-    atomic_flag_clear_explicit(&guard->busy, memory_order_release);
+    /* Initialization is a configuration/quiescence operation.  Publish the
+     * owner/initialized fields before clearing the flag so a concurrent
+     * acquirer that wins the flag necessarily observes the new identity.
+     * This also makes a zero-filled caller-owned object usable. */
     guard->owner = owner;
     guard->initialized = 1u;
+    atomic_flag_clear_explicit(&guard->busy, memory_order_release);
     return EFW_OK;
 }
 
@@ -26,6 +28,14 @@ efw_status_t efw_execution_guard_try_acquire(efw_execution_guard_t *guard,
     }
     if (atomic_flag_test_and_set_explicit(&guard->busy, memory_order_acquire)) {
         return EFW_ERR_BUSY;
+    }
+    /* Re-validate after winning the flag: a concurrent retire/re-init may
+     * have changed the owner between the fast check above and the acquire.
+     * The acquire synchronizes with the release that cleared the flag, so the
+     * new owner/initialized values are visible here. */
+    if (!guard->initialized || guard->owner != owner) {
+        atomic_flag_clear_explicit(&guard->busy, memory_order_release);
+        return EFW_ERR_INVALID_STATE;
     }
     return EFW_OK;
 }

@@ -62,6 +62,7 @@ static void efw_litetune_critical_exit(void)
 #include "efw/debug/litetune/litetune.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define EFW_DEBUG_LITETUNE_CMD_LIST     0x100u
@@ -214,6 +215,14 @@ efw_status_t efw_debug_litetune_init(const efw_debug_litetune_config_t *config)
         (config->send_mode != EFW_DEBUG_LITETUNE_SEND_SYNC &&
          config->send_mode != EFW_DEBUG_LITETUNE_SEND_ASYNC)) {
         return EFW_ERR_INVALID;
+    }
+    /* LiteTune exports the debug point table.  If efw_debug_init() has not
+     * run, efw_debug_foreach_point() would silently enumerate nothing and
+     * the host would see a ready device with empty layouts. */
+    {
+        efw_debug_stats_t debug_stats;
+        efw_status_t debug_status = efw_debug_get_stats(&debug_stats);
+        if (debug_status != EFW_OK) return debug_status;
     }
 
     g_litetune_config = *config;
@@ -464,9 +473,9 @@ efw_status_t efw_debug_handle_command(const char *cmd_name,
         response[offset++] = (uint8_t)((stats.efw_points >> 8) & 0xFFu);
         response[offset++] = (uint8_t)(stats.custom_points & 0xFFu);
         response[offset++] = (uint8_t)((stats.custom_points >> 8) & 0xFFu);
-        (void)memcpy(&response[offset], &stats.update_count, 4u);
+        write_value_le(&response[offset], &stats.update_count, 4u);
         offset = (uint16_t)(offset + 4u);
-        (void)memcpy(&response[offset], &stats.error_count, 4u);
+        write_value_le(&response[offset], &stats.error_count, 4u);
         return EFW_OK;
     }
 
@@ -479,7 +488,13 @@ efw_status_t efw_debug_handle_command(const char *cmd_name,
         if (response_size < (uint16_t)sizeof(perf)) {
             return EFW_ERR_RANGE;
         }
-        (void)memcpy(response, &perf, sizeof(perf));
+        write_value_le(&response[0u], &perf.events_received, 4u);
+        write_value_le(&response[4u], &perf.events_queued, 4u);
+        write_value_le(&response[8u], &perf.events_flushed, 4u);
+        write_value_le(&response[12u], &perf.events_dropped, 4u);
+        write_value_le(&response[16u], &perf.process_calls, 4u);
+        write_value_le(&response[20u], &perf.current_queue_depth, 2u);
+        write_value_le(&response[22u], &perf.max_queue_depth, 2u);
         return EFW_OK;
     }
 
@@ -512,7 +527,7 @@ efw_status_t efw_debug_export_snapshot(uint8_t *buffer, uint16_t buffer_size, ui
         return status;
     }
 
-    (void)memcpy(&buffer[offset], &stats.update_count, 4u);
+    write_value_le(&buffer[offset], &stats.update_count, 4u);
     offset = (uint16_t)(offset + 4u);
     buffer[offset++] = (uint8_t)(stats.total_points & 0xFFu);
     buffer[offset++] = (uint8_t)((stats.total_points >> 8) & 0xFFu);

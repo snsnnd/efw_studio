@@ -50,45 +50,49 @@ static uint16_t trace_dict_id(const char *text)
     return (uint16_t)(hash & 0xFFFFu);
 }
 
+/* Parse "prefix=<number>" without sscanf(): sscanf is flagged as unsafe by
+ * MSVC /W4 /WX, and the fields are simple decimal integers.  A value that does
+ * not start with a digit (for example "duration_ms=unknown") keeps fallback. */
+static long parse_long_field_(const char *detail, const char *prefix, long fallback)
+{
+    const char *cursor;
+    char *end = (char *)0;
+    long parsed;
+
+    if (!detail || !prefix) return fallback;
+    cursor = strstr(detail, prefix);
+    if (!cursor) return fallback;
+    cursor += strlen(prefix);
+    parsed = strtol(cursor, &end, 10);
+    return end == cursor ? fallback : parsed;
+}
+
+static unsigned long parse_ulong_field_(const char *detail, const char *prefix,
+                                         unsigned long fallback)
+{
+    const char *cursor;
+    char *end = (char *)0;
+    unsigned long parsed;
+
+    if (!detail || !prefix) return fallback;
+    cursor = strstr(detail, prefix);
+    if (!cursor) return fallback;
+    cursor += strlen(prefix);
+    parsed = strtoul(cursor, &end, 10);
+    return end == cursor ? fallback : parsed;
+}
+
 static void parse_trace_detail(const char *detail, int32_t *status, uint32_t *mcu_time_ms, uint32_t *duration_ms)
 {
-    long parsed_status = 0;
-    unsigned long parsed_time = 0ul;
-    unsigned long parsed_duration = 0xFFFFFFFFul;
-    const char *cursor;
-
     if (status) {
-        *status = 0;
+        *status = (int32_t)parse_long_field_(detail, "status=", 0l);
     }
     if (mcu_time_ms) {
-        *mcu_time_ms = 0u;
+        *mcu_time_ms = (uint32_t)parse_ulong_field_(detail, "mcu_time_ms=", 0ul);
     }
     if (duration_ms) {
-        *duration_ms = 0xFFFFFFFFu;
-    }
-    if (!detail) {
-        return;
-    }
-    cursor = strstr(detail, "status=");
-    if (cursor) {
-        (void)sscanf(cursor, "status=%ld", &parsed_status);
-    }
-    cursor = strstr(detail, "mcu_time_ms=");
-    if (cursor) {
-        (void)sscanf(cursor, "mcu_time_ms=%lu", &parsed_time);
-    }
-    cursor = strstr(detail, "duration_ms=");
-    if (cursor && strstr(cursor, "duration_ms=unknown") != cursor) {
-        (void)sscanf(cursor, "duration_ms=%lu", &parsed_duration);
-    }
-    if (status) {
-        *status = (int32_t)parsed_status;
-    }
-    if (mcu_time_ms) {
-        *mcu_time_ms = (uint32_t)parsed_time;
-    }
-    if (duration_ms) {
-        *duration_ms = (uint32_t)parsed_duration;
+        *duration_ms = (uint32_t)parse_ulong_field_(detail, "duration_ms=",
+                                                    0xFFFFFFFFul);
     }
 }
 

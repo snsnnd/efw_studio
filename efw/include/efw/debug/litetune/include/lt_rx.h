@@ -39,8 +39,15 @@ static uint16_t lt_rx_pending_overflow_;
 static uint16_t lt_rx_pending_decode_error_;
 static uint8_t lt_rx_encoded_frame_[LT_WIRE_FRAME_SIZE];
 static uint8_t lt_rx_raw_frame_[LT_RAW_FRAME_SIZE];
+/* The process-side parser owns these two fields.  The ISR must never write
+ * them; it signals a discontinuity through the epoch below instead. */
 static uint16_t lt_rx_process_encoded_len_;
 static uint8_t lt_rx_process_drop_until_delim_;
+/* ISR-owned overflow/discard epoch, protected by LT_CRITICAL.  The process
+ * snapshots it and throws away a partially accumulated frame when it changes,
+ * so ISR overflow cannot leave the parser decoding a mixed frame. */
+static uint16_t lt_rx_stream_epoch_;
+static uint16_t lt_rx_process_stream_epoch_;
 
 static uint16_t lt_rx_ring_next_(uint16_t index)
 {
@@ -60,20 +67,17 @@ static uint8_t lt_rx_ring_empty_(void)
     return empty;
 }
 
-static uint8_t lt_rx_ring_push_(uint8_t byte)
+/* Caller already owns LT_CRITICAL.  lt_rx_from_isr() uses this variant so a
+ * whole UART/DMA chunk needs one enter/exit pair instead of one per byte. */
+static uint8_t lt_rx_ring_push_unlocked_(uint8_t byte)
 {
-    uint16_t next;
-    uint8_t ok = 0u;
-
-    LT_CRITICAL_ENTER();
-    next = lt_rx_ring_next_(lt_rx_tail_);
-    if (next != lt_rx_head_) {
-        lt_rx_ring_[lt_rx_tail_] = byte;
-        lt_rx_tail_ = next;
-        ok = 1u;
+    uint16_t next = lt_rx_ring_next_(lt_rx_tail_);
+    if (next == lt_rx_head_) {
+        return 0u;
     }
-    LT_CRITICAL_EXIT();
-    return ok;
+    lt_rx_ring_[lt_rx_tail_] = byte;
+    lt_rx_tail_ = next;
+    return 1u;
 }
 
 static uint8_t lt_rx_ring_pop_(uint8_t *byte)
@@ -93,13 +97,29 @@ static uint8_t lt_rx_ring_pop_(uint8_t *byte)
     return ok;
 }
 
-static void lt_rx_pending_inc_(uint16_t *counter)
+static uint16_t lt_rx_stream_epoch_read_(void)
 {
+    uint16_t value;
     LT_CRITICAL_ENTER();
+    value = lt_rx_stream_epoch_;
+    LT_CRITICAL_EXIT();
+    return value;
+}
+
+static void lt_rx_pending_inc_unlocked_(uint16_t *counter)
+{
     if (*counter != 0xFFFFu) {
         *counter = (uint16_t)(*counter + 1u);
     }
-    LT_CRITICAL_EXIT();
+}
+
+/* Caller already owns LT_CRITICAL. */
+static void lt_rx_stream_invalidate_unlocked_(void)
+{
+    ++lt_rx_stream_epoch_;
+    if (lt_rx_stream_epoch_ == 0u) {
+        lt_rx_stream_epoch_ = 1u;
+    }
 }
 
 static uint16_t lt_rx_pending_take_(uint16_t *counter)
@@ -203,6 +223,8 @@ LT_API void lt_rx_reset(void)
     lt_rx_pending_decode_error_ = 0u;
     lt_rx_process_encoded_len_ = 0u;
     lt_rx_process_drop_until_delim_ = 0u;
+    lt_rx_stream_epoch_ = 0u;
+    lt_rx_process_stream_epoch_ = 0u;
     LT_CRITICAL_EXIT();
     (void)memset(lt_rx_ring_, 0, sizeof(lt_rx_ring_));
     (void)memset(lt_rx_encoded_frame_, 0, sizeof(lt_rx_encoded_frame_));
@@ -224,6 +246,11 @@ LT_API lt_status_t lt_rx_from_isr(const void *data, uint16_t len)
         return LT_STATUS_NOT_READY;
     }
 
+    /* One critical region per chunk: the ring fields and the ISR-owned frame
+     * counters are all updated here, so a byte-at-a-time enter/exit pair only
+     * adds overhead.  LT_CRITICAL must disable the producer's interrupt level,
+     * so no nested producer can interleave this batch. */
+    LT_CRITICAL_ENTER();
     for (i = 0u; i < len; ++i) {
         uint8_t b = bytes[i];
 
@@ -231,7 +258,7 @@ LT_API lt_status_t lt_rx_from_isr(const void *data, uint16_t len)
             if (b == 0u) {
                 lt_rx_drop_until_delim_ = 0u;
                 lt_rx_current_encoded_len_ = 0u;
-                (void)lt_rx_ring_push_(0u);
+                (void)lt_rx_ring_push_unlocked_(0u);
             }
             continue;
         }
@@ -240,27 +267,26 @@ LT_API lt_status_t lt_rx_from_isr(const void *data, uint16_t len)
             if (lt_rx_current_encoded_len_ >= (uint16_t)(LT_WIRE_FRAME_SIZE - 1u)) {
                 lt_rx_drop_until_delim_ = 1u;
                 lt_rx_current_encoded_len_ = 0u;
-                lt_rx_process_encoded_len_ = 0u;
-                lt_rx_process_drop_until_delim_ = 1u;
-                lt_rx_pending_inc_(&lt_rx_pending_decode_error_);
+                lt_rx_stream_invalidate_unlocked_();
+                lt_rx_pending_inc_unlocked_(&lt_rx_pending_decode_error_);
                 continue;
             }
-            if (!lt_rx_ring_push_(b)) {
+            if (!lt_rx_ring_push_unlocked_(b)) {
                 lt_rx_drop_until_delim_ = 1u;
                 lt_rx_current_encoded_len_ = 0u;
-                lt_rx_process_encoded_len_ = 0u;
-                lt_rx_process_drop_until_delim_ = 1u;
-                lt_rx_pending_inc_(&lt_rx_pending_overflow_);
+                lt_rx_stream_invalidate_unlocked_();
+                lt_rx_pending_inc_unlocked_(&lt_rx_pending_overflow_);
                 continue;
             }
             ++lt_rx_current_encoded_len_;
         } else {
-            if (!lt_rx_ring_push_(0u)) {
-                lt_rx_pending_inc_(&lt_rx_pending_overflow_);
+            if (!lt_rx_ring_push_unlocked_(0u)) {
+                lt_rx_pending_inc_unlocked_(&lt_rx_pending_overflow_);
             }
             lt_rx_current_encoded_len_ = 0u;
         }
     }
+    LT_CRITICAL_EXIT();
 
     return LT_STATUS_OK;
 }
@@ -268,6 +294,15 @@ LT_API lt_status_t lt_rx_from_isr(const void *data, uint16_t len)
 LT_API void lt_rx_ring_process(void)
 {
     uint8_t processed = 0u;
+    uint16_t stream_epoch = lt_rx_stream_epoch_read_();
+
+    if (stream_epoch != lt_rx_process_stream_epoch_) {
+        /* Discard the partial frame left over from before the ISR overflow;
+         * the next delimiter re-synchronizes the byte stream. */
+        lt_rx_process_stream_epoch_ = stream_epoch;
+        lt_rx_process_encoded_len_ = 0u;
+        lt_rx_process_drop_until_delim_ = 1u;
+    }
 
     lt_rx_flush_pending_status_();
 
@@ -296,6 +331,19 @@ LT_API void lt_rx_ring_process(void)
 
         if (found_delim == 0u) {
             break;
+        }
+
+        stream_epoch = lt_rx_stream_epoch_read_();
+        if (stream_epoch != lt_rx_process_stream_epoch_) {
+            /* Overflow happened while this frame was being accumulated.  This
+             * delimiter may itself predate the ISR's drop region, so stay in
+             * drop mode until the next delimiter (the ISR pushes one when it
+             * resynchronizes).  This may discard one extra frame, but it never
+             * decodes bytes mixed across the overflow. */
+            lt_rx_process_stream_epoch_ = stream_epoch;
+            lt_rx_process_encoded_len_ = 0u;
+            lt_rx_process_drop_until_delim_ = 1u;
+            continue;
         }
         if (lt_rx_process_drop_until_delim_ != 0u) {
             lt_rx_process_drop_until_delim_ = 0u;

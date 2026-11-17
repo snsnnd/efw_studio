@@ -143,8 +143,10 @@ static lt_status_t lt_cmd_send_response_payload_(
         return st;
     }
 
-    st = lt_tx_enqueue_frame((uint8_t)LT_TYPE_CMD_RESPONSE, lt_cmd_response_payload_, w.pos);
-    if ((st == LT_STATUS_OK) && (update_cache != 0u)) {
+    /* Cache before enqueue: if the TX queue is full, the host will retry with
+     * the same frame id.  The duplicate path then replays the cached response
+     * instead of executing a non-idempotent callback a second time. */
+    if (update_cache != 0u) {
         lt_cmd_cache_store_(request_frame_id,
                             cmd_id,
                             request_payload,
@@ -152,6 +154,7 @@ static lt_status_t lt_cmd_send_response_payload_(
                             lt_cmd_response_payload_,
                             w.pos);
     }
+    st = lt_tx_enqueue_frame((uint8_t)LT_TYPE_CMD_RESPONSE, lt_cmd_response_payload_, w.pos);
     return st;
 }
 

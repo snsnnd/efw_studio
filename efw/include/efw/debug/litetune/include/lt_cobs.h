@@ -143,7 +143,11 @@ LT_API lt_status_t lt_cobs_decode(
         }
         read_index = (uint16_t)(read_index + 1u);
 
-        if ((uint16_t)(read_index + (uint16_t)code - 1u) > input_len) {
+        /* Widen before adding: read_index + code - 1 can exceed 65535 when
+         * the configured frame size approaches UINT16_MAX.  Truncating back
+         * to uint16_t before the comparison would accept an out-of-range
+         * block and read past the input. */
+        if (((uint32_t)read_index + (uint32_t)code - 1u) > (uint32_t)input_len) {
             return LT_STATUS_BAD_PAYLOAD;
         }
 

@@ -15,6 +15,8 @@
 #include "efw/hal/hal.h"
 #include "internal/device_internal.h"
 
+#if EFW_ENABLE_SENSOR || EFW_ENABLE_ACTUATOR
+
 static uint8_t device_io_count(const efw_device_base_t *base)
 {
     uint8_t count = base->io != 0u ? 1u : 0u;
@@ -96,15 +98,21 @@ efw_status_t efw_device_io_link_dependencies(const efw_device_base_t *base,
     total = device_io_count(base);
     if (total > EFW_MAX_DEVICE_EXTRA_IO + 1u) return EFW_ERR_RANGE;
     for (uint8_t i = 0u; i < total; ++i) {
+        bool edge_created = false;
         efw_status_t status = device_io_target(device_io_at(base, i),
                                                &kinds[i], &names[i]);
         if (status == EFW_OK) {
             status = efw_dependency_add(dependent_kind, base->name,
                                         kinds[i], names[i]);
+            if (status == EFW_OK) {
+                edge_created = true;
+            } else if (status == EFW_ERR_ALREADY_EXISTS) {
+                /* 调用方可能已预先声明同一条边；幂等视为成功，且回滚时
+                 * 不能删除不属于本次调用创建的边。 */
+                status = EFW_OK;
+            }
         }
         if (status != EFW_OK) {
-            /* 只回滚本次调用新建的边；EFW_ERR_ALREADY_EXISTS 往往来自
-             * 调用方预先声明的依赖，不能在这里删除。 */
             for (uint8_t j = 0u; j < i; ++j) {
                 if (created[j]) {
                     (void)efw_dependency_remove(dependent_kind, base->name,
@@ -113,7 +121,9 @@ efw_status_t efw_device_io_link_dependencies(const efw_device_base_t *base,
             }
             return status;
         }
-        created[i] = true;
+        created[i] = edge_created;
     }
     return EFW_OK;
 }
+
+#endif /* EFW_ENABLE_SENSOR || EFW_ENABLE_ACTUATOR */

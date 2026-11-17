@@ -139,7 +139,7 @@ typedef struct {
  * @field feedback    反馈值/实际测量值 (如编码器实测速度 1.8 m/s, IMU 实测角度 3°)
  * @field dt          距上次调用 PID 的时间间隔 (单位：秒)
  *                    例如控制周期 10ms → dt=0.01f, 1ms → dt=0.001f
- *                    必须 > 0，否则 efw_pid_run 返回 EFW_ERR_INVALID
+ *                    必须 > 0，否则 efw_pid_run 返回 EFW_ERR_RANGE
  * @field feedforward  动态前馈量 (每次调用可不同)，直接叠加到输出上。
  *                     与 Kff×setpoint 相加后构成总前馈。
  *                     典型用途：弯道预判补偿、摩擦补偿。默认填 0。

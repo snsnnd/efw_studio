@@ -111,6 +111,12 @@ static void read_point_value(uint16_t index, efw_debug_value_t *out)
         case 0x07: /* i32 */
             out->i32 = *(const int32_t *)desc->source_ptr;
             break;
+        case 0x08: /* u64 */
+            out->u64 = *(const uint64_t *)desc->source_ptr;
+            break;
+        case 0x09: /* i64 */
+            out->i64 = *(const int64_t *)desc->source_ptr;
+            break;
         case 0x0A: /* f32 */
             out->f32 = *(const float *)desc->source_ptr;
             break;
@@ -329,6 +335,11 @@ void efw_debug_fast_get_stats(uint32_t *update_us, uint32_t *sync_us,
     if (dirty_count) *dirty_count = g_debug_fast.stats.dirty_count;
 }
 
+void efw_debug_fast_set_update_us(uint32_t update_us)
+{
+    g_debug_fast.stats.update_us = update_us;
+}
+
 #else /* EFW_DEBUG_ENABLE == 0 */
 
 /* Release 版本：所有函数编译为空 */
@@ -346,5 +357,6 @@ efw_status_t efw_debug_fast_register(const char *n, uint8_t t, const void *p, ui
 void efw_debug_fast_get_stats(uint32_t *u, uint32_t *s, uint32_t *d) {
     if (u) *u = 0; if (s) *s = 0; if (d) *d = 0;
 }
+void efw_debug_fast_set_update_us(uint32_t update_us) { (void)update_us; }
 
 #endif /* EFW_DEBUG_ENABLE */

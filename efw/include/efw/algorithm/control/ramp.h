@@ -37,7 +37,7 @@
  *   rise_rate — 上升速率。值越大响应越快，但失去斜坡保护效果
  *               电机场景：100~500 单位/秒 (取决于速度量纲)
  *   fall_rate — 下降速率。通常 ≤ rise_rate (减速比加速更平滑)
- *               设为 0 或负数 → run 返回 EFW_ERR_INVALID
+ *               设为 0 或负数 → run 返回 EFW_ERR_RANGE
  *   通过 efw_ramp_reset() 可直接跳到目标值 (跳过斜坡，用于初始化)
  */
 
@@ -83,7 +83,8 @@ void efw_ramp_reset(efw_ramp_t *ramp, float value);
  * @param ctx 指向 efw_ramp_t
  * @param in  指向 efw_ramp_input_t (target + dt)
  * @param out 指向 float (斜坡后的当前值写入此处)
- * @return EFW_OK / EFW_ERR_INVALID (参数非法, dt≤0, rate<0)
+ * @return EFW_OK / EFW_ERR_INVALID (指针/尺寸/非有限值, dt≤0)
+ *         / EFW_ERR_RANGE (rise_rate≤0 或 fall_rate≤0)
  */
 efw_status_t efw_ramp_run(void *ctx, const void *in, uint16_t in_size, void *out, uint16_t out_size);
 

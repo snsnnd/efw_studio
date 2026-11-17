@@ -104,7 +104,8 @@ typedef struct {
  * @param ctx 指向 efw_attitude_complementary_t
  * @param in  指向 efw_attitude_input_t
  * @param out 指向 efw_attitude_output_t
- * @return EFW_OK / EFW_ERR_INVALID (参数非法, dt≤0, alpha 超出 [0,1])
+ * @return EFW_OK / EFW_ERR_INVALID (指针/尺寸/非有限值, dt≤0)
+ *         / EFW_ERR_RANGE (alpha 超出 [0,1])
  */
 efw_status_t efw_attitude_complementary_run(void *ctx, const void *in, uint16_t in_size, void *out, uint16_t out_size);
 

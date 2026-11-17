@@ -23,9 +23,10 @@
  * 加权误差算法 (模拟量) — efw_line_tracking_error_weighted
  * =========================================================================
  *
- *   error = Σ(weights[i] × value[i]) / Σ(value[i])
+ *   darkness[i] = max(value[]) - value[i]
+ *   error = Σ(weights[i] × darkness[i]) / Σ(darkness[i])
  *
- *   以传感器读数为权重的加权平均位置——"亮度质心"。
+ *   weights[i] 是通道 i 的空间位置（左负右正），因此得到的是"黑线质心"。
  *   error=0 黑线居中, error>0 偏右, error<0 偏左。
  *   这个 error 可直接作为 PID 的 feedback 输入。
  *
@@ -161,9 +162,10 @@ efw_status_t efw_line_tracking_read_handle(efw_sensor_handle_t handle,
 /* ====== 模拟量算法 ====== */
 
 /**
- * @brief 加权误差 (模拟量) —— 以亮度为权重的质心位置
+ * @brief 加权误差 (模拟量) —— 以黑暗度为权重的黑线质心位置
  *
- * error = Σ(weights[i] × value[i]) / Σ(value[i])
+ * darkness[i] = max(value[]) - value[i]
+ * error = Σ(weights[i] × darkness[i]) / Σ(darkness[i])
  * 正值=黑线偏右, 负值=偏左, 0=居中
  */
 float efw_line_tracking_error_weighted(const efw_line_tracking_data_t *data, const float *weights);
@@ -215,6 +217,10 @@ efw_status_t efw_line_follower_bind_config(efw_line_follower_t *follower,
  *
  * 必须在所有组件 (sensor/pid/motor) 注册完成后调用。
  *
+ * 注意：follower 不是注册表对象，无法加入依赖图。注销它引用的
+ * sensor/pid/motor 之前，应用必须先停止调用 update 并自行保证生命周期；
+ * update 通过 handle + epoch 校验会 fail closed，但不会阻止注销。
+ *
  * @param follower     巡线跟随器对象 (未初始化，本函数填充)
  * @param sensor_name  传感器注册名称
  * @param pid_name     PID 算法注册名称
@@ -242,8 +248,8 @@ efw_status_t efw_line_follower_bind(efw_line_follower_t *follower,
  * 比 follow_diff 更高效 (无字符串查找) 且更安全 (有限速)。
  *
  * @param follower  已绑定的巡线跟随器
- * @param out_error 输出参数：本次加权误差值 (可 NULL)
- * @param out_turn  输出参数：本次 PID 输出的转向量 (可 NULL)
+ * @param out_error 输出参数：本次误差值，正=黑线偏右 (可 NULL)
+ * @param out_turn  输出参数：右转为正的差速量，与 motor turn 约定一致 (可 NULL)
  * @return EFW_OK 成功
  */
 efw_status_t efw_line_follower_update(efw_line_follower_t *follower, float *out_error, float *out_turn);

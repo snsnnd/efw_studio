@@ -78,10 +78,16 @@ efw_status_t efw_debug_runtime_init(void) {
 
 efw_status_t efw_debug_register_task(const char *name, efw_task_type_t type,
                                       uint32_t expected_period_us) {
-    if (!name || name[0] == '\0' || g_runtime.task_count >= EFW_DEBUG_MAX_TASKS) {
+    if (!name || name[0] == '\0') {
+        return EFW_ERR_INVALID;
+    }
+    if (find_task(name)) {
+        return EFW_ERR_ALREADY_EXISTS;
+    }
+    if (g_runtime.task_count >= EFW_DEBUG_MAX_TASKS) {
         return EFW_ERR_FULL;
     }
-    
+
     efw_debug_task_info_t *task = &g_runtime.tasks[g_runtime.task_count++];
     memset(task, 0, sizeof(*task));
     
@@ -151,10 +157,16 @@ efw_status_t efw_debug_task_end(const char *name) {
 }
 
 efw_status_t efw_debug_register_module(const char *name) {
-    if (!name || name[0] == '\0' || g_runtime.module_count >= EFW_DEBUG_MAX_MODULES) {
+    if (!name || name[0] == '\0') {
+        return EFW_ERR_INVALID;
+    }
+    if (find_module(name)) {
+        return EFW_ERR_ALREADY_EXISTS;
+    }
+    if (g_runtime.module_count >= EFW_DEBUG_MAX_MODULES) {
         return EFW_ERR_FULL;
     }
-    
+
     efw_debug_module_info_t *mod = &g_runtime.modules[g_runtime.module_count++];
     memset(mod, 0, sizeof(*mod));
     
@@ -190,7 +202,9 @@ efw_status_t efw_debug_module_poll(const char *name, uint32_t duration_us) {
     if (mod->poll_count == 1) {
         mod->avg_poll_time_us = duration_us;
     } else {
-        mod->avg_poll_time_us = (mod->avg_poll_time_us * 7 + duration_us) / 8;
+        /* 64-bit intermediate: avg * 7 wraps for large durations. */
+        uint64_t sum = (uint64_t)mod->avg_poll_time_us * 7u + duration_us;
+        mod->avg_poll_time_us = (uint32_t)(sum / 8u);
     }
     
     /* 更新最大轮询时间 */
@@ -202,10 +216,16 @@ efw_status_t efw_debug_module_poll(const char *name, uint32_t duration_us) {
 }
 
 efw_status_t efw_debug_register_topic(const char *name, uint16_t topic_id) {
-    if (!name || name[0] == '\0' || g_runtime.topic_count >= EFW_DEBUG_MAX_TOPICS) {
+    if (!name || name[0] == '\0') {
+        return EFW_ERR_INVALID;
+    }
+    if (find_topic(name)) {
+        return EFW_ERR_ALREADY_EXISTS;
+    }
+    if (g_runtime.topic_count >= EFW_DEBUG_MAX_TOPICS) {
         return EFW_ERR_FULL;
     }
-    
+
     efw_debug_topic_info_t *topic = &g_runtime.topics[g_runtime.topic_count++];
     memset(topic, 0, sizeof(*topic));
     

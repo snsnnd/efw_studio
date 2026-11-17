@@ -61,6 +61,9 @@ int main(void)
 
     CHECK(efw_init() == EFW_OK);
     CHECK(efw_platform_host_init() == EFW_OK);
+    /* M5: without efw_debug_init() the integration must fail loudly instead
+     * of reporting a ready device with an empty registry. */
+    CHECK(efw_debug_litetune_init(&config) == EFW_ERR_NOT_READY);
     CHECK(efw_debug_init() == EFW_OK);
     CHECK(efw_debug_register_writable("tuning.value", EFW_DEBUG_TYPE_U32,
                                      &staged_value, &staged_min,

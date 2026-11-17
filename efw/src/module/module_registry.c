@@ -55,6 +55,9 @@ static efw_handle_registry_t g_module_handles;
 static size_t g_module_order[EFW_MAX_MODULES];
 static uint8_t g_module_order_used[EFW_MAX_MODULES];
 static size_t g_module_order_n;
+/* The order is immutable while the runtime is frozen.  Rebuild only after a
+ * module/edge change, never on every poll_all(). */
+static bool g_module_order_dirty = true;
 static _Atomic(uint8_t) g_module_poll_dispatching;
 static _Atomic(uint8_t) g_module_enumerating;
 static uint8_t g_module_execution_owner;
@@ -67,6 +70,20 @@ static efw_platform_fault_policy_t g_module_fault_policy;
 #if EFW_ENABLE_SCHEDULER
 static efw_scheduler_handle_t g_module_scheduler_handles[EFW_MAX_MODULES];
 static efw_scheduler_task_descriptor_t g_module_scheduler_tasks[EFW_MAX_MODULES];
+/*
+ * A Scheduler task's ctx points at one of these stable records instead of the
+ * Module ops pointer.  The record caches the current module-table index, so the
+ * timer path does not rescan g_modules[] every tick; it is refreshed whenever
+ * the module table is inserted into or compacted.
+ */
+typedef struct {
+    const efw_module_ops_t *ops;
+    size_t module_index;
+    uint8_t in_use;
+} module_scheduler_binding_t;
+static module_scheduler_binding_t g_module_scheduler_bindings[EFW_MAX_MODULES];
+static size_t g_module_binding_slot[EFW_MAX_MODULES];
+#define MODULE_BINDING_NONE EFW_MAX_MODULES
 #endif
 
 /* A new efw_init() epoch invalidates the old handle registry before the
@@ -192,6 +209,65 @@ static void module_scheduler_task_clear(size_t index)
     memset(&g_module_scheduler_tasks[index], 0,
            sizeof(g_module_scheduler_tasks[index]));
 }
+
+static void module_scheduler_binding_clear(size_t module_index)
+{
+    size_t slot;
+
+    if (module_index >= EFW_MAX_MODULES) return;
+    slot = g_module_binding_slot[module_index];
+    if (slot >= EFW_MAX_MODULES) return;
+    g_module_scheduler_bindings[slot].ops = 0;
+    g_module_scheduler_bindings[slot].module_index = MODULE_BINDING_NONE;
+    g_module_scheduler_bindings[slot].in_use = 0u;
+    g_module_binding_slot[module_index] = MODULE_BINDING_NONE;
+}
+
+static efw_status_t module_scheduler_binding_ensure(
+    size_t module_index,
+    module_scheduler_binding_t **out_binding)
+{
+    size_t slot;
+
+    if (!out_binding || module_index >= g_module_n) return EFW_ERR_INVALID;
+    slot = g_module_binding_slot[module_index];
+    if (slot >= EFW_MAX_MODULES) {
+        for (slot = 0u; slot < EFW_MAX_MODULES; ++slot) {
+            if (!g_module_scheduler_bindings[slot].in_use) break;
+        }
+        if (slot >= EFW_MAX_MODULES) return EFW_ERR_FULL;
+        g_module_scheduler_bindings[slot].ops = g_modules[module_index];
+        g_module_scheduler_bindings[slot].module_index = module_index;
+        g_module_scheduler_bindings[slot].in_use = 1u;
+        g_module_binding_slot[module_index] = slot;
+    }
+    *out_binding = &g_module_scheduler_bindings[slot];
+    return EFW_OK;
+}
+
+static void module_scheduler_bindings_reset(void)
+{
+    memset(g_module_scheduler_bindings, 0, sizeof(g_module_scheduler_bindings));
+    for (size_t i = 0u; i < EFW_MAX_MODULES; ++i) {
+        g_module_binding_slot[i] = MODULE_BINDING_NONE;
+    }
+}
+
+/* Module indices move when a module is inserted/removed; the binding records
+ * are stable, so only their cached index has to follow the table. */
+static void module_scheduler_refresh_binding_indices(void)
+{
+    for (size_t slot = 0u; slot < EFW_MAX_MODULES; ++slot) {
+        if (!g_module_scheduler_bindings[slot].in_use) continue;
+        g_module_scheduler_bindings[slot].module_index = MODULE_BINDING_NONE;
+        for (size_t i = 0u; i < g_module_n; ++i) {
+            if (g_modules[i] == g_module_scheduler_bindings[slot].ops) {
+                g_module_scheduler_bindings[slot].module_index = i;
+                break;
+            }
+        }
+    }
+}
 #endif
 
 static efw_status_t module_index_for_ops(const efw_module_ops_t *ops, size_t *out_index)
@@ -248,6 +324,19 @@ static efw_status_t module_build_execution_order(void)
     return EFW_OK;
 }
 
+/* Cheap runtime entry: the expensive O(n^3 x E) build runs once after the
+ * last registration/dependency change.  A failed build stays dirty so the
+ * next caller retries instead of using a stale order. */
+static efw_status_t module_ensure_execution_order(void)
+{
+    efw_status_t s;
+
+    if (!g_module_order_dirty) return EFW_OK;
+    s = module_build_execution_order();
+    if (s == EFW_OK) g_module_order_dirty = false;
+    return s;
+}
+
 /* A blocked prerequisite is not a callback failure: leave the dependent in its
  * current phase so a later init/start can retry once the provider is ready. */
 static efw_status_t module_require_dependencies(size_t index, bool starting)
@@ -269,7 +358,7 @@ static efw_status_t module_scheduler_sync_order(void)
 {
     efw_scheduler_handle_t handles[EFW_MAX_MODULES];
     size_t count = 0u;
-    efw_status_t s = module_build_execution_order();
+    efw_status_t s = module_ensure_execution_order();
     if (s != EFW_OK) return s;
     for (size_t i = 0; i < g_module_order_n; ++i) {
         efw_scheduler_handle_t handle;
@@ -423,10 +512,25 @@ static efw_status_t module_stop_at(size_t index)
 #if EFW_ENABLE_SCHEDULER
 static efw_status_t module_scheduler_poll(void *ctx)
 {
-    const efw_module_ops_t *ops = (const efw_module_ops_t *)ctx;
+    const module_scheduler_binding_t *binding =
+        (const module_scheduler_binding_t *)ctx;
     size_t index;
-    efw_status_t s = module_index_for_ops(ops, &index);
-    return s == EFW_OK ? module_poll_at(index, true, false) : s;
+
+    if (!binding || !binding->in_use || !binding->ops) {
+        return EFW_ERR_INVALID_HANDLE;
+    }
+    index = binding->module_index;
+    if (index >= g_module_n || g_modules[index] != binding->ops) {
+        /* The cached index is only a fast path; fail closed if it is stale. */
+        return EFW_ERR_INVALID_STATE;
+    }
+    /* A bridge is registered paused and resumed only after the Module is
+     * STARTED.  If a stop/rollback leaves an active slot behind, skipping it
+     * is safer than aborting the whole tick with a callback failure. */
+    if (g_module_states[index] != EFW_MODULE_STATE_STARTED) {
+        return EFW_OK;
+    }
+    return module_poll_at(index, true, false);
 }
 
 static efw_status_t module_find_scheduler_binding(const efw_module_ops_t *module,
@@ -434,6 +538,7 @@ static efw_status_t module_find_scheduler_binding(const efw_module_ops_t *module
 {
     const efw_scheduler_slot_t *slot;
     size_t module_index;
+    size_t binding_slot;
     efw_scheduler_handle_t handle;
     efw_status_t s;
     if (!module || !out_handle) return EFW_ERR_INVALID;
@@ -443,6 +548,7 @@ static efw_status_t module_find_scheduler_binding(const efw_module_ops_t *module
     handle = g_module_scheduler_handles[module_index];
     if (handle == 0u) {
         module_scheduler_task_clear(module_index);
+        module_scheduler_binding_clear(module_index);
         return EFW_ERR_NOT_FOUND;
     }
     s = efw_scheduler_get_by_handle(handle, &slot);
@@ -450,12 +556,17 @@ static efw_status_t module_find_scheduler_binding(const efw_module_ops_t *module
         if (s == EFW_ERR_INVALID_HANDLE) {
             g_module_scheduler_handles[module_index] = 0u;
             module_scheduler_task_clear(module_index);
+            module_scheduler_binding_clear(module_index);
         }
         return EFW_ERR_NOT_FOUND;
     }
-    if (slot->def.fn != module_scheduler_poll || slot->def.ctx != (void *)module) {
+    binding_slot = g_module_binding_slot[module_index];
+    if (slot->def.fn != module_scheduler_poll ||
+        binding_slot >= EFW_MAX_MODULES ||
+        slot->def.ctx != (void *)&g_module_scheduler_bindings[binding_slot]) {
         g_module_scheduler_handles[module_index] = 0u;
         module_scheduler_task_clear(module_index);
+        module_scheduler_binding_clear(module_index);
         return EFW_ERR_NOT_FOUND;
     }
     *out_handle = handle;
@@ -494,6 +605,7 @@ static void insert_module_sorted(const efw_module_ops_t *ops) {
 #if EFW_ENABLE_SCHEDULER
         g_module_scheduler_handles[i] = g_module_scheduler_handles[i - 1];
         g_module_scheduler_tasks[i] = g_module_scheduler_tasks[i - 1];
+        g_module_binding_slot[i] = g_module_binding_slot[i - 1];
 #endif
     }
     g_modules[pos] = ops;
@@ -501,8 +613,13 @@ static void insert_module_sorted(const efw_module_ops_t *ops) {
 #if EFW_ENABLE_SCHEDULER
     g_module_scheduler_handles[pos] = 0u;
     module_scheduler_task_clear(pos);
+    g_module_binding_slot[pos] = MODULE_BINDING_NONE;
 #endif
     g_module_n++;
+#if EFW_ENABLE_SCHEDULER
+    module_scheduler_refresh_binding_indices();
+#endif
+    g_module_order_dirty = true;
 }
 
 /* ====== 初始化 + 注册 ====== */
@@ -517,6 +634,8 @@ efw_status_t efw_module_registry_init(void) {
     s = module_registry_require_resettable();
     if (s != EFW_OK) return module_execution_end(false, s);
     g_modules = g_module_default_pool; g_module_cap = EFW_MAX_MODULES; g_module_n = 0;
+    g_module_order_n = 0u;
+    g_module_order_dirty = true;
     atomic_store_explicit(&g_module_poll_dispatching, 0u, memory_order_release);
     atomic_store_explicit(&g_module_enumerating, 0u, memory_order_release);
     g_module_fault_policy = (efw_platform_fault_policy_t){ 0 };
@@ -527,6 +646,9 @@ efw_status_t efw_module_registry_init(void) {
         module_scheduler_task_clear(i);
 #endif
     }
+#if EFW_ENABLE_SCHEDULER
+    module_scheduler_bindings_reset();
+#endif
     s = efw_handle_registry_init(&g_module_handles, g_module_handle_slots,
                                  EFW_MAX_MODULES, EFW_HANDLE_TAG_MODULE);
     return module_execution_end(false, s);
@@ -545,6 +667,8 @@ efw_status_t efw_module_registry_init_pool(const efw_module_ops_t **pool, size_t
     g_modules = pool;
     g_module_cap = capacity;
     g_module_n = 0;
+    g_module_order_n = 0u;
+    g_module_order_dirty = true;
     atomic_store_explicit(&g_module_poll_dispatching, 0u, memory_order_release);
     atomic_store_explicit(&g_module_enumerating, 0u, memory_order_release);
     g_module_fault_policy = (efw_platform_fault_policy_t){ 0 };
@@ -555,6 +679,9 @@ efw_status_t efw_module_registry_init_pool(const efw_module_ops_t **pool, size_t
         module_scheduler_task_clear(i);
 #endif
     }
+#if EFW_ENABLE_SCHEDULER
+    module_scheduler_bindings_reset();
+#endif
     s = efw_handle_registry_init(&g_module_handles, g_module_handle_slots,
                                  EFW_MAX_MODULES, EFW_HANDLE_TAG_MODULE);
     return module_execution_end(false, s);
@@ -590,9 +717,14 @@ efw_status_t efw_module_register(const efw_module_ops_t *ops) {
         (uint32_t)ops->type > (uint32_t)EFW_MODULE_CUSTOM) {
         return module_execution_end(false, EFW_ERR_INVALID);
     }
-    for (size_t i = 0; i < g_module_n; ++i)
+    for (size_t i = 0; i < g_module_n; ++i) {
         if (efw_name_eq(g_modules[i]->name, ops->name))
             return module_execution_end(false, EFW_ERR_ALREADY_EXISTS);
+        /* Handle slots are one per object: a second name would share the
+         * slot and make either unregister invalidate both. */
+        if (g_modules[i] == ops)
+            return module_execution_end(false, EFW_ERR_ALREADY_EXISTS);
+    }
     if (g_module_n >= g_module_cap) return module_execution_end(false, EFW_ERR_FULL);
     efw_status_t handle_status = efw_handle_registry_attach(&g_module_handles, ops);
     if (handle_status != EFW_OK) return module_execution_end(false, handle_status);
@@ -635,14 +767,16 @@ efw_status_t efw_module_add_dependency(const char *dependent_name,
     s = efw_dependency_add(EFW_DEPENDENCY_MODULE, dependent_name,
                            EFW_DEPENDENCY_MODULE, dependency_name);
     if (s != EFW_OK) return module_execution_end(false, s);
+    g_module_order_dirty = true;
 #if EFW_ENABLE_SCHEDULER
     s = module_scheduler_sync_order();
 #else
-    s = module_build_execution_order();
+    s = module_ensure_execution_order();
 #endif
     if (s != EFW_OK) {
         (void)efw_dependency_remove(EFW_DEPENDENCY_MODULE, dependent_name,
                                      EFW_DEPENDENCY_MODULE, dependency_name);
+        g_module_order_dirty = true;
         return module_execution_end(false, s);
     }
     return module_execution_end(false, EFW_OK);
@@ -670,12 +804,14 @@ efw_status_t efw_module_remove_dependency(const char *dependent_name,
     if (s != EFW_OK) return module_execution_end(false, s);
     s = efw_dependency_remove(EFW_DEPENDENCY_MODULE, dependent->name,
                               EFW_DEPENDENCY_MODULE, dependency->name);
+    if (s == EFW_OK) g_module_order_dirty = true;
 #if EFW_ENABLE_SCHEDULER
     if (s == EFW_OK) {
         s = module_scheduler_sync_order();
         if (s != EFW_OK) {
             (void)efw_dependency_add(EFW_DEPENDENCY_MODULE, dependent->name,
                                      EFW_DEPENDENCY_MODULE, dependency->name);
+            g_module_order_dirty = true;
         }
     }
 #endif
@@ -770,19 +906,26 @@ efw_status_t efw_module_unregister(const char *name) {
             }
             (void)efw_dependency_remove_for_dependent(EFW_DEPENDENCY_MODULE, name);
             (void)efw_handle_registry_detach(&g_module_handles, g_modules[i]);
+#if EFW_ENABLE_SCHEDULER
+            module_scheduler_binding_clear(i);
+#endif
             for (size_t j = i; j < g_module_n - 1; ++j) {
                 g_modules[j] = g_modules[j + 1];
                 g_module_states[j] = g_module_states[j + 1];
 #if EFW_ENABLE_SCHEDULER
                 g_module_scheduler_handles[j] = g_module_scheduler_handles[j + 1];
                 g_module_scheduler_tasks[j] = g_module_scheduler_tasks[j + 1];
+                g_module_binding_slot[j] = g_module_binding_slot[j + 1];
 #endif
             }
             g_module_n--;
+            g_module_order_dirty = true;
             g_module_states[g_module_n] = EFW_MODULE_STATE_REGISTERED;
 #if EFW_ENABLE_SCHEDULER
             g_module_scheduler_handles[g_module_n] = 0u;
             module_scheduler_task_clear(g_module_n);
+            g_module_binding_slot[g_module_n] = MODULE_BINDING_NONE;
+            module_scheduler_refresh_binding_indices();
 #endif
             return module_execution_end(false, EFW_OK);
         }
@@ -939,7 +1082,7 @@ efw_status_t efw_module_init_all(void) {
     if (lifecycle_status != EFW_OK) return lifecycle_status;
     lifecycle_status = module_execution_begin(false);
     if (lifecycle_status != EFW_OK) return lifecycle_status;
-    lifecycle_status = module_build_execution_order();
+    lifecycle_status = module_ensure_execution_order();
     if (lifecycle_status != EFW_OK) {
         return module_execution_end(false, lifecycle_status);
     }
@@ -960,7 +1103,7 @@ efw_status_t efw_module_start_all(void) {
     if (lifecycle_status != EFW_OK) return lifecycle_status;
     lifecycle_status = module_execution_begin(false);
     if (lifecycle_status != EFW_OK) return lifecycle_status;
-    lifecycle_status = module_build_execution_order();
+    lifecycle_status = module_ensure_execution_order();
     if (lifecycle_status != EFW_OK) {
         return module_execution_end(false, lifecycle_status);
     }
@@ -981,7 +1124,7 @@ efw_status_t efw_module_poll_all(void) {
     if (lifecycle_status != EFW_OK) return lifecycle_status;
     lifecycle_status = module_execution_begin(true);
     if (lifecycle_status != EFW_OK) return lifecycle_status;
-    lifecycle_status = module_build_execution_order();
+    lifecycle_status = module_ensure_execution_order();
     if (lifecycle_status != EFW_OK) {
         return module_execution_end(true, lifecycle_status);
     }
@@ -990,15 +1133,19 @@ efw_status_t efw_module_poll_all(void) {
         efw_status_t s;
 #if EFW_ENABLE_SCHEDULER
         efw_scheduler_handle_t scheduler_handle;
-        s = module_find_scheduler_binding(g_modules[i], &scheduler_handle);
-        if (s == EFW_OK) continue;
-        if (s != EFW_ERR_NOT_FOUND) {
-            if (first_err == EFW_OK) {
-                first_err = s;
-                efw_diag_set(s, "module", g_modules[i]->name,
-                             "scheduler-owned poll lookup failed");
+        /* The O(1) handle check avoids the O(n) name/index lookup for the
+         * common case: a Module without a Scheduler bridge. */
+        if (g_module_scheduler_handles[i] != 0u) {
+            s = module_find_scheduler_binding(g_modules[i], &scheduler_handle);
+            if (s == EFW_OK) continue;
+            if (s != EFW_ERR_NOT_FOUND) {
+                if (first_err == EFW_OK) {
+                    first_err = s;
+                    efw_diag_set(s, "module", g_modules[i]->name,
+                                 "scheduler-owned poll lookup failed");
+                }
+                continue;
             }
-            continue;
         }
 #endif
         s = module_poll_at(i, false, true);
@@ -1011,6 +1158,23 @@ efw_status_t efw_module_poll_all(void) {
 }
 
 #if EFW_ENABLE_SCHEDULER
+/* Roll back a partially configured bridge.  A concurrent tick can make the
+ * Scheduler refuse the unregister (NOT_READY); in that case keep the paused
+ * task, binding and handle intact so the Module API can retry later.  Never
+ * clear Module state while the Scheduler still owns a live task. */
+static void module_scheduler_rollback(size_t module_index)
+{
+    efw_status_t unregister_status;
+
+    if (module_index >= g_module_n) return;
+    unregister_status = efw_scheduler_unregister(g_modules[module_index]->name);
+    if (unregister_status == EFW_OK || unregister_status == EFW_ERR_NOT_FOUND) {
+        module_scheduler_task_clear(module_index);
+        module_scheduler_binding_clear(module_index);
+        g_module_scheduler_handles[module_index] = 0u;
+    }
+}
+
 static efw_status_t module_register_scheduler_task(
     const efw_module_ops_t *module,
     const efw_module_config_t *schedule,
@@ -1019,6 +1183,7 @@ static efw_status_t module_register_scheduler_task(
     const efw_module_config_t *policy;
     size_t module_index;
     efw_scheduler_task_descriptor_t *task;
+    module_scheduler_binding_t *binding;
     efw_status_t s;
 
     *out_handle = 0u;
@@ -1036,12 +1201,14 @@ static efw_status_t module_register_scheduler_task(
         if (s == EFW_OK) return EFW_ERR_ALREADY_EXISTS;
         if (s != EFW_ERR_NOT_FOUND) return s;
     }
+    s = module_scheduler_binding_ensure(module_index, &binding);
+    if (s != EFW_OK) return s;
 
     task = &g_module_scheduler_tasks[module_index];
     memset(task, 0, sizeof(*task));
     task->name = module->name;
     task->fn = module_scheduler_poll;
-    task->ctx = (void *)module;
+    task->ctx = binding;
     task->config.period_ms = policy->period_ms;
     task->config.deadline_ms = policy->deadline_ms;
     task->config.budget_us = policy->budget_us;
@@ -1049,38 +1216,34 @@ static efw_status_t module_register_scheduler_task(
     task->config.overrun_policy = policy->overrun_policy;
     task->config.callback_failure_policy = policy->callback_failure_policy;
 
-    s = efw_scheduler_register_descriptor(task);
+    s = efw_scheduler_register_descriptor_paused(task);
     if (s != EFW_OK) {
         module_scheduler_task_clear(module_index);
+        module_scheduler_binding_clear(module_index);
         return s;
     }
     s = efw_scheduler_get_handle(module->name, out_handle);
     if (s != EFW_OK) {
-        (void)efw_scheduler_unregister(module->name);
-        module_scheduler_task_clear(module_index);
+        module_scheduler_rollback(module_index);
         *out_handle = 0u;
         return s;
     }
+    /* Publish the handle before the remaining fallible steps: the rollback
+     * helper needs it to find and remove the task, even when a concurrent
+     * tick makes the first unregister attempt return NOT_READY. */
+    g_module_scheduler_handles[module_index] = *out_handle;
     s = efw_dependency_add(EFW_DEPENDENCY_SCHEDULER, module->name,
                            EFW_DEPENDENCY_MODULE, module->name);
     if (s != EFW_OK) {
-        (void)efw_scheduler_unregister(module->name);
-        module_scheduler_task_clear(module_index);
+        module_scheduler_rollback(module_index);
         *out_handle = 0u;
         return s;
     }
-    g_module_scheduler_handles[module_index] = *out_handle;
     s = module_scheduler_set_active(module,
                                     g_module_states[module_index] == EFW_MODULE_STATE_STARTED);
     if (s == EFW_OK) s = module_scheduler_sync_order();
     if (s != EFW_OK) {
-        (void)efw_dependency_remove(EFW_DEPENDENCY_SCHEDULER,
-                                     module->name,
-                                     EFW_DEPENDENCY_MODULE,
-                                     module->name);
-        (void)efw_scheduler_unregister(module->name);
-        module_scheduler_task_clear(module_index);
-        g_module_scheduler_handles[module_index] = 0u;
+        module_scheduler_rollback(module_index);
         *out_handle = 0u;
         return s;
     }
@@ -1134,7 +1297,7 @@ efw_status_t efw_module_unregister_scheduler_task(const char *name)
     {
         const efw_module_ops_t *module;
         efw_scheduler_handle_t handle;
-        size_t module_index;
+        size_t module_index = 0u;
         s = efw_module_get(name, &module);
         if (s != EFW_OK) return module_execution_end(false, s);
         s = module_find_scheduler_binding(module, &handle);
@@ -1147,6 +1310,7 @@ efw_status_t efw_module_unregister_scheduler_task(const char *name)
         if (s == EFW_OK) {
             g_module_scheduler_handles[module_index] = 0u;
             module_scheduler_task_clear(module_index);
+            module_scheduler_binding_clear(module_index);
         }
         return module_execution_end(false, s);
     }
@@ -1160,7 +1324,7 @@ efw_status_t efw_module_stop_all(void) {
     lifecycle_status = module_execution_begin(false);
     if (lifecycle_status != EFW_OK) return lifecycle_status;
 
-    lifecycle_status = module_build_execution_order();
+    lifecycle_status = module_ensure_execution_order();
     if (lifecycle_status != EFW_OK) {
         return module_execution_end(false, lifecycle_status);
     }

@@ -55,7 +55,7 @@
 #undef same_name
 #endif
 
-#if EFW_ENABLE_HAL && EFW_ENABLE_COMM
+#if EFW_ENABLE_HAL || EFW_ENABLE_COMM
 #include "io/io_registry.c"
 #endif
 

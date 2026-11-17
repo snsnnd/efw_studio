@@ -33,11 +33,11 @@ efw_status_t efw_motor_write_handle(efw_actuator_handle_t handle,
 efw_status_t efw_motor_set_speed_handle(efw_actuator_handle_t handle, float speed);
 /** @brief 停止电机。 */
 efw_status_t efw_motor_stop_handle(efw_actuator_handle_t handle);
-/** @brief 差速驱动（无速度限制）。 */
+/** @brief 差速驱动（无速度限制）：left = base + turn, right = base - turn，turn>0 为右转。 */
 efw_status_t efw_motor_set_diff_handle(efw_actuator_handle_t left_motor,
                                        efw_actuator_handle_t right_motor,
                                        float base_speed, float turn);
-/** @brief 限速差速驱动，每轮速度被钳位到 [min_speed, max_speed]。 */
+/** @brief 限速差速驱动，每轮速度被钳位到 [min_speed, max_speed]；turn>0 为右转。 */
 efw_status_t efw_motor_set_diff_limited_handle(efw_actuator_handle_t left_motor,
                                                efw_actuator_handle_t right_motor,
                                                float base_speed, float turn,

@@ -247,6 +247,14 @@ int main(void)
     CHECK(fake_last_action == EFW_PLATFORM_FAULT_SAFE_STATE);
     CHECK(app_observer_calls == 1u);
     CHECK(action_sequence < observer_sequence);
+
+    /* Caller-usage errors are not runtime faults: a NULL app argument must
+     * not fire the configured WATCHDOG/RESET action or its observer. */
+    reset_fault_counters();
+    CHECK(efw_app_prepare(0, app_failing_step) == EFW_ERR_INVALID);
+    CHECK(fake_action_calls == 0u);
+    CHECK(app_observer_calls == 0u);
+
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) == EFW_OK);
     CHECK(efw_app_set_fault_policy(0) == EFW_ERR_FROZEN);
     return 0;
