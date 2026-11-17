@@ -80,7 +80,7 @@
 | --- | --- | --- |
 | `project.create` | `path`（绝对路径）, `name` | 在空目录建 `efw.json`（`{"version":1,"name":...}`）+ 空 `src/`、`board/`；返回 `project.open` 同构结果 |
 | `project.import` | `path` | 接受 STM32 工程目录、`.ioc` 或 `.uvprojx`；原地新增 `efw.json`，记录 CubeMX/Keil 元数据、源码根目录和头文件搜索路径，不复制或改写原工程文件；已有 `efw.json` → `CONFLICT` |
-| `project.open` | `path` | `{path, name, model, model_version, mode, revision, files, directories, functions, types, index, platform?}`；`mode` 为 `legacy`（v1）、`v2` 或 `unsupported`，界面据此选择生成路径；普通项目扫描 `src/`、`board/`，导入项目按 `platform.source_roots` 扫描；`functions` 默认只扫描导入项目的 `Core`/自定义目录，排除 HAL/启动库目录，并包含 `@efw.property` 的源码当前值；`types` 是命名 `struct`/`union` 字段的源码事实索引；`index.fresh=false` 表示后台正在刷新 `pending` 文件 |
+| `project.open` | `path` | `{path, name, model, model_version, mode, layout, layout_revision, layout_error, layout_warnings, capabilities, revision, files, directories, functions, types, index, platform?}`；`mode` 为 `legacy`（v1）、`v2` 或 `unsupported`，界面据此选择生成路径；v2 的 `layout` 不参与检查/生成；普通项目扫描 `src/`、`board/`，导入项目按 `platform.source_roots` 扫描；`functions` 默认只扫描导入项目的 `Core`/自定义目录，排除 HAL/启动库目录，并包含 `@efw.property` 的源码当前值；`types` 是命名 `struct`/`union` 字段的源码事实索引；`index.fresh=false` 表示后台正在刷新 `pending` 文件 |
 | `project.ensure_dir` | `path`, `name` | 在 `src/` 或 `board/` 下创建源码目录，返回 `{name, directories}`；模块卡片使用 `src/<module_id>/` 作为自己的函数作用域 |
 | `project.analyze` | `path`, `model` | `{ok, hash, diagnostics[], functions, types, runtime_manifest}`；先等待源码索引刷新，再校验 `efw.json` 结构（§6.1）+ C 函数签名扫描（§6.6）；`runtime_manifest` 只包含生成 task/topic 的模型级只读描述，不持有生成 C 指针或 EFW handle；`hash` 是 model 的 canonical JSON sha256 前 12 位；C 签名诊断附带 `file`/`line` 供点击跳转 |
 | `project.search` | `path`, `query`, `regex?`, `case_sensitive?` | `{files: [{name, matches: [{line, col, len, text}]}], total, truncated}`；范围 = `efw.json` + `src/`、`board/` 全部源码，逐行匹配；默认大小写不敏感的字面量搜索；单文件 50 条、全项目 500 条封顶（`truncated` 标记） |
@@ -90,6 +90,7 @@
 | `project.migrate.preview` | `path`, `context?`, `defines?` | `MigrationReport`；候选模型/布局、blocker、token，无写盘 |
 | `project.migrate.commit` | `path`, `token`, `operation_id`, `context?`, `defines?` | 复用 M4 备份/原子写/回滚/幂等；返回 `ApplyReport` |
 | `blueprint.check` | `path` | 仅 v2：`{ok, input_fingerprint, semantic_hash, diagnostics, resolved, plan}`；不调用 legacy analyze，无写盘 |
+| `blueprint.save` | `path`, `operation_id`, `model`, `layout?`, `revisions` | 双文件 revision 校验与 journal 事务；未知字段原样保存；返回新 revision 与保存后分析；分析失败不回滚文件 |
 | `generate.v2.preview` | `path` | v2 编译预览：`{ok, token, files:[{name,sha256,content}], diagnostics}`；失败零文件零 token |
 | `generate.v2.commit` | `path`, `token`, `operation_id` | 重新编译并校验 token 后原子写入 `generated/`；`.efw/generations/` 幂等记录，失败恢复旧字节 |
 | `build.run` | `path` | `{session}` 立即返回；cmake 配置+构建子进程，日志经事件流实时推送：`build.start` / `build.log` / `build.done{ok,code}`；已有构建进行中 → `CONFLICT`；无 generated/CMakeLists.txt → `NOT_FOUND`；缺工具链 → `TOOLING` |
@@ -111,6 +112,7 @@
 | `BAD_METHOD` | 未知方法 | 输出面板（属开发期错误） |
 | `BAD_PARAMS` | 参数缺失/类型错 | 输出面板 |
 | `NEEDS_MIGRATION` | v1 工程调用了 v2-only 方法 | 显示迁移入口；不隐式迁移、不回退 legacy |
+| `TRANSACTION_PENDING` | 项目写事务未完成或写锁被占用 | 保留草稿，提示用新 operation_id 重试；需人工处理 stale lock |
 | `TOOLING` | 本机缺构建工具链（如 cmake） | 输出面板提示安装办法 |
 | `INTERNAL` | 未预期异常（栈已写 stderr） | 输出面板 |
 

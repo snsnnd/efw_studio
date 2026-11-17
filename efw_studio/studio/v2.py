@@ -7,10 +7,12 @@ from typing import Mapping
 
 from efw_studio.compiler.api import Diagnostic
 from efw_studio.compiler.pipeline import check_project
-from efw_studio.fsutil import ServiceError
+from efw_studio.fsutil import ServiceError, json_text
 from efw_studio.migration.apply import apply_migration
 from efw_studio.migration.dryrun import plan_migration
 from efw_studio.project import project_root
+from efw_studio.studio.layout import validate_for_save
+from efw_studio.studio.transaction import FileWrite, TransactionError, write_files
 
 API_VERSION = 2
 STUDIO_V2_METHODS = (
@@ -18,6 +20,7 @@ STUDIO_V2_METHODS = (
     "project.migrate.preview",
     "project.migrate.commit",
     "blueprint.check",
+    "blueprint.save",
     "generate.v2.preview",
     "generate.v2.commit",
 )
@@ -87,6 +90,70 @@ def blueprint_check(path: str) -> dict:
         "resolved": checked.graph.as_dict() if checked.graph is not None else None,
         "plan": checked.plan,
     }
+
+
+def blueprint_save(
+    path: str,
+    operation_id: str,
+    model: Mapping[str, object],
+    revisions: Mapping[str, object],
+    layout: Mapping[str, object] | None = None,
+) -> dict:
+    """可恢复地保存 v2 模型与布局；分析失败不回滚已保存文件。"""
+    root = _root(path)
+    disk_version = _version(_model(root))
+    if disk_version != 2:
+        raise ServiceError("NEEDS_MIGRATION", "该工程仍是 v1：请先迁移到 v2")
+    if not isinstance(model, Mapping):
+        raise ServiceError("BAD_PARAMS", "model 必须是 JSON 对象")
+    if not isinstance(revisions, Mapping) or not isinstance(revisions.get("model"), str):
+        raise ServiceError("BAD_PARAMS", "revisions.model 必须是字符串")
+    if model.get("version") != 2:
+        raise ServiceError("BAD_PARAMS", "保存的 model.version 必须是 2")
+    writes = [FileWrite("efw.json", _encode(model), revisions["model"])]
+    if layout is not None:
+        if not isinstance(layout, Mapping):
+            raise ServiceError("BAD_PARAMS", "layout 必须是 JSON 对象")
+        layout_revision = revisions.get("layout")
+        if not isinstance(layout_revision, str):
+            raise ServiceError("BAD_PARAMS", "写入 layout 时必须提供 revisions.layout")
+        try:
+            checked_layout = validate_for_save(layout, model)
+        except ValueError as error:
+            raise ServiceError("BAD_PARAMS", str(error)) from error
+        writes.append(FileWrite("layout.json", _encode(checked_layout), layout_revision))
+    try:
+        result = write_files(
+            root,
+            operation_id=operation_id,
+            method="blueprint.save",
+            payload={"model": model, "layout": layout, "revisions": dict(revisions)},
+            writes=writes,
+        )
+    except TransactionError as error:
+        raise ServiceError(error.code, str(error)) from error
+
+    analysis = None
+    analysis_error = None
+    try:
+        analysis = blueprint_check(str(root))
+    except ServiceError as error:
+        analysis_error = {"code": error.code, "message": str(error)}
+    return {
+        "saved": True,
+        "operation_id": operation_id,
+        "revisions": dict(result.revisions),
+        "analysis": analysis,
+        "replayed": result.replayed,
+        **({"analysis_error": analysis_error} if analysis_error else {}),
+    }
+
+
+def _encode(value: object) -> bytes:
+    try:
+        return json_text(value).encode("utf-8")
+    except (TypeError, ValueError) as error:
+        raise ServiceError("BAD_PARAMS", f"保存内容无法序列化：{error}") from error
 
 
 def _root(path: str) -> Path:

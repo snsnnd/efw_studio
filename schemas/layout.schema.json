@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://efw.studio/schemas/layout.schema.json",
+  "title": "BlueprintLayout",
+  "description": "蓝图布局：只保存画布坐标、折叠与视图，不参与检查或生成。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "nodes", "views"],
+  "properties": {
+    "version": { "const": 1 },
+    "nodes": {
+      "type": "object",
+      "maxProperties": 4096,
+      "additionalProperties": { "$ref": "#/$defs/nodeLayout" }
+    },
+    "views": {
+      "type": "object",
+      "maxProperties": 256,
+      "additionalProperties": { "$ref": "#/$defs/viewLayout" }
+    }
+  },
+  "$defs": {
+    "nodeLayout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "collapsed": { "type": "boolean" }
+      }
+    },
+    "viewLayout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tx", "ty", "scale"],
+      "properties": {
+        "tx": { "type": "number" },
+        "ty": { "type": "number" },
+        "scale": { "type": "number", "minimum": 0.1, "maximum": 4 }
+      }
+    }
+  }
+}

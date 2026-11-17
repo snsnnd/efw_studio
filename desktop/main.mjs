@@ -16,7 +16,7 @@ const METHODS = new Set([
   'file.read', 'file.write',
   'generate.preview', 'generate.commit', 'build.run',
   'service.capabilities', 'project.migrate.preview', 'project.migrate.commit',
-  'blueprint.check', 'generate.v2.preview', 'generate.v2.commit',
+  'blueprint.check', 'blueprint.save', 'generate.v2.preview', 'generate.v2.commit',
 ]);
 
 let backend = null;

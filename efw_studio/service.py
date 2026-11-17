@@ -43,6 +43,7 @@ class Service:
             "project.migrate.preview": studio_v2.migrate_preview,
             "project.migrate.commit": studio_v2.migrate_commit,
             "blueprint.check": studio_v2.blueprint_check,
+            "blueprint.save": studio_v2.blueprint_save,
             "generate.v2.preview": v2_generate.preview,
             "generate.v2.commit": v2_generate.commit,
             "build.run": self.build_run,

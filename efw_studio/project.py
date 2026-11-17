@@ -455,6 +455,24 @@ def open_project(path: str) -> dict:
     version = model.get("version")
     model_version = version if isinstance(version, int) and not isinstance(version, bool) else None
     mode = "v2" if model_version == 2 else "legacy" if model_version == 1 else "unsupported"
+    from .studio.layout import empty_layout, read_layout
+
+    layout_read = read_layout(root, model) if model_version == 2 else None
+    layout_view = (
+        {
+            "layout": layout_read.data,
+            "layout_revision": layout_read.revision,
+            "layout_error": layout_read.error,
+            "layout_warnings": list(layout_read.warnings),
+        }
+        if layout_read is not None
+        else {
+            "layout": empty_layout(),
+            "layout_revision": "",
+            "layout_error": None,
+            "layout_warnings": [],
+        }
+    )
     index = _index_snapshot(root, model)
     decls, defs = index["decls"], index["defs"]
     tree = _cached_project_tree(root, model)
@@ -465,6 +483,8 @@ def open_project(path: str) -> dict:
         "model": model,
         "model_version": model_version,
         "mode": mode,
+        **layout_view,
+        "capabilities": {"blueprint_save": model_version == 2, "layout": model_version == 2},
         "revision": revision_of(manifest.read_bytes()),
         "files": files,
         "directories": directories,
@@ -625,6 +645,8 @@ def _check_name(name: str, root: Path | None = None, model: object | None = None
         raise ServiceError("BAD_NAME", "文件名不能为空")
     if name == "efw.json":
         return
+    if name == "layout.json":
+        return
     if name.startswith("generated/"):
         if for_write:
             raise ServiceError("BAD_NAME", f"{name} 在 generated/ 下，归工具管理，请通过“生成”命令更新")
@@ -730,11 +752,11 @@ def write_file(path: str, name: str, content: str, rev: str) -> dict:
     target = safe_path(root, name)
     if not isinstance(content, str):
         raise ServiceError("BAD_PARAMS", "content 必须是字符串")
-    if name == "efw.json":
+    if name in ("efw.json", "layout.json"):
         try:
             json.loads(content)
         except json.JSONDecodeError as exc:
-            raise ServiceError("BAD_MODEL", f"efw.json 不是合法 JSON，已拒绝保存（第 {exc.lineno} 行第 {exc.colno} 列）") from exc
+            raise ServiceError("BAD_MODEL", f"{name} 不是合法 JSON，已拒绝保存（第 {exc.lineno} 行第 {exc.colno} 列）") from exc
     _check_template(name, content)
     if target.is_file():
         current_rev = revision_of(target.read_bytes())

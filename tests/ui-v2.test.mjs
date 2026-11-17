@@ -1,7 +1,7 @@
 // v2 Studio e2e：v1 迁移入口、迁移后 v2 计划/生成、v2 失败不触发 legacy。
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { mkdtempSync, rmSync, cpSync } from 'node:fs';
+import { mkdtempSync, rmSync, cpSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'vite';
@@ -141,6 +141,7 @@ test('v2 检查失败时不调用 legacy analyze/generate', async () => {
     { id: 'bad_link', kind: 'connection', channel: 'event', from: { node: 'ghost', port: 'run' }, to: { node: 'tick', port: 'run' } },
   ]);
   const path = await createProject('ui_v2_bad', bad);
+  writeFileSync(join(path, 'layout.json'), '{oops', 'utf8');
   const page = await browser.newPage();
   page.setDefaultTimeout(60000);
   const methods = [];
@@ -150,6 +151,8 @@ test('v2 检查失败时不调用 legacy analyze/generate', async () => {
   });
   await openProject(page, path);
   await page.waitForSelector('[data-id="v2-plan-panel"]');
+  await page.waitForSelector('[data-id="v2-layout-warning"]');
+  assert.ok((await page.locator('[data-id="v2-layout-warning"]').textContent()).includes('LAYOUT_INVALID'));
   await page.waitForFunction(() => {
     const text = document.querySelector('[data-id="v2-message"]')?.textContent ?? '';
     return text.includes('检查未通过') || text.includes('没有');

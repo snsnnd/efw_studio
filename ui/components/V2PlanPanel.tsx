@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { call, RpcError } from '../rpc';
-import type { V2Check, V2Commit, V2Preview } from '../types';
+import type { BlueprintLayout, LayoutWarning, V2Check, V2Commit, V2Preview } from '../types';
 
 interface Props {
   path: string;
   onGenerated: (generated: string[]) => void;
+  layout?: BlueprintLayout;
+  layoutError?: { code: string; message: string } | null;
+  layoutWarnings?: LayoutWarning[];
 }
 
 function operationId(): string {
@@ -13,7 +16,7 @@ function operationId(): string {
   return `generate-${Date.now().toString(36)}`;
 }
 
-export function V2PlanPanel({ path, onGenerated }: Props) {
+export function V2PlanPanel({ path, onGenerated, layoutError, layoutWarnings = [] }: Props) {
   const [checked, setChecked] = useState<V2Check | null>(null);
   const [preview, setPreview] = useState<V2Preview | null>(null);
   const [commit, setCommit] = useState<V2Commit | null>(null);
@@ -93,6 +96,16 @@ export function V2PlanPanel({ path, onGenerated }: Props) {
           {checked?.input_fingerprint && <span className="v2-token" title={checked.input_fingerprint}>fingerprint {checked.input_fingerprint.slice(0, 12)}…</span>}
         </div>
         {message && <p className="v2-message" data-id="v2-message">{message}</p>}
+        {(layoutError || layoutWarnings.length > 0) && (
+          <div className="v2-layout-warning" data-id="v2-layout-warning">
+            {layoutError && <p>{layoutError.code}：{layoutError.message}</p>}
+            {layoutWarnings.map((item) => (
+              <p key={`${item.code}-${item.node_id ?? item.message}`}>
+                {item.code}：{item.message}
+              </p>
+            ))}
+          </div>
+        )}
         {checked && (
           <>
             <div className="v2-stats" data-id="v2-stats">

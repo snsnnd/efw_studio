@@ -73,6 +73,37 @@ class StudioV2ServiceTest(unittest.TestCase):
         opened = open_project(str(self.root))
         self.assertEqual(opened["model_version"], 1)
         self.assertEqual(opened["mode"], "legacy")
+        self.assertEqual(opened["layout"], {"version": 1, "nodes": {}, "views": {}})
+        self.assertEqual(opened["layout_revision"], "")
+        self.assertFalse(opened["capabilities"]["layout"])
+
+    def test_v2_open_returns_layout_and_warnings(self) -> None:
+        write_v2(self.root)
+        (self.root / "layout.json").write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "nodes": {"tick": {"x": 10, "y": 20}, "ghost": {"x": 0, "y": 0}},
+                    "views": {"m": {"tx": 0, "ty": 0, "scale": 1}},
+                }
+            ),
+            encoding="utf-8",
+        )
+        opened = open_project(str(self.root))
+        self.assertEqual(opened["mode"], "v2")
+        self.assertEqual(opened["layout"]["nodes"], {"tick": {"x": 10.0, "y": 20.0}})
+        self.assertEqual(len(opened["layout_revision"]), 12)
+        self.assertIsNone(opened["layout_error"])
+        self.assertEqual([item["code"] for item in opened["layout_warnings"]], ["LAYOUT_NODE_UNKNOWN"])
+        self.assertTrue(opened["capabilities"]["blueprint_save"])
+
+    def test_v2_open_keeps_corrupt_layout_error(self) -> None:
+        write_v2(self.root)
+        (self.root / "layout.json").write_text("{oops", encoding="utf-8")
+        opened = open_project(str(self.root))
+        self.assertEqual(opened["layout"], {"version": 1, "nodes": {}, "views": {}})
+        self.assertEqual(opened["layout_error"]["code"], "LAYOUT_INVALID")
+        self.assertEqual(len(opened["layout_revision"]), 12)
 
     def test_v1_rejects_v2_only_methods(self) -> None:
         write_v1(self.root)

@@ -81,6 +81,11 @@ export interface Opened {
   model: Record<string, unknown>;
   model_version?: number | null;
   mode?: 'legacy' | 'v2' | 'unsupported';
+  layout?: BlueprintLayout;
+  layout_revision?: string;
+  layout_error?: { code: string; message: string } | null;
+  layout_warnings?: LayoutWarning[];
+  capabilities?: { blueprint_save?: boolean; layout?: boolean };
   revision: string;
   files: string[];
   directories: string[];
@@ -90,6 +95,14 @@ export interface Opened {
   index?: { fresh: boolean; pending: string[]; removed: string[] };
   platform?: PlatformInfo;
 }
+export interface LayoutNode { x: number; y: number; collapsed?: boolean }
+export interface LayoutView { tx: number; ty: number; scale: number }
+export interface BlueprintLayout {
+  version: 1;
+  nodes: Record<string, LayoutNode>;
+  views: Record<string, LayoutView>;
+}
+export interface LayoutWarning { code: string; message: string; node_id?: string }
 export interface FileData { name: string; content: string; revision: string }
 
 // ---- 蓝图 v2：迁移、检查与生成 DTO ----

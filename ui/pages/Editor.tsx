@@ -675,7 +675,13 @@ export default function Editor({ project }: { project: Opened }) {
               <MigrationPanel path={project.path} onMigrated={() => reload()} />
             ) : showBlueprint ? (
               v2Mode ? (
-                <V2PlanPanel path={project.path} onGenerated={(list) => { setGenerated(list); setFiles((all) => all); }} />
+                <V2PlanPanel
+                  path={project.path}
+                  layout={project.layout}
+                  layoutError={project.layout_error}
+                  layoutWarnings={project.layout_warnings}
+                  onGenerated={(list) => { setGenerated(list); setFiles((all) => all); }}
+                />
               ) : (
                 <Blueprint
                   model={modelRef.current as unknown as EfwModel}
