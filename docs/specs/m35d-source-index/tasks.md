@@ -33,6 +33,6 @@
 - [x] 更新 `docs/designs/blueprint-v2.md` §23.2 与 §9 context initial 状态。
 
 ## T7 全量门禁与提交
-- [ ] 运行 `tools\gate.py`，确认 tests/studio、tests/legacy、tests/compiler、tests/runtime、gen-types、catalog、golden 全部 PASS。
-- [ ] 只暂存本规格列出的文件；不触碰 `examples/**`、`efw/**`、`efw_studio/service.py`、前端与用户未提交文件。
-- [ ] 提交信息建议：`feat(source): verified toolchain index and context initializers`。
+- [x] 运行 `tools\gate.py`，确认 tests/studio、tests/legacy、tests/compiler、tests/runtime、gen-types、catalog、golden 全部 PASS。
+- [x] 只暂存本规格列出的文件；不触碰 `examples/**`、`efw/**`、`efw_studio/service.py`、前端与用户未提交文件。
+- [x] 提交信息建议：`feat(source): verified toolchain index and context initializers`。
