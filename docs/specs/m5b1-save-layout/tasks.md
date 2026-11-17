@@ -31,7 +31,7 @@
 - [x] 验证：`npm run typecheck`；`tests/ui-v2.test.mjs` 断言损坏布局警告可见。
 
 ## T6 文档、门禁与提交
-- [ ] 更新 `docs/ARCHITECTURE.md`（blueprint.save、layout、错误码）与 `docs/designs/blueprint-v2.md` 的 B1 状态。
-- [ ] 运行 `npm run typecheck`、`tools/gen_types.py --check`、`tests/studio`、`tests/compiler`、`tests/bridge`、`tests/ui-v2`、`tools\gate.py`。
-- [ ] 只暂存本规格列出的文件；保留 `service.py`、`desktop/main.mjs` 中用户已有改动。
-- [ ] 提交信息建议：`feat(studio): layout contract and blueprint save transaction`。
+- [x] 更新 `docs/ARCHITECTURE.md`（blueprint.save、layout、错误码）与 `docs/designs/blueprint-v2.md` 的 B1 状态。
+- [x] 运行 `npm run typecheck`、`tools/gen_types.py --check`、`tests/studio`、`tests/compiler`、`tests/bridge`、`tests/ui-v2`、`tools\gate.py`。
+- [x] 只暂存本规格列出的文件；保留 `service.py`、`desktop/main.mjs` 中用户已有改动。
+- [x] 提交信息建议：`feat(studio): layout contract and blueprint save transaction`。
