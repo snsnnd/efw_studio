@@ -38,6 +38,6 @@
 - [x] 手工验证：迁移 `component_binding_demo` 副本后 UI 进入 v2 模式；v1 工程仍走 legacy 且显示迁移入口。
 
 ## T7 全量门禁与提交
-- [ ] 运行 `tools\gate.py`，确认 studio/legacy/compiler/runtime/gen-types/catalog/golden 全部 PASS。
-- [ ] 只暂存本规格列出的文件；保留 `efw_studio/service.py`、`desktop/main.mjs`、`tools/bridge.mjs` 中用户已有改动并在其上追加。
-- [ ] 提交信息建议：`feat(studio): version-gated v2 check, migration and generation`。
+- [x] 运行 `tools\gate.py`，确认 studio/legacy/compiler/runtime/gen-types/catalog/golden 全部 PASS。
+- [x] 只暂存本规格列出的文件；保留 `efw_studio/service.py`、`desktop/main.mjs`、`tools/bridge.mjs` 中用户已有改动并在其上追加。
+- [x] 提交信息建议：`feat(studio): version-gated v2 check, migration and generation`。
