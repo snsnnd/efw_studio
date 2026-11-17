@@ -1,4 +1,5 @@
 #include "gpio.h"
+#include <stdint.h>
 
 /* 板级 LED：ATmega328P PB5（Arduino Uno 板载 LED）。 */
 

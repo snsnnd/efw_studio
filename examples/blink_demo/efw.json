@@ -9,7 +9,7 @@
       "x": 450,
       "y": 260,
       "props": {},
-      "source_dir": "src/mod1"
+      "source_dir": "src"
     },
     {
       "id": "task1",
@@ -24,7 +24,7 @@
       "type": "sensor.custom",
       "x": 100,
       "y": 170,
-      "props": {"read_fn": "", "scale": 1},
+      "props": {"read_fn": "read_light"},
       "parent": "mod1"
     },
     {
@@ -32,7 +32,7 @@
       "type": "processor.custom",
       "x": 370,
       "y": 170,
-      "props": {"run_fn": ""},
+      "props": {"run_fn": "process_light"},
       "parent": "mod1"
     },
     {
@@ -40,18 +40,7 @@
       "type": "actuator.custom",
       "x": 650,
       "y": 170,
-      "props": {"write_fn": ""},
-      "parent": "mod1"
-    },
-    {
-      "id": "pub1",
-      "type": "event.publisher",
-      "x": 650,
-      "y": 320,
-      "props": {
-        "topic": "",
-        "payload_type": "void"
-      },
+      "props": {"write_fn": "write_led"},
       "parent": "mod1"
     }
   ],
@@ -67,10 +56,6 @@
     {
       "from": "sensor1.done",
       "to": "proc1.run"
-    },
-    {
-      "from": "proc1.done",
-      "to": "pub1.in"
     },
     {
       "from": "proc1.done",
