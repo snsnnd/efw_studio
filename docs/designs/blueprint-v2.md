@@ -984,6 +984,14 @@ bindings.init/stop 只在有明确旧生命周期来源时转换，不能凭函�
 - 迁移不调用生成器修改 checked-in generated 成品；后续生成仍需独立预览确认。
 - 工程清单以实际发现的 `examples/**/efw.json` 加外部指定样本为准，不硬编码“5 个 demo”。无 efw.json 的 G431 命令工程只能作为运行时/HIL 样本，不能伪计为蓝图迁移成功。
 
+**实现状态（2026-11-17）**：`efw_studio/migration/apply.py` 已实现 `--apply --token --operation-id`：
+
+- token 覆盖模型、源码、注册表、context、有效构建上下文与工具链；apply 必须重复相同参数；
+- 原文件与既有 `layout.json` 备份到 `.efw/backups/<original-digest>/`，含 manifest 与原字节；同摘要复用，不同内容拒绝覆盖；
+- 原子写 `efw.json`/`layout.json`，随后重新 `load_snapshot + check_project`；写盘或检查失败时按原字节恢复，原本不存在的 `layout.json` 删除；
+- 完成后写 `.efw/migrations/<operation-id>.json`；相同 token/operation-id 返回 `already-applied`，v2 工程返回 `noop`；token 冲突、operation 冲突、`.efw/migrate.lock` 占用均不写盘；
+- apply 不生成、不构建、不烧录；真实样本副本验收见 `tests/compiler/test_migration_apply.py`。
+
 ---
 
 ## 13. 验证契约
@@ -1763,7 +1771,7 @@ class SourceIndexProvider(Protocol):
 - `efw_status_t` 必须从有效头文件确认，不能仅按拼写判定；scalar/record 也不能只按变量名字猜类型。
 - 实际宏/include/目标参数来自 §23.5；缺工具链返回 TOOLING，不伪装成“找不到函数”。解析内容不支持则返回 EFW0212，二者分开。
 - M2 保证 Host C11 子集；复杂 STM32 TU 先禁用其能力，只有预处理与签名 fixture 通过后才发布。将来替换为 Clang provider 不改变上述接口。
-- 2026-11-17 已落地首版 provider（`efw_studio/source/toolchain.py`）：GCC 兼容 `-std=c11 -fsyntax-only -aux-info`，只接受项目内文件；构建上下文来自 v2 `build.defines/extra_include_roots`、`platform.include_roots`，v1 读取 Keil `.uvprojx` 首个 `<Target>`；探测顺序 `EFW_CC` → `arm-none-eabi-gcc` → `gcc`，Windows 下经 WSL 调用。单 TU 编译失败回退 discovery 并 warn，不阻断其他 TU。struct 字段事实用 `-E -P` 预处理头文件后解析，只有预处理与解析都成功才 verified；`context.initial` 仅接受这些字段事实，生成 C99 指定初始化。
+- 2026-11-17 已落地首版 provider（`efw_studio/source/toolchain.py`）：GCC 兼容 `-std=c11 -fsyntax-only -aux-info`，只接受项目内文件；构建上下文来自 v2 `build.defines/extra_include_roots`、`platform.include_roots`，v1 读取 Keil `.uvprojx` 首个 `<Target>`；探测顺序 `EFW_CC` → `arm-none-eabi-gcc` → `gcc`，Windows 下经 WSL 调用。单 TU 编译失败回退 discovery 并 warn，不阻断其他 TU。模型引用的 record 头文件另以 `-x c` + stdin `#include` 作为独立 TU 索引，覆盖未被任何 `.c` 包含的 `static inline` 转换钩子。struct 字段事实用 `-E -P` 预处理头文件后解析，只有预处理与解析都成功才 verified；`context.initial` 仅接受这些字段事实，生成 C99 指定初始化。
 - 绑定事实不证明整个工程链接成功；仍需目标编译/链接，以及对使用类型的 sizeof/对齐约束检查。
 - 索引 deadline 固定默认 120 s，可由调用层选择更短等待；超时不接受旧快照。索引缓存是可重建工具数据，不计入“check 写入业务文件”。
 

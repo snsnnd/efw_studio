@@ -12,7 +12,7 @@ from typing import Iterable
 from efw_studio.c_parser import scan_source
 from efw_studio.compiler.api import EFW0212, Diagnostic, DiagnosticLocation, sort_diagnostics
 from efw_studio.source.snapshot import FunctionFact
-from efw_studio.source.toolchain import BuildContext, Toolchain, index_unit
+from efw_studio.source.toolchain import BuildContext, Toolchain, index_header_unit, index_unit
 
 _CONDITIONAL = re.compile(r"^[ \t]*#[ \t]*(if|ifdef|ifndef|elif|else|endif)\b", re.M)
 _SOURCE_FILE = "source"
@@ -48,6 +48,37 @@ def collect_facts(
             continue
         diagnostics.append(_warning(f"TU 无法用工具链索引：{path}", result.reason, path, result.detail))
         facts.extend(_legacy_facts(source))
+    return _dedupe(facts), tuple(sort_diagnostics(diagnostics))
+
+
+def collect_header_facts(
+    headers: Iterable[tuple[str, str]],
+    context: BuildContext | None = None,
+    project_root: Path | None = None,
+    toolchain: Toolchain | None = None,
+    *,
+    known_paths: Iterable[str] = (),
+    timeout: float = 20.0,
+) -> tuple[tuple[FunctionFact, ...], tuple[Diagnostic, ...]]:
+    """索引模型引用的头文件，补足未被任何 TU 包含的 static inline 函数。"""
+    if context is None or project_root is None or toolchain is None:
+        return (), ()
+    paths = set(known_paths)
+    facts: list[FunctionFact] = []
+    diagnostics: list[Diagnostic] = []
+    for path, _content in headers:
+        result = index_header_unit(
+            project_root,
+            path,
+            context,
+            toolchain,
+            known_paths=paths,
+            timeout=timeout,
+        )
+        if result.ok:
+            facts.extend(result.facts)
+            continue
+        diagnostics.append(_warning(f"头文件无法用工具链索引：{path}", result.reason, path, result.detail))
     return _dedupe(facts), tuple(sort_diagnostics(diagnostics))
 
 

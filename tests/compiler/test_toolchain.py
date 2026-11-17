@@ -7,18 +7,21 @@ import unittest
 from pathlib import Path
 
 from efw_studio.migration.dryrun import _source_paths
-from efw_studio.source.c_provider import collect_facts
+from efw_studio.source.c_provider import collect_facts, collect_header_facts
 from efw_studio.source.snapshot import read_source_files
 from efw_studio.source.toolchain import (
     build_context,
     collect_record_facts,
     detect_toolchain,
+    index_header_unit,
     parse_aux_info,
     read_keil_build,
+    referenced_record_headers,
 )
 
 REPO = Path(__file__).resolve().parents[2]
 DEMO = REPO / "examples" / "component_binding_demo"
+TRACKER = REPO / "examples" / "zhixianxunji" / "mishiduobao_f103"
 TOOL = detect_toolchain()
 
 AUX = """/* src/components.h:3:NC */ extern void read_temperature (SensorContext * ctx);
@@ -116,6 +119,72 @@ class ComponentDemoIndexTest(unittest.TestCase):
         self.assertEqual(sensor.confidence, "verified")
         self.assertEqual([field.name for field in sensor.fields], ["scale", "last_value"])
         self.assertEqual({field.value_type for field in sensor.fields}, {"f32"})
+
+
+@unittest.skipUnless(TOOL is not None, "没有可用的 C 工具链（EFW_CC/arm-none-eabi-gcc/gcc）")
+class HeaderIndexTest(unittest.TestCase):
+    def test_static_inline_functions_in_header_are_verified(self) -> None:
+        # WSL 进程退出后可能短暂占用 cwd；忽略清理错误避免 Windows 测试抖动。
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp)
+            (root / "inc").mkdir()
+            (root / "inc" / "hooks.h").write_text(
+                "static inline int hook(int value) { return value + 1; }\n",
+                encoding="utf-8",
+            )
+            context = build_context({"version": 2}, root)
+            result = index_header_unit(
+                root, "inc/hooks.h", context, TOOL, known_paths=("inc/hooks.h",)
+            )
+            self.assertTrue(result.ok, msg=result.detail)
+            hook = next(item for item in result.facts if item.name == "hook")
+            self.assertTrue(hook.definition)
+            self.assertEqual(hook.confidence, "verified")
+            self.assertEqual(hook.params, ("int",))
+
+    def test_uncompilable_header_reports_failure(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp)
+            (root / "broken.h").write_text("#error nope\n", encoding="utf-8")
+            context = build_context({"version": 2}, root)
+            result = index_header_unit(root, "broken.h", context, TOOL, known_paths=("broken.h",))
+            self.assertFalse(result.ok)
+            self.assertEqual(result.reason, "toolchain-compile-error")
+
+
+@unittest.skipUnless(TOOL is not None, "没有可用的 C 工具链（EFW_CC/arm-none-eabi-gcc/gcc）")
+class TrackerHeaderTest(unittest.TestCase):
+    def test_hook_functions_are_verified_from_payload_header(self) -> None:
+        model = json.loads((TRACKER / "efw.json").read_text(encoding="utf-8"))
+        files, diagnostics = read_source_files(TRACKER, _source_paths(TRACKER, model))
+        self.assertEqual(diagnostics, ())
+        headers = referenced_record_headers(model, files)
+        self.assertIn("Core/Inc/efw_messages.h", [path for path, _ in headers])
+        context = build_context(model, TRACKER)
+        facts, warnings = collect_header_facts(
+            headers,
+            context,
+            TRACKER,
+            TOOL,
+            known_paths={item.path for item in files},
+        )
+        self.assertEqual(warnings, ())
+        hooks = {
+            item.name
+            for item in facts
+            if item.definition and item.confidence == "verified" and item.name.startswith("Efw_")
+        }
+        self.assertEqual(
+            hooks,
+            {
+                "Efw_SensorSample_FromContext",
+                "Efw_SensorSample_ToContext",
+                "Efw_MotorCommand_FromContext",
+                "Efw_MotorCommand_ToContext",
+                "Efw_RobotStatus_FromContext",
+                "Efw_RobotStatus_ToContext",
+            },
+        )
 
 
 if __name__ == "__main__":

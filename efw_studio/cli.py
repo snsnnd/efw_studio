@@ -4,9 +4,10 @@
     python -m efw_studio.cli check <project>
     python -m efw_studio.cli generate <project> [--json]
     python -m efw_studio.cli migrate <project> --dry-run [--json]
+    python -m efw_studio.cli migrate <project> --apply --token <token> --operation-id <id> [--json]
     python -m efw_studio.cli inventory [root] [--json]
 
-退出码：0 通过/就绪，1 存在 error 诊断或迁移 blocker，2 输入/IO 错误。
+退出码：0 通过/就绪/已提交，1 存在 error 诊断、迁移 blocker 或 post-check 失败，2 输入/IO/冲突错误。
 """
 from __future__ import annotations
 
@@ -22,8 +23,9 @@ from efw_studio.compiler.canonical import digest
 from efw_studio.compiler.pipeline import check_project, compile_project
 from efw_studio.compiler.registry import load_registry
 from efw_studio.migration import plan_migration, scan_inventory
+from efw_studio.migration.apply import apply_migration
 from efw_studio.migration.dryrun import MigrationInputError
-from efw_studio.source.c_provider import collect_facts
+from efw_studio.source.c_provider import collect_facts, collect_header_facts
 from efw_studio.source.snapshot import build_index, read_source_files
 from efw_studio.source.toolchain import (
     build_context,
@@ -36,20 +38,24 @@ SOURCE_SUFFIXES = {".c", ".h"}
 
 
 def _source_paths(root: Path, model: dict) -> list[str]:
-    paths: list[str] = []
+    platform = model.get("platform")
+    platform = platform if isinstance(platform, dict) else {}
+    paths: set[str] = set()
+    roots = [item for item in platform.get("scan_roots") or () if isinstance(item, str)]
     for component in model.get("components") or ():
         if not isinstance(component, dict) or component.get("type") != "module":
             continue
         source_dir = component.get("source_dir")
-        if not isinstance(source_dir, str):
-            continue
-        directory = root / source_dir
+        if isinstance(source_dir, str):
+            roots.append(source_dir)
+    for relative in dict.fromkeys(roots):
+        directory = root / relative
         if not directory.is_dir():
             continue
         for item in sorted(directory.rglob("*")):
             if item.is_file() and item.suffix in SOURCE_SUFFIXES:
-                paths.append(item.relative_to(root).as_posix())
-    return sorted(set(paths))
+                paths.add(item.relative_to(root).as_posix())
+    return sorted(paths)
 
 
 def load_snapshot(project: Path) -> ProjectSnapshot:
@@ -61,6 +67,15 @@ def load_snapshot(project: Path) -> ProjectSnapshot:
     context = build_context(model, project)
     toolchain = detect_toolchain()
     facts, index_warnings = collect_facts(files, context, project, toolchain)
+    headers = referenced_record_headers(model, files)
+    header_facts, header_warnings = collect_header_facts(
+        headers,
+        context,
+        project,
+        toolchain,
+        known_paths={item.path for item in files},
+    )
+    facts = (*facts, *header_facts)
     build_hash = digest(
         [
             *[{"path": item.path, "sha256": item.sha256} for item in files],
@@ -68,10 +83,11 @@ def load_snapshot(project: Path) -> ProjectSnapshot:
             {"toolchain": toolchain.compiler_id if toolchain is not None else ""},
         ]
     )
-    records = collect_record_facts(project, referenced_record_headers(model, files), context, toolchain)
+    records = collect_record_facts(project, headers, context, toolchain)
     index = build_index(files, facts, build_hash, records)
-    if index_warnings:
-        index = replace(index, diagnostics=tuple(sort_diagnostics([*index.diagnostics, *index_warnings])))
+    warnings = (*index_warnings, *header_warnings)
+    if warnings:
+        index = replace(index, diagnostics=tuple(sort_diagnostics([*index.diagnostics, *warnings])))
     registry, _ = load_registry()
     platform = model.get("platform")
     return ProjectSnapshot(
@@ -118,9 +134,13 @@ def main(argv: list[str] | None = None) -> int:
         command = subparsers.add_parser(name)
         command.add_argument("project", help="包含 efw.json 的工程目录")
         command.add_argument("--json", action="store_true", help="输出机器可读结果")
-    migrate = subparsers.add_parser("migrate", help="v1 → v2 迁移预检")
+    migrate = subparsers.add_parser("migrate", help="v1 → v2 迁移预检与提交")
     migrate.add_argument("project", help="包含 efw.json 的工程目录")
-    migrate.add_argument("--dry-run", action="store_true", help="只生成候选模型与 blocker，不写盘")
+    mode = migrate.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--dry-run", action="store_true", help="只生成候选模型与 blocker，不写盘")
+    mode.add_argument("--apply", action="store_true", help="按 dry-run token 提交迁移，写入前先备份")
+    migrate.add_argument("--token", help="--apply 必需：dry-run 输出的迁移 token")
+    migrate.add_argument("--operation-id", help="--apply 必需：幂等操作 ID")
     migrate.add_argument("--json", action="store_true", help="输出机器可读结果")
     migrate.add_argument("--context-type", help="实例 context 或 record 转换上下文的 C 类型，如 SensorContext")
     migrate.add_argument("--context-header", help="上下文声明所在头文件，如 components.h")
@@ -195,9 +215,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _migrate(args) -> int:
-    if not args.dry_run:
-        print("当前只支持 --dry-run；apply 尚未实现，不会写任何工程文件", file=sys.stderr)
-        return 2
     context = None
     if bool(args.context_type) != bool(args.context_header):
         print("--context-type 与 --context-header 必须同时提供", file=sys.stderr)
@@ -216,6 +233,36 @@ def _migrate(args) -> int:
     if error is not None:
         print(error, file=sys.stderr)
         return 2
+    if args.apply:
+        if not args.token or not args.operation_id:
+            print("--apply 需要 --token 与 --operation-id", file=sys.stderr)
+            return 2
+        try:
+            applied = apply_migration(
+                Path(args.project),
+                token=args.token,
+                operation_id=args.operation_id,
+                context=context,
+                defines=defines,
+            )
+        except MigrationInputError as error:
+            print(f"无法读取工程：{error}", file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(applied.as_dict(), ensure_ascii=False, indent=2))
+        else:
+            print(f"迁移 apply {applied.project}")
+            print(
+                f"  status={applied.status}  operation_id={applied.operation_id}  "
+                f"check_ok={_yes(applied.check_ok)}"
+            )
+            if applied.backup:
+                print(f"  backup={applied.backup}")
+            for item in applied.files:
+                print(f"  {item['sha256']}  {item['path']}")
+            if not applied.ok:
+                _report(applied.diagnostics)
+        return applied.exit_code
     try:
         report = plan_migration(Path(args.project), context=context, defines=defines)
     except MigrationInputError as error:

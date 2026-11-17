@@ -229,6 +229,55 @@ def index_unit(
     timeout: float = 20.0,
 ) -> UnitIndex:
     """编译单个 TU 并解析 aux-info；失败时不产生 verified 事实。"""
+    return _run_aux(
+        project_root,
+        context,
+        toolchain,
+        source_args=(relative,),
+        input_text=None,
+        known_paths=known_paths,
+        timeout=timeout,
+        label=relative,
+    )
+
+
+def index_header_unit(
+    project_root: Path,
+    relative: str,
+    context: BuildContext,
+    toolchain: Toolchain,
+    *,
+    known_paths: Iterable[str] = (),
+    timeout: float = 20.0,
+) -> UnitIndex:
+    """把项目头文件当作独立 TU 编译，取得 ``static inline`` 函数事实。
+
+    模型引用的头文件不一定被任何 ``.c`` 包含；用 stdin 构造一个只 include
+    该头文件的探针 TU，仍由同一工具链与构建上下文完成语义检查。
+    """
+    return _run_aux(
+        project_root,
+        context,
+        toolchain,
+        source_args=("-x", "c", "-"),
+        input_text=f'#include "{relative}"\n',
+        known_paths=known_paths,
+        timeout=timeout,
+        label=f"header:{relative}",
+    )
+
+
+def _run_aux(
+    project_root: Path,
+    context: BuildContext,
+    toolchain: Toolchain,
+    *,
+    source_args: tuple[str, ...],
+    input_text: str | None,
+    known_paths: Iterable[str],
+    timeout: float,
+    label: str,
+) -> UnitIndex:
     argv = list(toolchain.argv)
     argv.append(f"-std={context.language or 'c11'}")
     argv.extend(context.define_args())
@@ -236,12 +285,13 @@ def index_unit(
     descriptor, aux_path = tempfile.mkstemp(prefix="efw_aux_", suffix=".txt")
     os.close(descriptor)
     aux_target = _wsl_path(aux_path) if toolchain.via_wsl else aux_path
-    argv.extend(["-fsyntax-only", "-aux-info", aux_target, relative])
+    argv.extend(["-fsyntax-only", "-aux-info", aux_target, *source_args])
 
     try:
         result = subprocess.run(
             argv,
             cwd=str(project_root),
+            input=input_text,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -250,7 +300,7 @@ def index_unit(
             check=False,
         )
     except subprocess.TimeoutExpired:
-        return UnitIndex(ok=False, reason="toolchain-timeout", detail=f"编译超时：{relative}")
+        return UnitIndex(ok=False, reason="toolchain-timeout", detail=f"编译超时：{label}")
     except OSError as exc:
         return UnitIndex(ok=False, reason="toolchain-unavailable", detail=str(exc))
 
@@ -414,6 +464,10 @@ def referenced_record_headers(
         context = component.get("context")
         if isinstance(context, Mapping) and isinstance(context.get("header"), str):
             values.append(context["header"])
+        props = component.get("props")
+        if isinstance(props, Mapping) and isinstance(props.get("payload_c_header"), str):
+            # v1 topic 载荷头文件：其转换钩子可能只在该头文件中定义。
+            values.append(props["payload_c_header"])
     result: list[tuple[str, str]] = []
     for value in dict.fromkeys(values):
         path = _resolve_header(value, by_path)

@@ -32,7 +32,7 @@ from efw_studio.compiler.canonical import digest
 from efw_studio.compiler.pipeline import check_project
 from efw_studio.compiler.registry import ResolvedRegistry, load_registry
 from efw_studio.compiler.schema import validate_model
-from efw_studio.source.c_provider import collect_facts
+from efw_studio.source.c_provider import collect_facts, collect_header_facts
 from efw_studio.source.snapshot import build_index, read_source_files
 from efw_studio.source.toolchain import (
     build_context,
@@ -130,6 +130,8 @@ def _assemble_token(
     v1_registry: object,
     v2_registry: ResolvedRegistry,
     context: Mapping[str, object] | None,
+    build: object,
+    toolchain_id: str,
 ) -> str:
     return digest(
         {
@@ -139,6 +141,8 @@ def _assemble_token(
             "v1_registry": v1_registry,
             "v2_registry": v2_registry.hash,
             "context": dict(context) if isinstance(context, Mapping) else None,
+            "build": build.as_dict() if hasattr(build, "as_dict") else build,
+            "toolchain": toolchain_id,
             "compiler": COMPILER_VERSION,
         }
     )
@@ -175,7 +179,8 @@ def plan_migration(
     files, source_diagnostics = read_source_files(root, _source_paths(root, model))
     build = build_context(model, root, defines)
     toolchain = detect_toolchain()
-    facts, index_warnings = collect_facts(files, build, root, toolchain)
+    base_facts, index_warnings = collect_facts(files, build, root, toolchain)
+    known_paths = {item.path for item in files}
     build_hash = digest(
         [
             *[{"path": item.path, "sha256": item.sha256} for item in files],
@@ -183,8 +188,21 @@ def plan_migration(
             {"toolchain": toolchain.compiler_id if toolchain is not None else ""},
         ]
     )
-    index = build_index(files, facts, build_hash)
-    token = _assemble_token(model, files, v1_registry, v2_registry, context)
+    headers = referenced_record_headers(model, files)
+    header_facts, header_warnings = collect_header_facts(
+        headers, build, root, toolchain, known_paths=known_paths
+    )
+    records = collect_record_facts(root, headers, build, toolchain)
+    index = build_index(files, (*base_facts, *header_facts), build_hash, records)
+    token = _assemble_token(
+        model,
+        files,
+        v1_registry,
+        v2_registry,
+        context,
+        build,
+        toolchain.compiler_id if toolchain is not None else "",
+    )
     version = model.get("version")
     counts = {"components_in": 0, "components_out": 0, "links_in": 0, "links_out": 0, "types": 0}
 
@@ -194,6 +212,7 @@ def plan_migration(
                 list(validate_model(model))
                 + list(registry_diagnostics)
                 + list(index_warnings)
+                + list(header_warnings)
                 + list(index.diagnostics)
             )
         )
@@ -232,12 +251,17 @@ def plan_migration(
 
     converter = _Converter(root, model, v1_registry, v2_registry, index, context)
     candidate, layout = converter.run()
-    records = collect_record_facts(root, referenced_record_headers(candidate, files), build, toolchain)
-    index = build_index(files, facts, build_hash, records)
+    headers = referenced_record_headers(candidate, files)
+    header_facts, header_warnings = collect_header_facts(
+        headers, build, root, toolchain, known_paths=known_paths
+    )
+    records = collect_record_facts(root, headers, build, toolchain)
+    index = build_index(files, (*base_facts, *header_facts), build_hash, records)
     diagnostics = (
         list(converter.diagnostics)
         + list(source_diagnostics)
         + list(index_warnings)
+        + list(header_warnings)
         + list(index.diagnostics)
         + list(registry_diagnostics)
     )
@@ -408,12 +432,14 @@ class _Converter:
         self.seen_links: set[tuple] = set()
         self.link_ids: dict[str, tuple] = {}
         self.wrapper: str | None = None
+        self.incoming_data_ports: dict[str, list[str]] = {}
 
     # ---- 入口 -------------------------------------------------------------
     def run(self) -> tuple[dict, dict]:
         self._check_top_level()
         self._prepare_components()
         self._index_topics()
+        self._collect_incoming_data_ports()
         for index, component in enumerate(self.components):
             self._convert_component(component, index)
         self._convert_links()
@@ -513,6 +539,36 @@ class _Converter:
         return payload
 
     # ---- 组件 -------------------------------------------------------------
+    def _collect_incoming_data_ports(self) -> None:
+        """记录进入通用适配件的真实 data 端口名，迁移时原样保留。"""
+        for link in self.original_links:
+            source = _split_endpoint(link.get("from"))
+            target = _split_endpoint(link.get("to"))
+            if source is None or target is None:
+                continue
+            if self._v1_output_channel(*source) != "data":
+                continue
+            node = self.by_id.get(target[0])
+            if not isinstance(node, Mapping) or node.get("type") not in DECLARABLE_ADAPTERS:
+                continue
+            ports = self.incoming_data_ports.setdefault(target[0], [])
+            if target[1] not in ports:
+                ports.append(target[1])
+
+    def _v1_output_channel(self, node_id: str, port_name: str) -> str | None:
+        node = self.by_id.get(node_id)
+        if not isinstance(node, Mapping):
+            return None
+        type_id = node.get("type")
+        if type_id == "module":
+            return self._module_projection_channel(node_id, port_name, "output")
+        behavior = self.v1_components.get(type_id) if isinstance(type_id, str) else None
+        behavior = behavior if isinstance(behavior, Mapping) else {}
+        for port in behavior.get("outputs") or ():
+            if isinstance(port, Mapping) and port.get("name") == port_name:
+                return str(port.get("channel"))
+        return None
+
     def _prepare_components(self) -> None:
         seen: set[str] = set()
         for index, component in enumerate(self.components):
@@ -638,7 +694,7 @@ class _Converter:
         behavior = self.v1_components.get(type_id)
         behavior = behavior if isinstance(behavior, Mapping) else {}
         definition = self.v2_registry.get(type_id)
-        declared_ports = self._data_ports(behavior)
+        declared_ports = self._data_ports(behavior, identifier)
 
         if definition is None:
             self.diagnostics.append(
@@ -689,7 +745,9 @@ class _Converter:
             if props:
                 node["props"] = self._filter_props(props, definition, pointer, identifier)
         else:
-            binding, uses_context = self._binding(type_id, behavior, props, pointer, identifier)
+            binding, uses_context = self._binding(
+                type_id, behavior, props, pointer, identifier, declared_ports
+            )
             if binding is not None:
                 node["bindings"] = {"run": binding}
             if uses_context and self.context is not None:
@@ -753,12 +811,19 @@ class _Converter:
         self.converted.append(node)
         self.converted_by_id[identifier] = node
 
-    def _data_ports(self, behavior: Mapping[str, object]) -> dict | None:
+    def _data_ports(self, behavior: Mapping[str, object], identifier: str | None = None) -> dict | None:
         inputs = [
             {"name": port["name"], "value_type": port.get("value_type", "f32")}
             for port in behavior.get("inputs") or ()
             if isinstance(port, Mapping) and port.get("channel") == "data" and isinstance(port.get("name"), str)
         ]
+        observed = self.incoming_data_ports.get(identifier, []) if identifier else []
+        if observed and len(observed) == len(inputs):
+            # 旧样本的 data 端口名来自函数参数（如 raw/value）；原样保留，不强制改成 in。
+            inputs = [
+                {"name": name, "value_type": item.get("value_type", "f32")}
+                for name, item in zip(observed, inputs)
+            ]
         outputs = [
             {"name": port["name"], "value_type": port.get("value_type", "f32")}
             for port in behavior.get("outputs") or ()
@@ -1017,6 +1082,7 @@ class _Converter:
         props: Mapping[str, object],
         pointer: str,
         node_id: str,
+        declared_ports: Mapping[str, object] | None = None,
     ) -> tuple[dict | None, bool]:
         contract = behavior.get("function_binding")
         if not isinstance(contract, Mapping):
@@ -1036,11 +1102,20 @@ class _Converter:
             return None, False
 
         context = contract.get("context") == "first_record_pointer"
-        data_inputs = [
-            port
-            for port in behavior.get("inputs") or ()
-            if isinstance(port, Mapping) and port.get("channel") == "data" and isinstance(port.get("name"), str)
-        ]
+        declared_inputs = (
+            declared_ports.get("inputs")
+            if isinstance(declared_ports, Mapping) and isinstance(declared_ports.get("inputs"), list)
+            else None
+        )
+        data_inputs = (
+            [item for item in declared_inputs if isinstance(item, Mapping)]
+            if declared_inputs is not None
+            else [
+                port
+                for port in behavior.get("inputs") or ()
+                if isinstance(port, Mapping) and port.get("channel") == "data" and isinstance(port.get("name"), str)
+            ]
+        )
         fact = self.index.find(function)
         # 旧生成器按函数卡判断首参是否 context；有事实时以真实签名为准。
         # 没有 verified 事实时不臆造 context 参数，由 binding-unverified 阻断。
@@ -1328,6 +1403,13 @@ class _Converter:
         component = self.by_id.get(node_id)
         if component is None:
             return None
+        converted = self.converted_by_id.get(node_id, {})
+        ports = converted.get("ports") if isinstance(converted, Mapping) else None
+        if isinstance(ports, Mapping):
+            key = "outputs" if direction == "output" else "inputs"
+            for port in ports.get(key) or ():
+                if isinstance(port, Mapping) and port.get("name") == port_name:
+                    return "data"
         type_id = component.get("type")
         definition = self.v2_registry.get(type_id) if isinstance(type_id, str) else None
         if type_id == "event.topic":
