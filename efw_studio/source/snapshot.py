@@ -94,17 +94,22 @@ class SourceIndexSnapshot:
     diagnostics: tuple[Diagnostic, ...] = ()
     records: tuple[RecordFact, ...] = ()
     _index: Mapping[str, FunctionFact] = field(default_factory=dict, repr=False, compare=False)
+    _definitions: Mapping[str, FunctionFact] = field(default_factory=dict, repr=False, compare=False)
     _records: Mapping[str, RecordFact] = field(default_factory=dict, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         index: dict[str, FunctionFact] = {}
+        definitions: dict[str, FunctionFact] = {}
         for fact in self.functions:
             if fact.confidence != "verified":
                 continue
             current = index.get(fact.name)
             if current is None or (fact.definition and not current.definition):
                 index[fact.name] = fact
+            if fact.definition:
+                definitions.setdefault(fact.name, fact)
         object.__setattr__(self, "_index", index)
+        object.__setattr__(self, "_definitions", definitions)
         records: dict[str, RecordFact] = {}
         for record in self.records:
             if record.confidence == "verified":
@@ -118,6 +123,10 @@ class SourceIndexSnapshot:
     def find(self, name: str) -> FunctionFact | None:
         """只返回 verified 事实；discovery/ambiguous 仅供 UI 展示候选。"""
         return self._index.get(name)
+
+    def find_definition(self, name: str) -> FunctionFact | None:
+        """只返回 verified 且有定义的函数事实；绑定/钩子不能用声明代替实现。"""
+        return self._definitions.get(name)
 
     def candidates(self, name: str) -> tuple[FunctionFact, ...]:
         return tuple(sorted((fact for fact in self.functions if fact.name == name), key=lambda item: (item.path, item.line)))

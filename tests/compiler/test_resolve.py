@@ -390,7 +390,7 @@ class RecordHookResolveTest(unittest.TestCase):
     def fact(self, name: str, params: tuple[str, ...], return_type: str = "void") -> FunctionFact:
         return FunctionFact(
             name=name, path="src/records.c", line=1, return_type=return_type,
-            params=params, confidence="verified",
+            params=params, confidence="verified", definition=True,
         )
 
     def resolve(self, model: dict | None = None, facts=None):
@@ -499,6 +499,7 @@ class ContextResolveTest(unittest.TestCase):
                 return_type="float",
                 params=(),
                 confidence="verified",
+                definition=True,
             ),
             FunctionFact(
                 name="write_value",
@@ -507,6 +508,7 @@ class ContextResolveTest(unittest.TestCase):
                 return_type="void",
                 params=("float",),
                 confidence="verified",
+                definition=True,
             ),
         )
         return build_index((source,), facts, "hash", records)
@@ -561,6 +563,32 @@ class ContextResolveTest(unittest.TestCase):
 
 
 class ResolveNegativeTest(unittest.TestCase):
+    def test_declaration_only_cannot_bind(self) -> None:
+        model = fixture()
+        source = SourceFile(path="src/sensing/sensor.c", sha256="0" * 64, content="")
+        facts = (
+            FunctionFact(
+                name="read_sensor",
+                path="src/sensing/sensor.c",
+                line=1,
+                return_type="float",
+                params=(),
+                confidence="verified",
+                definition=False,
+            ),
+            FunctionFact(
+                name="write_value",
+                path="src/sensing/sensor.c",
+                line=2,
+                return_type="void",
+                params=("float",),
+                confidence="verified",
+                definition=True,
+            ),
+        )
+        result = resolve_model(model, REGISTRY, source_index=build_index((source,), facts, "hash"))
+        self.assertIn("function-not-found", {item.reason for item in result.diagnostics})
+
     def test_missing_run_binding_reports_efw0210(self) -> None:
         model = fixture()
         node(model, "sensor").pop("bindings")

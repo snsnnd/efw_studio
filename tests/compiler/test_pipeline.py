@@ -32,6 +32,7 @@ def fact(
         return_type=return_type,
         params=params,
         confidence="verified",
+        definition=True,
     )
 
 

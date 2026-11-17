@@ -454,6 +454,9 @@ class _Converter:
         }
         if self.types:
             candidate["types"] = [self.types[key] for key in sorted(self.types)]
+        build = self._build()
+        if build is not None:
+            candidate["build"] = build
         layout = {"version": 1, "nodes": {key: self.layout_nodes[key] for key in sorted(self.layout_nodes)}}
         return candidate, layout
 
@@ -496,6 +499,33 @@ class _Converter:
             self.diagnostics.append(
                 _blocker("tick-invalid", f"tick_ms={tick_ms!r} 不是正整数", "改为 ≥1 的整数", pointer="/tick_ms")
             )
+
+    def _build(self) -> dict | None:
+        """把 v1 顶层 build 归一为 v2 必填结构；没有 build 时不凭空生成。"""
+        raw = self.model.get("build")
+        if not isinstance(raw, Mapping) or not raw:
+            return None
+        platform = self.model.get("platform")
+        platform = platform if isinstance(platform, Mapping) else {}
+        backend = "keil" if platform.get("keil_project") else "host_cmake"
+        payload: dict[str, object] = {
+            "backend": backend,
+            "compiler_id": str(raw.get("compiler_id") or ("keil" if backend == "keil" else "gcc")),
+            "configuration": str(raw.get("configuration") or "Debug"),
+        }
+        defines = raw.get("defines")
+        if isinstance(defines, Mapping):
+            payload["defines"] = {
+                str(name): "" if value is None else str(value)
+                for name, value in defines.items()
+            }
+        roots = raw.get("extra_include_roots")
+        if isinstance(roots, list):
+            payload["extra_include_roots"] = [str(item) for item in roots if isinstance(item, str)]
+        project_file = raw.get("project_file")
+        if isinstance(project_file, str):
+            payload["project_file"] = project_file
+        return payload
 
     def _platform(self) -> dict:
         raw = self.model.get("platform")
@@ -973,7 +1003,7 @@ class _Converter:
         for phase, function in (("publish", publish), ("subscribe", subscribe)):
             if not function:
                 continue
-            if self.index.find(function) is None:
+            if self.index.find_definition(function) is None:
                 self.diagnostics.append(
                     _blocker(
                         "hook-function-unverified",
@@ -1116,9 +1146,9 @@ class _Converter:
                 if isinstance(port, Mapping) and port.get("channel") == "data" and isinstance(port.get("name"), str)
             ]
         )
-        fact = self.index.find(function)
+        fact = self.index.find_definition(function)
         # 旧生成器按函数卡判断首参是否 context；有事实时以真实签名为准。
-        # 没有 verified 事实时不臆造 context 参数，由 binding-unverified 阻断。
+        # 没有 verified 定义时不臆造 context 参数，由 binding-unverified 阻断。
         if fact is None:
             context = False
         else:
@@ -1179,7 +1209,7 @@ class _Converter:
         else:
             returns_view = {"kind": "void"}
 
-        fact = self.index.find(function)
+        fact = self.index.find_definition(function)
         if fact is None:
             self.diagnostics.append(
                 _blocker(

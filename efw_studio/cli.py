@@ -58,13 +58,17 @@ def _source_paths(root: Path, model: dict) -> list[str]:
     return sorted(paths)
 
 
-def load_snapshot(project: Path) -> ProjectSnapshot:
+def load_snapshot(
+    project: Path,
+    *,
+    defines: tuple[tuple[str, str], ...] = (),
+) -> ProjectSnapshot:
     model_path = project / "efw.json"
     model = json.loads(model_path.read_text(encoding="utf-8"))
     if not isinstance(model, dict):
         raise ValueError("efw.json 顶层必须是对象")
     files, _ = read_source_files(project, _source_paths(project, model))
-    context = build_context(model, project)
+    context = build_context(model, project, defines)
     toolchain = detect_toolchain()
     facts, index_warnings = collect_facts(files, context, project, toolchain)
     headers = referenced_record_headers(model, files)

@@ -155,115 +155,112 @@ def apply_migration(
     model_path = root / MODEL_FILE
     layout_path = root / LAYOUT_FILE
     try:
-        model_bytes = model_path.read_bytes()
-    except OSError as error:
-        _release_lock(lock)
-        return _invalid(
-            root,
-            operation_id,
-            report.token,
-            "apply-io-error",
-            f"无法读取 {MODEL_FILE}：{error}",
-            "检查文件权限后重试",
-        )
-    layout_bytes = layout_path.read_bytes() if layout_path.exists() else None
-    original_digest = _original_digest(model_bytes, layout_bytes)
+        try:
+            model_bytes = model_path.read_bytes()
+        except OSError as error:
+            return _invalid(
+                root,
+                operation_id,
+                report.token,
+                "apply-io-error",
+                f"无法读取 {MODEL_FILE}：{error}",
+                "检查文件权限后重试",
+            )
+        layout_bytes = layout_path.read_bytes() if layout_path.exists() else None
+        original_digest = _original_digest(model_bytes, layout_bytes)
 
-    try:
-        backup_dir = _create_backup(root, original_digest, model_bytes, layout_bytes)
-    except _BackupConflict as error:
-        _release_lock(lock)
-        return _invalid(
-            root,
-            operation_id,
-            report.token,
-            "backup-conflict",
-            str(error),
-            "保留现有备份；确认其来源后人工处理，不能覆盖",
-        )
-    except OSError as error:
-        _release_lock(lock)
-        return _invalid(
-            root,
-            operation_id,
-            report.token,
-            "apply-io-error",
-            f"无法创建备份：{error}",
-            "检查 .efw/backups 权限后重试",
-        )
+        try:
+            backup_dir = _create_backup(root, original_digest, model_bytes, layout_bytes)
+        except _BackupConflict as error:
+            return _invalid(
+                root,
+                operation_id,
+                report.token,
+                "backup-conflict",
+                str(error),
+                "保留现有备份；确认其来源后人工处理，不能覆盖",
+            )
+        except OSError as error:
+            return _invalid(
+                root,
+                operation_id,
+                report.token,
+                "apply-io-error",
+                f"无法创建备份：{error}",
+                "检查 .efw/backups 权限后重试",
+            )
 
-    written: dict[str, bytes] = {}
-    try:
-        model_text = json_text(report.candidate)
-        layout_text = json_text(report.layout)
-        atomic_write(model_path, model_text)
-        written[MODEL_FILE] = model_text.encode("utf-8")
-        atomic_write(layout_path, layout_text)
-        written[LAYOUT_FILE] = layout_text.encode("utf-8")
+        written: dict[str, bytes] = {}
+        try:
+            model_text = json_text(report.candidate)
+            layout_text = json_text(report.layout)
+            atomic_write(model_path, model_text)
+            written[MODEL_FILE] = model_text.encode("utf-8")
+            atomic_write(layout_path, layout_text)
+            written[LAYOUT_FILE] = layout_text.encode("utf-8")
 
-        check = _post_check(root)
-        if not check.ok:
-            _restore(root, model_bytes, layout_bytes)
-            _release_lock(lock)
+            check = _post_check(root, defines)
+            if not check.ok:
+                restore = _restore_with_report(root, model_bytes, layout_bytes)
+                diagnostics = [
+                    _diagnostic(
+                        "post-check-failed",
+                        "迁移后检查未通过，原文件已恢复" if restore is None else "迁移后检查未通过，回滚失败",
+                        "修复候选模型或源码问题后重新 dry-run；备份保留在 .efw/backups",
+                    ),
+                    *((restore,) if restore is not None else ()),
+                    *check.diagnostics,
+                ]
+                return ApplyReport(
+                    project=root,
+                    status="blocked",
+                    operation_id=operation_id,
+                    token=report.token,
+                    backup=_relative(root, backup_dir),
+                    files=(),
+                    check_ok=False,
+                    diagnostics=tuple(sort_diagnostics(diagnostics)),
+                )
+
+            record_data = {
+                "version": 1,
+                "operation_id": operation_id,
+                "token": report.token,
+                "backup": _relative(root, backup_dir),
+                "applied_at": _now(),
+                "files": [
+                    {"path": path, "sha256": digest(content)}
+                    for path, content in sorted(written.items())
+                ],
+            }
+            atomic_write(_record_path(root, operation_id), json_text(record_data))
             return ApplyReport(
                 project=root,
-                status="blocked",
+                status="applied",
                 operation_id=operation_id,
                 token=report.token,
                 backup=_relative(root, backup_dir),
-                files=(),
-                check_ok=False,
-                diagnostics=tuple(
-                    sort_diagnostics(
-                        [
-                            _diagnostic(
-                                "post-check-failed",
-                                "迁移后检查未通过，原文件已恢复",
-                                "修复候选模型或源码问题后重新 dry-run；备份保留在 .efw/backups",
-                            ),
-                            *check.diagnostics,
-                        ]
-                    )
+                files=tuple(
+                    {"path": path, "sha256": digest(content)}
+                    for path, content in sorted(written.items())
                 ),
+                check_ok=True,
+                diagnostics=report.diagnostics,
             )
-
-        record_data = {
-            "version": 1,
-            "operation_id": operation_id,
-            "token": report.token,
-            "backup": _relative(root, backup_dir),
-            "applied_at": _now(),
-            "files": [
-                {"path": path, "sha256": digest(content)}
-                for path, content in sorted(written.items())
-            ],
-        }
-        atomic_write(_record_path(root, operation_id), json_text(record_data))
+        except OSError as error:
+            restore = _restore_with_report(root, model_bytes, layout_bytes)
+            return _invalid(
+                root,
+                operation_id,
+                report.token,
+                "apply-io-error",
+                f"写入迁移结果失败：{error}",
+                "原文件已恢复；确认磁盘与权限后重试" if restore is None else "回滚失败，立即从 .efw/backups 手工恢复",
+                extra=(restore,) if restore is not None else (),
+            )
+    finally:
+        # 任何失败路径都必须释放锁；恢复本身失败也不能留下永久 migration-busy。
         _release_lock(lock)
-        return ApplyReport(
-            project=root,
-            status="applied",
-            operation_id=operation_id,
-            token=report.token,
-            backup=_relative(root, backup_dir),
-            files=tuple(
-                {"path": path, "sha256": digest(content)}
-                for path, content in sorted(written.items())
-            ),
-            check_ok=True,
-            diagnostics=report.diagnostics,
-        )
-    except OSError as error:
-        _restore(root, model_bytes, layout_bytes)
-        _release_lock(lock)
-        return _invalid(
-            root,
-            operation_id,
-            report.token,
-            "apply-io-error",
-            f"写入迁移结果失败：{error}",
-            "原文件已恢复；确认磁盘与权限后重试",
-        )
 
 
 def _from_report(
@@ -293,6 +290,8 @@ def _invalid(
     reason: str,
     message: str,
     hint: str,
+    *,
+    extra: tuple[Diagnostic, ...] = (),
 ) -> ApplyReport:
     return ApplyReport(
         project=root,
@@ -304,6 +303,7 @@ def _invalid(
         check_ok=None,
         diagnostics=(
             _diagnostic(reason, message, hint),
+            *extra,
         ),
     )
 
@@ -337,11 +337,11 @@ def _diagnostic_dict(item: Diagnostic) -> dict:
     }
 
 
-def _post_check(root: Path):
+def _post_check(root: Path, defines: tuple[tuple[str, str], ...]):
     # 延迟导入：cli 顶层导入本模块，避免循环依赖。
     from efw_studio.cli import load_snapshot
 
-    return check_project(load_snapshot(root))
+    return check_project(load_snapshot(root, defines=defines))
 
 
 def _acquire_lock(path: Path, operation_id: str) -> None:
@@ -394,7 +394,11 @@ def _create_backup(
     }
     if backup_dir.exists():
         existing = _read_manifest(backup_dir)
-        if existing is not None and _same_manifest(existing, manifest):
+        if (
+            existing is not None
+            and _same_manifest(existing, manifest)
+            and _backup_bytes_match(backup_dir, model, layout)
+        ):
             return backup_dir
         raise _BackupConflict(f"备份目录内容与当前原文件不一致：{_relative(root, backup_dir)}")
 
@@ -417,6 +421,19 @@ def _same_manifest(existing: Mapping[str, object], expected: Mapping[str, object
     return existing.get("version") == expected["version"] and existing.get("files") == expected["files"]
 
 
+def _backup_bytes_match(backup_dir: Path, model: bytes, layout: bytes | None) -> bool:
+    """复用备份前核对实际字节，manifest 被篡改时不能冒充有效备份。"""
+    try:
+        if (backup_dir / "files" / MODEL_FILE).read_bytes() != model:
+            return False
+        stored_layout = backup_dir / "files" / LAYOUT_FILE
+        if layout is None:
+            return not stored_layout.exists()
+        return stored_layout.read_bytes() == layout
+    except OSError:
+        return False
+
+
 def _read_manifest(backup_dir: Path) -> Mapping[str, object] | None:
     try:
         data = json.loads((backup_dir / "manifest.json").read_text(encoding="utf-8"))
@@ -432,6 +449,18 @@ def _restore(root: Path, model: bytes, layout: bytes | None) -> None:
         layout_path.unlink(missing_ok=True)
     else:
         _write_bytes(layout_path, layout)
+
+
+def _restore_with_report(root: Path, model: bytes, layout: bytes | None) -> Diagnostic | None:
+    try:
+        _restore(root, model, layout)
+    except OSError as error:
+        return _diagnostic(
+            "restore-failed",
+            f"回滚原文件失败：{error}",
+            "立即从 .efw/backups 手工恢复；原文件可能处于半迁移状态",
+        )
+    return None
 
 
 def _write_bytes(path: Path, content: bytes) -> None:

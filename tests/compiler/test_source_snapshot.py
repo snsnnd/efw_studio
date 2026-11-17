@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from efw_studio.compiler.api import SourceFile
@@ -119,6 +120,25 @@ class BuildIndexTest(unittest.TestCase):
         snapshot = build_index((source,), facts, BUILD_HASH)
         self.assertEqual(snapshot.diagnostics, ())
         self.assertEqual(snapshot.find("tick").line, 8)
+
+    def test_find_definition_ignores_declaration_only(self) -> None:
+        source = SourceFile(path="app/a.h", sha256="9" * 64, content="...")
+        declaration = FunctionFact(
+            name="tick",
+            path="app/a.h",
+            line=1,
+            return_type="void",
+            params=(),
+            confidence="verified",
+            definition=False,
+        )
+        snapshot = build_index((source,), (declaration,), BUILD_HASH)
+        self.assertIs(snapshot.find("tick"), declaration)
+        self.assertIsNone(snapshot.find_definition("tick"))
+
+        definition = replace(declaration, line=8, definition=True)
+        snapshot = build_index((source,), (declaration, definition), BUILD_HASH)
+        self.assertEqual(snapshot.find_definition("tick").line, 8)
 
     def test_fact_from_unknown_file_reports(self) -> None:
         source = SourceFile(path="app/a.c", sha256="f" * 64, content="...")

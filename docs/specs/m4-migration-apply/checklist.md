@@ -7,6 +7,10 @@
 - [x] apply 只在 `ready && check_ok && token 匹配` 时写盘；blocker、错误 token 均不写盘。
 - [x] 备份包含原 `efw.json`/`layout.json` 字节与 manifest；同摘要复用，不同内容报 `backup-conflict` 不覆盖。
 - [x] 原子写失败或 post-check 失败后原字节完全恢复，新建的 `layout.json` 删除，迁移记录不落盘。
+- [x] 回滚本身失败时报告 `restore-failed`，且迁移锁仍在 finally 中释放，不会永久 `migration-busy`。
+- [x] 复用已有备份前核对实际文件字节；字节或 manifest 被篡改时报 `backup-conflict`。
+- [x] post-check 沿用 apply 的 `--define`；v1 顶层 `build` 归一为 v2 必填结构后保留。
+- [x] 绑定、accessor 与钩子只接受 `definition=True` 的 verified 事实，声明不能代替实现。
 - [x] 相同 token/operation-id 重复 apply 返回 `already-applied`，不重复备份；v2 工程返回 `noop`。
 - [x] operation-id 冲突、迁移锁占用、无效 operation-id 报输入错误且不写盘。
 - [x] token 覆盖模型、源码、注册表、context、有效构建上下文与工具链；`--define/--context-*` 变化会改变 token。

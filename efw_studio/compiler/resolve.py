@@ -1135,7 +1135,7 @@ class _Resolver:
                 if not isinstance(binding, Mapping):
                     continue
                 function = binding.get("function")
-                fact = self.source_index.find(function) if isinstance(function, str) else None
+                fact = self.source_index.find_definition(function) if isinstance(function, str) else None
                 if fact is None:
                     self.error(
                         EFW0210,
@@ -1455,7 +1455,7 @@ class _Resolver:
         return {"publish": publish, "subscribe": subscribe, "context": context_entry}
 
     def _verify_accessor(self, node_id: str, c_type: str, header: str, accessor: str) -> dict | None:
-        fact = self.source_index.find(accessor)
+        fact = self.source_index.find_definition(accessor)
         if fact is None:
             self.error(
                 EFW0210,
@@ -1489,7 +1489,7 @@ class _Resolver:
     ) -> dict | None:
         if not isinstance(function, str) or not function:
             return None
-        fact = self.source_index.find(function)
+        fact = self.source_index.find_definition(function)
         if fact is None:
             self.error(
                 EFW0210,

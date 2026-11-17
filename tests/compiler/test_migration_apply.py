@@ -161,6 +161,74 @@ class MigrationApplyTest(unittest.TestCase):
         self.assertEqual(result.exit_code, 2)
         self.assertEqual((self.root / MODEL_FILE).read_bytes(), before)
 
+    def test_restore_failure_reports_and_releases_lock(self) -> None:
+        class Failed:
+            ok = False
+            diagnostics = ()
+
+        with mock.patch.object(apply_module, "_post_check", return_value=Failed()), mock.patch.object(
+            apply_module, "_restore", side_effect=OSError("read-only")
+        ):
+            result = apply_migration(self.root, token=self.token(), operation_id="op-1")
+        self.assertEqual(result.status, "blocked")
+        reasons = {item.reason for item in result.diagnostics}
+        self.assertIn("post-check-failed", reasons)
+        self.assertIn("restore-failed", reasons)
+        self.assertFalse((self.root / ".efw" / "migrate.lock").exists())
+
+    def test_tampered_backup_is_rejected(self) -> None:
+        before = (self.root / MODEL_FILE).read_bytes()
+        digest = apply_module._original_digest(before, None)
+        backup = apply_module._create_backup(self.root, digest, before, None)
+        (backup / "files" / MODEL_FILE).write_bytes(b"tampered")
+        result = apply_migration(self.root, token=self.token(), operation_id="op-1")
+        self.assertEqual(result.status, "invalid")
+        self.assertEqual({item.reason for item in result.diagnostics}, {"backup-conflict"})
+        self.assertEqual((self.root / MODEL_FILE).read_bytes(), before)
+        self.assertFalse((self.root / ".efw" / "migrate.lock").exists())
+
+    def guarded_source(self) -> str:
+        return (
+            "#ifdef EFW_ALT\n"
+            "float read_value(void);\n"
+            "void write_value(float value);\n"
+            "float read_value(void) { return 1.0f; }\n"
+            "void write_value(float value) { (void)value; }\n"
+            "#endif\n"
+        )
+
+    def test_post_check_keeps_cli_defines(self) -> None:
+        write_source(self.root, "src/m/code.c", self.guarded_source())
+        defines = (("EFW_ALT", "1"),)
+        report = plan_migration(self.root, defines=defines)
+        self.assertTrue(report.ready, msg="\n".join(item.message for item in report.diagnostics))
+        applied = apply_migration(
+            self.root,
+            token=report.token,
+            operation_id="op-1",
+            defines=defines,
+        )
+        self.assertEqual(applied.status, "applied", msg=[item.message for item in applied.diagnostics])
+
+    def test_v1_build_context_is_preserved(self) -> None:
+        write_source(self.root, "src/m/code.c", self.guarded_source())
+        model = clean_model()
+        model["build"] = {"defines": {"EFW_ALT": "1"}}
+        write_model(self.root, model)
+        report = plan_migration(self.root)
+        self.assertTrue(report.ready, msg="\n".join(item.message for item in report.diagnostics))
+        self.assertEqual(
+            report.candidate["build"],
+            {
+                "backend": "host_cmake",
+                "compiler_id": "gcc",
+                "configuration": "Debug",
+                "defines": {"EFW_ALT": "1"},
+            },
+        )
+        applied = apply_migration(self.root, token=report.token, operation_id="op-1")
+        self.assertEqual(applied.status, "applied", msg=[item.message for item in applied.diagnostics])
+
     def test_cli_apply_and_required_flags(self) -> None:
         token = self.token()
         out = io.StringIO()
