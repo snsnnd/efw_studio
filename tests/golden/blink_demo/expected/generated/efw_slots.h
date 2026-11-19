@@ -1,4 +1,4 @@
-/* 由 efw-studio/compiler 生成，请勿手改。input_fingerprint=931beb88022a4edcfbe14530946c7510d65238da37effd6338c30c0237dcc271 */
+/* 由 efw-studio/compiler 生成，请勿手改。input_fingerprint=814fcf7a9619fba3dd10164062fef7bc23192fb59529feea3ca2af37945b5a42 */
 #ifndef EFW_GENERATED_SLOTS_H
 #define EFW_GENERATED_SLOTS_H
 

@@ -1,17 +1,23 @@
 {
-  "version": 1,
+  "version": 2,
   "name": "mishiduobao_f103",
   "tick_ms": 1,
   "platform": {
     "kind": "stm32",
+    "profile": "stm32_default",
     "generator": "STM32CubeMX",
     "ioc": "mishiduobao_f103.ioc",
     "keil_project": "MDK-ARM/mishiduobao_f103.uvprojx",
     "device": "STM32F103C(8-B)Tx",
     "cube_version": "6.9.0",
-    "toolchain": "MDK-ARM V5.32",
-    "source_roots": ["Core", "Drivers"],
-    "scan_roots": ["Core"],
+    "toolchain": "MDK-ARM 5.39 / AC6 6.21",
+    "source_roots": [
+      "Core",
+      "Drivers"
+    ],
+    "scan_roots": [
+      "Core"
+    ],
     "include_roots": [
       "Core/Inc",
       "Drivers/CMSIS/Device/ST/STM32F1xx/Include",
@@ -21,96 +27,1014 @@
     ]
   },
   "components": [
-    {"id": "system", "type": "module", "label": "系统启动", "source_dir": "Core/Src", "x": 40, "y": 60},
-    {"id": "sensing", "type": "module", "label": "传感采集", "source_dir": "Core/Src/sensing", "x": 340, "y": 60},
-    {"id": "control", "type": "module", "label": "输入与循迹控制", "source_dir": "Core/Src", "x": 640, "y": 60},
-    {"id": "motion", "type": "module", "label": "电机执行", "source_dir": "Core/Src/motion", "x": 940, "y": 60},
-    {"id": "display", "type": "module", "label": "OLED 状态显示", "source_dir": "Core/Src/ui", "x": 1240, "y": 60},
-    {"id": "telemetry", "type": "module", "label": "串口遥测", "source_dir": "Core/Src/telemetry", "x": 1540, "y": 60},
-
-    {"id": "boot_task", "type": "task.init", "parent": "system", "label": "系统启动", "x": 40, "y": 80},
-    {"id": "context_init", "type": "system.action", "parent": "system", "label": "初始化运行上下文", "props": {"run_fn": "App_ContextInit"}, "x": 280, "y": 80},
-    {"id": "input_init", "type": "system.action", "parent": "system", "label": "初始化按键输入", "props": {"run_fn": "RobotInput_EfwInit"}, "x": 520, "y": 80},
-    {"id": "motor_init", "type": "system.action", "parent": "system", "label": "初始化 PWM", "props": {"run_fn": "MotorControl_EfwInit"}, "x": 760, "y": 80},
-    {"id": "motor_stop", "type": "system.action", "parent": "system", "label": "启动时安全停车", "props": {"run_fn": "MotorControl_EfwStop"}, "x": 1000, "y": 80},
-    {"id": "encoder_init", "type": "system.action", "parent": "system", "label": "初始化编码器", "props": {"run_fn": "Encoder_EfwInit"}, "x": 1240, "y": 80},
-    {"id": "imu_init", "type": "system.action", "parent": "system", "label": "初始化 MPU6050", "props": {"run_fn": "SensorService_EfwInit"}, "x": 1480, "y": 80},
-    {"id": "display_init", "type": "system.action", "parent": "system", "label": "初始化 OLED", "props": {"run_fn": "RobotUi_EfwInit"}, "x": 1720, "y": 80},
-    {"id": "display_ready", "type": "system.action", "parent": "system", "label": "绘制就绪界面", "props": {"run_fn": "RobotUi_EfwReady"}, "x": 1960, "y": 80},
-    {"id": "telemetry_init", "type": "system.action", "parent": "system", "label": "初始化串口遥测", "props": {"run_fn": "Telemetry_EfwInit"}, "x": 2200, "y": 80},
-
-    {"id": "sensing_task", "type": "task.tick", "parent": "sensing", "label": "采集调度 · 10ms", "props": {"period_ms": 10}, "x": 40, "y": 80},
-    {"id": "imu_sample", "type": "sensor.imu", "parent": "sensing", "label": "读取姿态传感器", "props": {"run_fn": "SensorService_EfwUpdate"}, "x": 280, "y": 80},
-    {"id": "encoder_sample", "type": "sensor.encoder", "parent": "sensing", "label": "读取左右编码器", "props": {"run_fn": "Encoder_EfwUpdate"}, "x": 520, "y": 80},
-    {"id": "sample_pub", "type": "event.publisher", "parent": "sensing", "label": "发布采样快照", "props": {"topic": "sensor_sample", "payload_type": "record", "payload_c_type": "SensorSample", "payload_c_header": "efw_messages.h", "payload_publish_fn": "Efw_SensorSample_FromContext", "payload_subscribe_fn": "Efw_SensorSample_ToContext"}, "x": 760, "y": 80},
-
-    {"id": "control_task", "type": "task.tick", "parent": "control", "label": "输入调度 · 10ms", "props": {"period_ms": 10}, "x": 40, "y": 80},
-    {"id": "input_command", "type": "input.command", "parent": "control", "label": "处理按键命令", "props": {"run_fn": "App_HandleInputEvents"}, "x": 280, "y": 80},
-    {"id": "sample_sub", "type": "event.subscriber", "parent": "control", "label": "接收传感快照", "props": {"topic": "sensor_sample", "payload_type": "record", "payload_c_type": "SensorSample", "payload_c_header": "efw_messages.h", "payload_publish_fn": "Efw_SensorSample_FromContext", "payload_subscribe_fn": "Efw_SensorSample_ToContext"}, "x": 40, "y": 280},
-    {"id": "line_control", "type": "control.line", "parent": "control", "label": "计算左右轮目标", "props": {"run_fn": "LineController_EfwUpdate"}, "x": 280, "y": 280},
-    {"id": "motor_pub", "type": "event.publisher", "parent": "control", "label": "发布电机目标快照", "props": {"topic": "motor_target", "payload_type": "record", "payload_c_type": "MotorCommand", "payload_c_header": "efw_messages.h", "payload_publish_fn": "Efw_MotorCommand_FromContext", "payload_subscribe_fn": "Efw_MotorCommand_ToContext"}, "x": 560, "y": 280},
-    {"id": "status_pub", "type": "event.publisher", "parent": "control", "label": "发布机器人状态快照", "props": {"topic": "robot_status", "payload_type": "record", "payload_c_type": "RobotStatus", "payload_c_header": "efw_messages.h", "payload_publish_fn": "Efw_RobotStatus_FromContext", "payload_subscribe_fn": "Efw_RobotStatus_ToContext"}, "x": 800, "y": 280},
-
-    {"id": "motion_task", "type": "task.tick", "parent": "motion", "label": "电机调度 · 10ms", "props": {"period_ms": 10}, "x": 40, "y": 80},
-    {"id": "motor_sub", "type": "event.subscriber", "parent": "motion", "label": "接收电机目标快照", "props": {"topic": "motor_target", "payload_type": "record", "payload_c_type": "MotorCommand", "payload_c_header": "efw_messages.h", "payload_publish_fn": "Efw_MotorCommand_FromContext", "payload_subscribe_fn": "Efw_MotorCommand_ToContext"}, "x": 40, "y": 220},
-    {"id": "motor_output", "type": "actuator.motor", "parent": "motion", "label": "输出左右轮 PWM", "props": {"run_fn": "MotorControl_EfwUpdate"}, "x": 280, "y": 80},
-
-    {"id": "ui_task", "type": "task.tick", "parent": "display", "label": "蜂鸣器调度 · 1ms", "props": {"period_ms": 1}, "x": 40, "y": 80},
-    {"id": "ui_service", "type": "ui.service", "parent": "display", "label": "维护蜂鸣器服务", "props": {"run_fn": "RobotUi_EfwService"}, "x": 280, "y": 80},
-    {"id": "status_sub", "type": "event.subscriber", "parent": "display", "label": "接收机器人状态快照", "props": {"topic": "robot_status", "payload_type": "record", "payload_c_type": "RobotStatus", "payload_c_header": "efw_messages.h", "payload_publish_fn": "Efw_RobotStatus_FromContext", "payload_subscribe_fn": "Efw_RobotStatus_ToContext"}, "x": 40, "y": 280},
-    {"id": "ui_update", "type": "ui.display", "parent": "display", "label": "刷新 OLED 状态", "props": {"run_fn": "RobotUi_EfwUpdate"}, "x": 280, "y": 280},
-
-    {"id": "telemetry_task", "type": "task.tick", "parent": "telemetry", "label": "命令轮询 · 1ms", "props": {"period_ms": 1}, "x": 40, "y": 80},
-    {"id": "telemetry_command", "type": "telemetry.command", "parent": "telemetry", "label": "处理串口命令", "props": {"run_fn": "Telemetry_EfwProcess"}, "x": 280, "y": 80},
-    {"id": "telemetry_sub", "type": "event.subscriber", "parent": "telemetry", "label": "接收机器人状态快照", "props": {"topic": "robot_status", "payload_type": "record", "payload_c_type": "RobotStatus", "payload_c_header": "efw_messages.h", "payload_publish_fn": "Efw_RobotStatus_FromContext", "payload_subscribe_fn": "Efw_RobotStatus_ToContext"}, "x": 40, "y": 280},
-    {"id": "telemetry_publish", "type": "telemetry.publish", "parent": "telemetry", "label": "发送 VOFA 状态", "props": {"run_fn": "Telemetry_EfwUpdate"}, "x": 280, "y": 280},
-
-    {"id": "sensor_topic", "type": "event.topic", "label": "传感采样话题", "props": {"topic": "sensor_sample", "payload_type": "record", "payload_c_type": "SensorSample", "payload_c_header": "efw_messages.h", "payload_publish_fn": "Efw_SensorSample_FromContext", "payload_subscribe_fn": "Efw_SensorSample_ToContext"}, "x": 360, "y": 340},
-    {"id": "motor_topic", "type": "event.topic", "label": "电机目标话题", "props": {"topic": "motor_target", "payload_type": "record", "payload_c_type": "MotorCommand", "payload_c_header": "efw_messages.h", "payload_publish_fn": "Efw_MotorCommand_FromContext", "payload_subscribe_fn": "Efw_MotorCommand_ToContext"}, "x": 760, "y": 340},
-    {"id": "status_topic", "type": "event.topic", "label": "机器人状态话题", "props": {"topic": "robot_status", "payload_type": "record", "payload_c_type": "RobotStatus", "payload_c_header": "efw_messages.h", "payload_publish_fn": "Efw_RobotStatus_FromContext", "payload_subscribe_fn": "Efw_RobotStatus_ToContext"}, "x": 1160, "y": 340}
+    {
+      "id": "boot_task",
+      "type": "task.init",
+      "label": "系统启动",
+      "parent": "system"
+    },
+    {
+      "id": "context_init",
+      "type": "system.action",
+      "label": "初始化运行上下文",
+      "parent": "system",
+      "bindings": {
+        "run": {
+          "function": "App_ContextInit",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "control",
+      "type": "module",
+      "label": "输入与循迹控制",
+      "source_dir": "Core/Src"
+    },
+    {
+      "id": "control_task",
+      "type": "task.tick",
+      "label": "输入调度 · 10ms",
+      "parent": "control",
+      "props": {
+        "period_ms": 10
+      }
+    },
+    {
+      "id": "display",
+      "type": "module",
+      "label": "OLED 状态显示",
+      "source_dir": "Core/Src/ui"
+    },
+    {
+      "id": "display_init",
+      "type": "system.action",
+      "label": "初始化 OLED",
+      "parent": "system",
+      "bindings": {
+        "run": {
+          "function": "RobotUi_EfwInit",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "display_ready",
+      "type": "system.action",
+      "label": "绘制就绪界面",
+      "parent": "system",
+      "bindings": {
+        "run": {
+          "function": "RobotUi_EfwReady",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "encoder_init",
+      "type": "system.action",
+      "label": "初始化编码器",
+      "parent": "system",
+      "bindings": {
+        "run": {
+          "function": "Encoder_EfwInit",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "encoder_sample",
+      "type": "sensor.encoder",
+      "label": "读取左右编码器",
+      "parent": "sensing",
+      "bindings": {
+        "run": {
+          "function": "Encoder_EfwUpdate",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "imu_init",
+      "type": "system.action",
+      "label": "初始化 MPU6050",
+      "parent": "system",
+      "bindings": {
+        "run": {
+          "function": "SensorService_EfwInit",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "imu_sample",
+      "type": "sensor.imu",
+      "label": "读取姿态传感器",
+      "parent": "sensing",
+      "bindings": {
+        "run": {
+          "function": "SensorService_EfwUpdate",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "input_command",
+      "type": "input.command",
+      "label": "处理按键命令",
+      "parent": "control",
+      "bindings": {
+        "run": {
+          "function": "App_HandleInputEvents",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "input_init",
+      "type": "system.action",
+      "label": "初始化按键输入",
+      "parent": "system",
+      "bindings": {
+        "run": {
+          "function": "RobotInput_EfwInit",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "line_control",
+      "type": "control.line",
+      "label": "计算左右轮目标",
+      "parent": "control",
+      "bindings": {
+        "run": {
+          "function": "LineController_EfwUpdate",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "motion",
+      "type": "module",
+      "label": "电机执行",
+      "source_dir": "Core/Src/motion"
+    },
+    {
+      "id": "motion_task",
+      "type": "task.tick",
+      "label": "电机调度 · 10ms",
+      "parent": "motion",
+      "props": {
+        "period_ms": 10
+      }
+    },
+    {
+      "id": "motor_init",
+      "type": "system.action",
+      "label": "初始化 PWM",
+      "parent": "system",
+      "bindings": {
+        "run": {
+          "function": "MotorControl_EfwInit",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "motor_output",
+      "type": "actuator.motor",
+      "label": "输出左右轮 PWM",
+      "parent": "motion",
+      "bindings": {
+        "run": {
+          "function": "MotorControl_EfwUpdate",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "motor_pub",
+      "type": "event.publisher",
+      "label": "发布电机目标快照",
+      "parent": "control",
+      "props": {
+        "topic_ref": "motor_topic"
+      }
+    },
+    {
+      "id": "motor_stop",
+      "type": "system.action",
+      "label": "启动时安全停车",
+      "parent": "system",
+      "bindings": {
+        "run": {
+          "function": "MotorControl_EfwStop",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "motor_sub",
+      "type": "event.subscriber",
+      "label": "接收电机目标快照",
+      "parent": "motion",
+      "props": {
+        "topic_ref": "motor_topic"
+      }
+    },
+    {
+      "id": "motor_topic",
+      "type": "event.topic",
+      "label": "电机目标话题",
+      "props": {
+        "name": "motor_target",
+        "mode": "latest",
+        "payload_type": "record:motor_command"
+      },
+      "hooks": {
+        "context": {
+          "c_type": "RobotContext",
+          "header": "Core/Inc/robot_context.h",
+          "accessor": "RobotContext_Global"
+        },
+        "publish": "Efw_MotorCommand_FromContext",
+        "subscribe": "Efw_MotorCommand_ToContext"
+      }
+    },
+    {
+      "id": "sample_pub",
+      "type": "event.publisher",
+      "label": "发布采样快照",
+      "parent": "sensing",
+      "props": {
+        "topic_ref": "sensor_topic"
+      }
+    },
+    {
+      "id": "sample_sub",
+      "type": "event.subscriber",
+      "label": "接收传感快照",
+      "parent": "control",
+      "props": {
+        "topic_ref": "sensor_topic"
+      }
+    },
+    {
+      "id": "sensing",
+      "type": "module",
+      "label": "传感采集",
+      "source_dir": "Core/Src/sensing"
+    },
+    {
+      "id": "sensing_task",
+      "type": "task.tick",
+      "label": "采集调度 · 10ms",
+      "parent": "sensing",
+      "props": {
+        "period_ms": 10
+      }
+    },
+    {
+      "id": "sensor_topic",
+      "type": "event.topic",
+      "label": "传感采样话题",
+      "props": {
+        "name": "sensor_sample",
+        "mode": "latest",
+        "payload_type": "record:sensor_sample"
+      },
+      "hooks": {
+        "context": {
+          "c_type": "RobotContext",
+          "header": "Core/Inc/robot_context.h",
+          "accessor": "RobotContext_Global"
+        },
+        "publish": "Efw_SensorSample_FromContext",
+        "subscribe": "Efw_SensorSample_ToContext"
+      }
+    },
+    {
+      "id": "status_pub",
+      "type": "event.publisher",
+      "label": "发布机器人状态快照",
+      "parent": "control",
+      "props": {
+        "topic_ref": "status_topic"
+      }
+    },
+    {
+      "id": "status_sub",
+      "type": "event.subscriber",
+      "label": "接收机器人状态快照",
+      "parent": "display",
+      "props": {
+        "topic_ref": "status_topic"
+      }
+    },
+    {
+      "id": "status_topic",
+      "type": "event.topic",
+      "label": "机器人状态话题",
+      "props": {
+        "name": "robot_status",
+        "mode": "latest",
+        "payload_type": "record:robot_status"
+      },
+      "hooks": {
+        "context": {
+          "c_type": "RobotContext",
+          "header": "Core/Inc/robot_context.h",
+          "accessor": "RobotContext_Global"
+        },
+        "publish": "Efw_RobotStatus_FromContext",
+        "subscribe": "Efw_RobotStatus_ToContext"
+      }
+    },
+    {
+      "id": "system",
+      "type": "module",
+      "label": "系统启动",
+      "source_dir": "Core/Src"
+    },
+    {
+      "id": "telemetry",
+      "type": "module",
+      "label": "串口遥测",
+      "source_dir": "Core/Src/telemetry"
+    },
+    {
+      "id": "telemetry_command",
+      "type": "telemetry.command",
+      "label": "处理串口命令",
+      "parent": "telemetry",
+      "bindings": {
+        "run": {
+          "function": "Telemetry_EfwProcess",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "telemetry_init",
+      "type": "system.action",
+      "label": "初始化串口遥测",
+      "parent": "system",
+      "bindings": {
+        "run": {
+          "function": "Telemetry_EfwInit",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "telemetry_publish",
+      "type": "telemetry.publish",
+      "label": "发送 VOFA 状态",
+      "parent": "telemetry",
+      "bindings": {
+        "run": {
+          "function": "Telemetry_EfwUpdate",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "telemetry_sub",
+      "type": "event.subscriber",
+      "label": "接收机器人状态快照",
+      "parent": "telemetry",
+      "props": {
+        "topic_ref": "status_topic"
+      }
+    },
+    {
+      "id": "telemetry_task",
+      "type": "task.tick",
+      "label": "命令轮询 · 1ms",
+      "parent": "telemetry",
+      "props": {
+        "period_ms": 1
+      }
+    },
+    {
+      "id": "ui_service",
+      "type": "ui.service",
+      "label": "维护蜂鸣器服务",
+      "parent": "display",
+      "bindings": {
+        "run": {
+          "function": "RobotUi_EfwService",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "ui_task",
+      "type": "task.tick",
+      "label": "蜂鸣器调度 · 1ms",
+      "parent": "display",
+      "props": {
+        "period_ms": 1
+      }
+    },
+    {
+      "id": "ui_update",
+      "type": "ui.display",
+      "label": "刷新 OLED 状态",
+      "parent": "display",
+      "bindings": {
+        "run": {
+          "function": "RobotUi_EfwUpdate",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    }
   ],
   "links": [
-    {"from": "boot_task.init", "to": "context_init.run"},
-    {"from": "context_init.done", "to": "input_init.run"},
-    {"from": "input_init.done", "to": "motor_init.run"},
-    {"from": "motor_init.done", "to": "motor_stop.run"},
-    {"from": "motor_stop.done", "to": "encoder_init.run"},
-    {"from": "encoder_init.done", "to": "imu_init.run"},
-    {"from": "imu_init.done", "to": "display_init.run"},
-    {"from": "display_init.done", "to": "display_ready.run"},
-    {"from": "display_ready.done", "to": "telemetry_init.run"},
-
-    {"from": "sensing_task.tick", "to": "imu_sample.run"},
-    {"from": "imu_sample.done", "to": "encoder_sample.run"},
-    {"from": "encoder_sample.done", "to": "sample_pub.in"},
-    {"from": "sensing.publish_sample_pub", "to": "sensor_topic.pub"},
-    {"from": "sensing.publish_sample_pub_payload", "to": "sensor_topic.payload"},
-    {"from": "sensor_topic.sub", "to": "control.subscribe_sample_sub"},
-    {"from": "sensor_topic.payload", "to": "control.subscribe_sample_sub_payload"},
-
-    {"from": "control_task.tick", "to": "input_command.run"},
-    {"from": "control_task.tick", "to": "sample_sub.poll"},
-    {"from": "sample_sub.out", "to": "line_control.run"},
-    {"from": "line_control.done", "to": "motor_pub.in"},
-    {"from": "line_control.done", "to": "status_pub.in"},
-    {"from": "control.publish_motor_pub", "to": "motor_topic.pub"},
-    {"from": "control.publish_motor_pub_payload", "to": "motor_topic.payload"},
-    {"from": "motor_topic.sub", "to": "motion.subscribe_motor_sub"},
-    {"from": "motor_topic.payload", "to": "motion.subscribe_motor_sub_payload"},
-    {"from": "motion_task.tick", "to": "motor_sub.poll"},
-    {"from": "control.publish_status_pub", "to": "status_topic.pub"},
-    {"from": "control.publish_status_pub_payload", "to": "status_topic.payload"},
-    {"from": "status_topic.sub", "to": "display.subscribe_status_sub"},
-    {"from": "status_topic.payload", "to": "display.subscribe_status_sub_payload"},
-    {"from": "status_topic.sub", "to": "telemetry.subscribe_telemetry_sub"},
-    {"from": "status_topic.payload", "to": "telemetry.subscribe_telemetry_sub_payload"},
-
-    {"from": "motor_sub.out", "to": "motor_output.run"},
-    {"from": "status_sub.out", "to": "ui_update.run"},
-    {"from": "ui_task.tick", "to": "ui_service.run"},
-    {"from": "ui_task.tick", "to": "status_sub.poll"},
-    {"from": "telemetry_task.tick", "to": "telemetry_command.run"},
-    {"from": "telemetry_task.tick", "to": "telemetry_sub.poll"},
-    {"from": "telemetry_sub.out", "to": "telemetry_publish.run"}
-  ]
+    {
+      "id": "connection_boot_task_init__context_init_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "boot_task",
+        "port": "init"
+      },
+      "to": {
+        "node": "context_init",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_context_init_done__input_init_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "context_init",
+        "port": "done"
+      },
+      "to": {
+        "node": "input_init",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_control_publish_motor_pub__motor_topic_pub",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "control",
+        "port": "publish_motor_pub"
+      },
+      "to": {
+        "node": "motor_topic",
+        "port": "pub"
+      }
+    },
+    {
+      "id": "connection_control_publish_motor_pub_payload__mo_a766ef216452",
+      "kind": "connection",
+      "channel": "data",
+      "from": {
+        "node": "control",
+        "port": "publish_motor_pub_payload"
+      },
+      "to": {
+        "node": "motor_topic",
+        "port": "payload"
+      }
+    },
+    {
+      "id": "connection_control_publish_status_pub__status_topic_pub",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "control",
+        "port": "publish_status_pub"
+      },
+      "to": {
+        "node": "status_topic",
+        "port": "pub"
+      }
+    },
+    {
+      "id": "connection_control_publish_status_pub_payload__s_68842b6a8ce7",
+      "kind": "connection",
+      "channel": "data",
+      "from": {
+        "node": "control",
+        "port": "publish_status_pub_payload"
+      },
+      "to": {
+        "node": "status_topic",
+        "port": "payload"
+      }
+    },
+    {
+      "id": "connection_control_task_tick__input_command_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "control_task",
+        "port": "tick"
+      },
+      "to": {
+        "node": "input_command",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_control_task_tick__sample_sub_poll",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "control_task",
+        "port": "tick"
+      },
+      "to": {
+        "node": "sample_sub",
+        "port": "poll"
+      }
+    },
+    {
+      "id": "connection_display_init_done__display_ready_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "display_init",
+        "port": "done"
+      },
+      "to": {
+        "node": "display_ready",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_display_ready_done__telemetry_init_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "display_ready",
+        "port": "done"
+      },
+      "to": {
+        "node": "telemetry_init",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_encoder_init_done__imu_init_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "encoder_init",
+        "port": "done"
+      },
+      "to": {
+        "node": "imu_init",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_encoder_sample_done__sample_pub_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "encoder_sample",
+        "port": "done"
+      },
+      "to": {
+        "node": "sample_pub",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_imu_init_done__display_init_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "imu_init",
+        "port": "done"
+      },
+      "to": {
+        "node": "display_init",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_imu_sample_done__encoder_sample_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "imu_sample",
+        "port": "done"
+      },
+      "to": {
+        "node": "encoder_sample",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_input_init_done__motor_init_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "input_init",
+        "port": "done"
+      },
+      "to": {
+        "node": "motor_init",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_line_control_done__motor_pub_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "line_control",
+        "port": "done"
+      },
+      "to": {
+        "node": "motor_pub",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_line_control_done__status_pub_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "line_control",
+        "port": "done"
+      },
+      "to": {
+        "node": "status_pub",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_motion_task_tick__motor_sub_poll",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "motion_task",
+        "port": "tick"
+      },
+      "to": {
+        "node": "motor_sub",
+        "port": "poll"
+      }
+    },
+    {
+      "id": "connection_motor_init_done__motor_stop_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "motor_init",
+        "port": "done"
+      },
+      "to": {
+        "node": "motor_stop",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_motor_stop_done__encoder_init_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "motor_stop",
+        "port": "done"
+      },
+      "to": {
+        "node": "encoder_init",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_motor_sub_out__motor_output_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "motor_sub",
+        "port": "out"
+      },
+      "to": {
+        "node": "motor_output",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_motor_topic_payload__motion_subscribe_a69ab0d0a5f0",
+      "kind": "connection",
+      "channel": "data",
+      "from": {
+        "node": "motor_topic",
+        "port": "payload"
+      },
+      "to": {
+        "node": "motion",
+        "port": "subscribe_motor_sub_payload"
+      }
+    },
+    {
+      "id": "connection_motor_topic_sub__motion_subscribe_motor_sub",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "motor_topic",
+        "port": "sub"
+      },
+      "to": {
+        "node": "motion",
+        "port": "subscribe_motor_sub"
+      }
+    },
+    {
+      "id": "connection_sample_sub_out__line_control_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "sample_sub",
+        "port": "out"
+      },
+      "to": {
+        "node": "line_control",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_sensing_publish_sample_pub__sensor_topic_pub",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "sensing",
+        "port": "publish_sample_pub"
+      },
+      "to": {
+        "node": "sensor_topic",
+        "port": "pub"
+      }
+    },
+    {
+      "id": "connection_sensing_publish_sample_pub_payload__s_963d6b90be52",
+      "kind": "connection",
+      "channel": "data",
+      "from": {
+        "node": "sensing",
+        "port": "publish_sample_pub_payload"
+      },
+      "to": {
+        "node": "sensor_topic",
+        "port": "payload"
+      }
+    },
+    {
+      "id": "connection_sensing_task_tick__imu_sample_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "sensing_task",
+        "port": "tick"
+      },
+      "to": {
+        "node": "imu_sample",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_sensor_topic_payload__control_subscri_184e8fc20b8a",
+      "kind": "connection",
+      "channel": "data",
+      "from": {
+        "node": "sensor_topic",
+        "port": "payload"
+      },
+      "to": {
+        "node": "control",
+        "port": "subscribe_sample_sub_payload"
+      }
+    },
+    {
+      "id": "connection_sensor_topic_sub__control_subscribe_sample_sub",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "sensor_topic",
+        "port": "sub"
+      },
+      "to": {
+        "node": "control",
+        "port": "subscribe_sample_sub"
+      }
+    },
+    {
+      "id": "connection_status_sub_out__ui_update_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "status_sub",
+        "port": "out"
+      },
+      "to": {
+        "node": "ui_update",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_status_topic_payload__display_subscri_2d23e0da5c7c",
+      "kind": "connection",
+      "channel": "data",
+      "from": {
+        "node": "status_topic",
+        "port": "payload"
+      },
+      "to": {
+        "node": "display",
+        "port": "subscribe_status_sub_payload"
+      }
+    },
+    {
+      "id": "connection_status_topic_payload__telemetry_subsc_67a60d9edd02",
+      "kind": "connection",
+      "channel": "data",
+      "from": {
+        "node": "status_topic",
+        "port": "payload"
+      },
+      "to": {
+        "node": "telemetry",
+        "port": "subscribe_telemetry_sub_payload"
+      }
+    },
+    {
+      "id": "connection_status_topic_sub__display_subscribe_status_sub",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "status_topic",
+        "port": "sub"
+      },
+      "to": {
+        "node": "display",
+        "port": "subscribe_status_sub"
+      }
+    },
+    {
+      "id": "connection_status_topic_sub__telemetry_subscribe_telemetry_sub",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "status_topic",
+        "port": "sub"
+      },
+      "to": {
+        "node": "telemetry",
+        "port": "subscribe_telemetry_sub"
+      }
+    },
+    {
+      "id": "connection_telemetry_sub_out__telemetry_publish_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "telemetry_sub",
+        "port": "out"
+      },
+      "to": {
+        "node": "telemetry_publish",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_telemetry_task_tick__telemetry_command_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "telemetry_task",
+        "port": "tick"
+      },
+      "to": {
+        "node": "telemetry_command",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_telemetry_task_tick__telemetry_sub_poll",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "telemetry_task",
+        "port": "tick"
+      },
+      "to": {
+        "node": "telemetry_sub",
+        "port": "poll"
+      }
+    },
+    {
+      "id": "connection_ui_task_tick__status_sub_poll",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "ui_task",
+        "port": "tick"
+      },
+      "to": {
+        "node": "status_sub",
+        "port": "poll"
+      }
+    },
+    {
+      "id": "connection_ui_task_tick__ui_service_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "ui_task",
+        "port": "tick"
+      },
+      "to": {
+        "node": "ui_service",
+        "port": "run"
+      }
+    }
+  ],
+  "types": [
+    {
+      "id": "motor_command",
+      "c_type": "MotorCommand",
+      "header": "efw_messages.h"
+    },
+    {
+      "id": "robot_status",
+      "c_type": "RobotStatus",
+      "header": "efw_messages.h"
+    },
+    {
+      "id": "sensor_sample",
+      "c_type": "SensorSample",
+      "header": "efw_messages.h"
+    }
+  ],
+  "build": {
+    "backend": "keil",
+    "compiler_id": "keil_ac6",
+    "configuration": "mishiduobao_f103",
+    "project_file": "MDK-ARM/mishiduobao_f103.uvprojx"
+  }
 }

@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { call, RpcError } from '../rpc';
 import type {
-  BlueprintLayout, BlueprintSaveResult, FunctionSymbol, V2ArgumentSource, V2BindingArg, V2Diagnostic,
+  BlueprintLayout, FunctionSymbol, V2ArgumentSource, V2BindingArg, V2Diagnostic,
   V2FnReturns, V2FunctionBinding, V2Link, V2LinkCheck, V2ModelComponent, V2ResolvedNode, V2ResolvedPort,
-  V2Check,
 } from '../types';
+import { useV2Blueprint, type V2BlueprintSaved } from '../hooks/useV2Blueprint';
 import {
   NODE_HEAD, NODE_ROW, NODE_W, buildCanvasModel, contentBounds, nodeHeight, portPosition,
-  uniqueLinkId, withNodePosition, withView, type CanvasNode, type CanvasPort, type CanvasView,
+  uniqueLinkId, withView, type CanvasNode, type CanvasPort, type CanvasView,
 } from './v2CanvasModel';
+import {
+  addComponent, asComponents, deleteLink, deleteNodes, moveNodes, nodeTypesFor,
+} from './v2BlueprintController';
 
 // v2 画布：端口来自 resolved，坐标来自 layout.json；语义写回统一走 blueprint.save。
 
@@ -16,13 +19,7 @@ const GRID = 10;
 const PHASES = ['init', 'run', 'stop'] as const;
 type Phase = typeof PHASES[number];
 
-export interface V2CanvasSaved {
-  model: Record<string, unknown>;
-  layout: BlueprintLayout;
-  modelRevision: string;
-  layoutRevision: string;
-  analysis: V2Check | null;
-}
+export type V2CanvasSaved = V2BlueprintSaved;
 
 interface Props {
   path: string;
@@ -37,24 +34,10 @@ interface Props {
 }
 
 type Drag =
-  | { mode: 'node'; id: string; dx: number; dy: number; moved: boolean }
+  | { mode: 'node'; id: string; dx: number; dy: number; moved: boolean; origins: Record<string, { x: number; y: number }>; base: BlueprintLayout }
   | { mode: 'pan'; sx: number; sy: number; tx: number; ty: number; moved: boolean }
   | { mode: 'link'; from: string; channel: 'data' | 'event'; x: number; y: number }
   | null;
-
-function newOperationId(): string {
-  const crypto = globalThis.crypto as Crypto | undefined;
-  if (crypto?.randomUUID) return crypto.randomUUID();
-  return `save-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-}
-
-function asComponents(model: Record<string, unknown>): V2ModelComponent[] {
-  return Array.isArray(model.components) ? model.components as V2ModelComponent[] : [];
-}
 
 function componentOf(model: Record<string, unknown>, id: string): V2ModelComponent | undefined {
   return asComponents(model).find((item) => item.id === id);
@@ -68,102 +51,39 @@ export function V2Canvas({
   path, model, layout, modelRevision, layoutRevision, resolved, diagnostics, functions, onSaved,
 }: Props) {
   const [graphId, setGraphId] = useState<string | undefined>(undefined);
-  const [selection, setSelection] = useState<{ kind: 'node'; id: string } | { kind: 'link'; id: string } | null>(null);
-  const [localModel, setLocalModel] = useState(model);
-  const [localLayout, setLocalLayout] = useState(layout);
+  const [selection, setSelection] = useState<{ nodes: string[]; link: string | null }>({ nodes: [], link: null });
   const [view, setView] = useState<CanvasView>({ tx: 40, ty: 20, scale: 1 });
   const [drag, setDrag] = useState<Drag>(null);
-  const [message, setMessage] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [addingType, setAddingType] = useState('');
+
+  const {
+    model: localModel, layout: localLayout, modelRef, layoutRef, saving,
+    message, flash, apply, setLayoutLive, commitLayout, undo, redo, canUndo, canRedo,
+  } = useV2Blueprint({ path, model, layout, modelRevision, layoutRevision, onSaved });
 
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<Drag>(null);
   dragRef.current = drag;
-  const modelRef = useRef(localModel);
-  const layoutRef = useRef(localLayout);
   const viewRef = useRef(view);
-  const modelRevRef = useRef(modelRevision);
-  const layoutRevRef = useRef(layoutRevision);
-  const savingRef = useRef(false);
-  const pendingRef = useRef<{ model: Record<string, unknown>; layout: BlueprintLayout } | null>(null);
   const viewTimerRef = useRef<number | null>(null);
-  modelRef.current = localModel;
-  layoutRef.current = localLayout;
   viewRef.current = view;
 
   useEffect(() => {
-    if (modelRevRef.current === modelRevision) return;
-    modelRevRef.current = modelRevision;
-    setLocalModel(model);
-  }, [modelRevision, model]);
-
-  useEffect(() => {
-    if (layoutRevRef.current === layoutRevision) return;
-    layoutRevRef.current = layoutRevision;
-    setLocalLayout(layout);
-  }, [layoutRevision, layout]);
-
-  useEffect(() => {
     setView(graphId ? (layoutRef.current.views[graphId] ?? { tx: 40, ty: 20, scale: 1 }) : { tx: 40, ty: 20, scale: 1 });
-    setSelection(null);
-  }, [graphId]);
+    setSelection({ nodes: [], link: null });
+  }, [graphId, layoutRef]);
 
-  const flash = useCallback((text: string) => {
-    setMessage(text);
-    window.setTimeout(() => setMessage((current) => (current === text ? '' : current)), 3200);
-  }, []);
-
-  const updateModel = useCallback((next: Record<string, unknown>) => {
-    modelRef.current = next;
-    setLocalModel(next);
-  }, []);
-
-  const updateLayout = useCallback((next: BlueprintLayout) => {
-    // 同步写 ref：鼠标移动是连续的，不能等 React 提交后才读到新坐标。
-    layoutRef.current = next;
-    setLocalLayout(next);
-  }, []);
-
-  const persist = useCallback(async (nextModel: Record<string, unknown>, nextLayout: BlueprintLayout) => {
-    if (savingRef.current) {
-      pendingRef.current = { model: nextModel, layout: nextLayout };
-      return;
+  useEffect(() => () => {
+    if (viewTimerRef.current !== null) {
+      window.clearTimeout(viewTimerRef.current);
+      viewTimerRef.current = null;
     }
-    savingRef.current = true;
-    setSaving(true);
-    try {
-      const result = await call<BlueprintSaveResult>('blueprint.save', {
-        path,
-        operation_id: newOperationId(),
-        model: nextModel,
-        layout: nextLayout,
-        revisions: { model: modelRevRef.current, layout: layoutRevRef.current },
-      });
-      modelRevRef.current = result.revisions['efw.json'] ?? modelRevRef.current;
-      layoutRevRef.current = result.revisions['layout.json'] ?? layoutRevRef.current;
-      modelRef.current = nextModel;
-      layoutRef.current = nextLayout;
-      setLocalModel(nextModel);
-      setLocalLayout(nextLayout);
-      onSaved({
-        model: nextModel,
-        layout: nextLayout,
-        modelRevision: modelRevRef.current,
-        layoutRevision: layoutRevRef.current,
-        analysis: result.analysis,
-      });
-      if (result.analysis && !result.analysis.ok) flash('已保存；检查发现错误，请在下方诊断中查看。');
-      else if (result.analysis_error) flash(`已保存；分析失败：${result.analysis_error.message}`);
-    } catch (error) {
-      flash(`保存失败：${(error as RpcError).message ?? String(error)}`);
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-      const pending = pendingRef.current;
-      pendingRef.current = null;
-      if (pending) void persist(pending.model, pending.layout);
-    }
-  }, [flash, onSaved, path]);
+  }, []);
+
+  const availableTypes = useMemo(() => nodeTypesFor(graphId), [graphId]);
+  const activeAddType = availableTypes.some((item) => item.type === addingType)
+    ? addingType
+    : (availableTypes[0]?.type ?? '');
 
   const canvas = useMemo(() => buildCanvasModel({
     model: localModel,
@@ -188,23 +108,40 @@ export function V2Canvas({
   // ---- 保存视图（仅模块层；主蓝图层视图不写 layout）----
   const scheduleViewSave = useCallback(() => {
     if (!graphId) return;
+    const targetGraph = graphId;
+    const snapshot = viewRef.current;
     if (viewTimerRef.current !== null) window.clearTimeout(viewTimerRef.current);
     viewTimerRef.current = window.setTimeout(() => {
       viewTimerRef.current = null;
-      const next = withView(layoutRef.current, graphId, viewRef.current);
-      updateLayout(next);
-      void persist(modelRef.current, next);
+      const next = withView(layoutRef.current, targetGraph, snapshot);
+      apply({ model: modelRef.current, layout: next }, { history: false });
     }, 600);
-  }, [graphId, persist, updateLayout]);
+  }, [apply, graphId, layoutRef, modelRef]);
 
   // ---- 节点拖动 ----
   const startNodeDrag = useCallback((event: ReactMouseEvent<SVGGElement>, node: CanvasNode) => {
-    if (saving) { flash('正在保存，请稍后再拖动'); return; }
     event.stopPropagation();
-    setSelection({ kind: 'node', id: node.id });
+    if (event.shiftKey) {
+      setSelection((current) => ({
+        nodes: current.nodes.includes(node.id) ? current.nodes.filter((id) => id !== node.id) : [...current.nodes, node.id],
+        link: null,
+      }));
+      return;
+    }
+    if (saving) { flash('正在保存，请稍后再拖动'); return; }
+    const ids = selection.nodes.includes(node.id) ? selection.nodes : [node.id];
+    setSelection({ nodes: ids, link: null });
     const point = worldPoint(event.clientX, event.clientY);
-    setDrag({ mode: 'node', id: node.id, dx: point.x - node.x, dy: point.y - node.y, moved: false });
-  }, [flash, saving, worldPoint]);
+    const origins: Record<string, { x: number; y: number }> = {};
+    for (const id of ids) {
+      const target = nodeById.get(id);
+      if (target) origins[id] = { x: target.x, y: target.y };
+    }
+    setDrag({
+      mode: 'node', id: node.id, dx: point.x - node.x, dy: point.y - node.y, moved: false,
+      origins, base: layoutRef.current,
+    });
+  }, [flash, layoutRef, nodeById, saving, selection.nodes, worldPoint]);
 
   const startLinkDrag = useCallback((event: ReactMouseEvent<SVGCircleElement>, node: CanvasNode, port: CanvasPort) => {
     if (saving) { flash('正在保存，请稍后再连线'); return; }
@@ -229,7 +166,14 @@ export function V2Canvas({
           y: (event.clientY - rect.top - view.ty) / view.scale - current.dy,
         };
         const snapped = { x: Math.round(point.x / GRID) * GRID, y: Math.round(point.y / GRID) * GRID };
-        updateLayout(withNodePosition(layoutRef.current, current.id, snapped.x, snapped.y));
+        const origin = current.origins[current.id];
+        const dx = snapped.x - (origin?.x ?? snapped.x);
+        const dy = snapped.y - (origin?.y ?? snapped.y);
+        const positions: Record<string, { x: number; y: number }> = {};
+        for (const [id, start] of Object.entries(current.origins)) {
+          positions[id] = { x: start.x + dx, y: start.y + dy };
+        }
+        setLayoutLive(moveNodes(layoutRef.current, positions));
         dragRef.current = { ...current, moved: true };
         setDrag(dragRef.current);
       } else if (current.mode === 'pan') {
@@ -257,7 +201,7 @@ export function V2Canvas({
       setDrag(null);
       if (!current) return;
       if (current.mode === 'node') {
-        if (current.moved) void persist(modelRef.current, layoutRef.current);
+        if (current.moved) commitLayout(current.base);
         return;
       }
       if (current.mode === 'pan') {
@@ -274,25 +218,29 @@ export function V2Canvas({
       if (`${nodeId}.${port}` === current.from) { flash('不能连到自己'); return; }
       void (async () => {
         try {
+          const checkedModel = modelRef.current;
           const result = await call<V2LinkCheck>('blueprint.connection.check', {
             path,
-            model: modelRef.current,
-            id: uniqueLinkId(modelRef.current),
+            model: checkedModel,
+            id: uniqueLinkId(checkedModel),
             from_node: fromNode,
             from_port: fromPort,
             to_node: nodeId,
             to_port: port,
             channel: current.channel,
           });
+          if (modelRef.current !== checkedModel) {
+            flash('模型在连线校验期间已变化，请重新连线。');
+            return;
+          }
           if (!result.ok) {
             const first = result.diagnostics.find((item) => item.level === 'error') ?? result.diagnostics[0];
             flash(first ? `${first.code}：${first.message}` : '这条连线不合法');
             return;
           }
-          const links = Array.isArray(modelRef.current.links) ? modelRef.current.links as V2Link[] : [];
-          const nextModel = { ...modelRef.current, links: [...links, result.link] };
-          updateModel(nextModel);
-          await persist(nextModel, layoutRef.current);
+          const links = Array.isArray(checkedModel.links) ? checkedModel.links as V2Link[] : [];
+          const nextModel = { ...checkedModel, links: [...links, result.link] };
+          apply({ model: nextModel, layout: layoutRef.current });
         } catch (error) {
           flash(`连线校验失败：${(error as RpcError).message ?? String(error)}`);
         }
@@ -305,27 +253,51 @@ export function V2Canvas({
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
-  }, [drag, flash, path, persist, scheduleViewSave, updateLayout, updateModel, view]);
+  }, [apply, commitLayout, drag, flash, layoutRef, modelRef, path, scheduleViewSave, setLayoutLive, view]);
 
-  // ---- 删除连线 ----
+  // ---- 删除连线 / 节点 ----
   const removeLink = useCallback((id: string) => {
-    const links = Array.isArray(modelRef.current.links) ? modelRef.current.links as V2Link[] : [];
-    const nextModel = { ...modelRef.current, links: links.filter((link) => link.id !== id) };
-    updateModel(nextModel);
-    setSelection(null);
-    void persist(nextModel, layoutRef.current);
-  }, [persist, updateModel]);
+    const next = deleteLink({ model: modelRef.current, layout: layoutRef.current }, id);
+    if (!next) return;
+    apply(next);
+    setSelection({ nodes: [], link: null });
+  }, [apply, layoutRef, modelRef]);
+
+  const removeSelectedNodes = useCallback(() => {
+    if (selection.nodes.length === 0 || saving) return;
+    const deletingModule = selection.nodes.some((id) => componentOf(modelRef.current, id)?.type === 'module');
+    if (deletingModule && !window.confirm('删除模块会同时删除其内部节点与相关连线，继续吗？')) return;
+    const next = deleteNodes({ model: modelRef.current, layout: layoutRef.current }, selection.nodes);
+    if (next.removed.length === 0) return;
+    apply({ model: next.model, layout: next.layout });
+    setSelection({ nodes: [], link: null });
+    if (next.removed.length > 1) flash(`已删除 ${next.removed.length} 个节点。`);
+  }, [apply, flash, layoutRef, modelRef, saving, selection.nodes]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Delete' && event.key !== 'Backspace') return;
       const active = document.activeElement;
       if (active && ['INPUT', 'SELECT', 'TEXTAREA'].includes(active.tagName)) return;
-      if (selection?.kind === 'link') removeLink(selection.id);
+      const mod = event.ctrlKey || event.metaKey;
+      if (mod && event.key.toLowerCase() === 'z') {
+        event.preventDefault();
+        if (event.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === 'y') {
+        event.preventDefault();
+        redo();
+        return;
+      }
+      if (event.key !== 'Delete' && event.key !== 'Backspace') return;
+      event.preventDefault();
+      if (selection.link) removeLink(selection.link);
+      else removeSelectedNodes();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [removeLink, selection]);
+  }, [redo, removeLink, removeSelectedNodes, selection, undo]);
 
   const onWheel = useCallback((event: React.WheelEvent) => {
     event.preventDefault();
@@ -370,9 +342,8 @@ export function V2Canvas({
       component.id === id ? mutate(component) : component
     ));
     const nextModel = { ...modelRef.current, components: nextComponents };
-    updateModel(nextModel);
-    void persist(nextModel, layoutRef.current);
-  }, [persist, updateModel]);
+    apply({ model: nextModel, layout: layoutRef.current });
+  }, [apply, layoutRef, modelRef]);
 
   const setProp = useCallback((id: string, name: string, value?: number | string | boolean) => {
     patchComponent(id, (component) => {
@@ -398,15 +369,31 @@ export function V2Canvas({
     });
   }, [patchComponent]);
 
+  // ---- 新增节点 ----
+  const addNode = useCallback(() => {
+    if (!activeAddType || saving) return;
+    const tickMs = typeof localModel.tick_ms === 'number' ? localModel.tick_ms : 1;
+    const result = addComponent(
+      { model: modelRef.current, layout: layoutRef.current },
+      graphId,
+      activeAddType,
+      { tickMs },
+    );
+    if ('error' in result) { flash(result.error); return; }
+    apply({ model: result.model, layout: result.layout });
+    setSelection({ nodes: [result.id], link: null });
+    flash(`已新增 ${result.id}，请补齐属性与绑定。`);
+  }, [activeAddType, apply, flash, graphId, layoutRef, localModel.tick_ms, modelRef, saving]);
+
   // ---- 渲染数据 ----
-  const selectedNode = selection?.kind === 'node' ? nodeById.get(selection.id) : undefined;
+  const selectedNode = selection.nodes.length === 1 ? nodeById.get(selection.nodes[0]) : undefined;
   const selectedComponent = selectedNode ? componentOf(localModel, selectedNode.id) : undefined;
   const resolvedNode = useMemo(() => {
     if (!selectedNode) return undefined;
     const nodes = Array.isArray(resolved?.nodes) ? resolved.nodes as V2ResolvedNode[] : [];
     return nodes.find((node) => node.id === selectedNode.id);
   }, [resolved, selectedNode]);
-  const selectedLink = selection?.kind === 'link' ? canvas.links.find((link) => link.id === selection.id) : undefined;
+  const selectedLink = selection.link ? canvas.links.find((link) => link.id === selection.link) : undefined;
 
   const edgePath = useCallback((x1: number, y1: number, x2: number, y2: number) => {
     const dx = Math.max(40, Math.abs(x2 - x1) * 0.4);
@@ -453,6 +440,23 @@ export function V2Canvas({
               </>
             )}
           </div>
+          <div className="v2-add-group">
+            <select
+              className="bp-select"
+              data-id="v2-add-type"
+              aria-label="新增节点类型"
+              value={activeAddType}
+              disabled={saving}
+              onChange={(event) => setAddingType(event.target.value)}
+            >
+              {availableTypes.map((item) => (
+                <option key={item.type} value={item.type}>{item.category} · {item.label}</option>
+              ))}
+            </select>
+            <button className="btn" data-id="v2-add-node" disabled={saving || !activeAddType} onClick={addNode}>新增节点</button>
+            <button className="btn" data-id="v2-undo" disabled={saving || !canUndo} onClick={undo} title="撤销 Ctrl+Z">撤销</button>
+            <button className="btn" data-id="v2-redo" disabled={saving || !canRedo} onClick={redo} title="重做 Ctrl+Shift+Z">重做</button>
+          </div>
           <span className="v2-canvas-state" data-id="v2-save-state">
             {saving ? '保存中…' : `错误 ${canvas.errorCount} · 警告 ${canvas.warnCount}`}
           </span>
@@ -466,7 +470,7 @@ export function V2Canvas({
           onMouseDown={(event) => {
             const target = event.target as Element;
             if (target === event.currentTarget || target.tagName === 'svg' || target.classList.contains('bp-grid')) {
-              setSelection(null);
+              setSelection({ nodes: [], link: null });
               setDrag({ mode: 'pan', sx: event.clientX, sy: event.clientY, tx: view.tx, ty: view.ty, moved: false });
             }
           }}
@@ -487,9 +491,9 @@ export function V2Canvas({
               {edges.map(({ link, d }) => (
                 <g
                   key={link.id}
-                  className={`bp-edge is-${link.channel}${selection?.kind === 'link' && selection.id === link.id ? ' is-selected' : ''}`}
+                  className={`bp-edge is-${link.channel}${selection.link === link.id ? ' is-selected' : ''}`}
                   data-id={`v2-edge-${link.id}`}
-                  onClick={() => setSelection({ kind: 'link', id: link.id })}
+                  onClick={() => setSelection({ nodes: [], link: link.id })}
                 >
                   <title>{`${link.from.node}.${link.from.port} → ${link.to.node}.${link.to.port}`}</title>
                   <path className="bp-edge-hit" d={d} />
@@ -502,7 +506,7 @@ export function V2Canvas({
                 <CanvasNodeCard
                   key={node.id}
                   node={node}
-                  selected={selection?.kind === 'node' && selection.id === node.id}
+                  selected={selection.nodes.includes(node.id)}
                   onMouseDown={startNodeDrag}
                   onDoubleClick={() => {
                     if (node.type === 'module') setGraphId(node.id);
@@ -515,10 +519,10 @@ export function V2Canvas({
           {canvas.nodes.length === 0 && (
             <div className="bp-empty-canvas">
               <strong>{graphId ? '模块子蓝图为空' : '主蓝图为空'}</strong>
-              <span>B2 暂不提供节点新增；请在 efw.json 中补充组件。</span>
+              <span>从上方选择类型并点击“新增节点”开始编辑；属性与绑定在右侧检查器完成。</span>
             </div>
           )}
-          <p className="bp-canvas-hint">拖节点移动（自动保存布局）· 拖端口连线 · Delete 删除选中连线</p>
+          <p className="bp-canvas-hint">拖节点移动（自动保存布局）· Shift 多选 · 拖端口连线 · Delete 删除选中节点/连线 · Ctrl+Z 撤销</p>
         </div>
       </div>
 
@@ -532,6 +536,7 @@ export function V2Canvas({
             <label className="bp-field"><span>组件 ID</span>
               <input className="bp-input id" value={selectedNode.id} readOnly aria-label="组件 ID" />
             </label>
+            <button className="bp-add" data-id="v2-del-node" disabled={saving} onClick={removeSelectedNodes}>删除节点</button>
             <div className="v2-inspector-meta">
               {selectedNode.parent && <span>parent {selectedNode.parent}</span>}
               {selectedNode.taskId && <span>task {selectedNode.taskId}</span>}
@@ -586,6 +591,13 @@ export function V2Canvas({
             />
 
             <p className="bp-note">布局坐标与视图走 layout.json；属性、连线、绑定走 efw.json。</p>
+          </>
+        ) : selection.nodes.length > 1 ? (
+          <>
+            <div className="bp-props-head"><b>已选择 {selection.nodes.length} 个节点</b></div>
+            <p className="bp-note">{selection.nodes.join('、')}</p>
+            <p className="bp-note">拖动任一选中节点会一起移动；Delete 删除，Ctrl+Z 撤销。</p>
+            <button className="bp-add" data-id="v2-del-nodes" disabled={saving} onClick={removeSelectedNodes}>删除选中节点</button>
           </>
         ) : selectedLink ? (
           <>

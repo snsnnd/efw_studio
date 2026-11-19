@@ -15,5 +15,9 @@ The test copies this directory to a temporary location, imports it, binds:
 task.tick -> read_temperature -> scale_temperature -> write_temperature
 ```
 
-and verifies the generated `generated/efw_runtime.c` and
-`generated/efw_runtime.h` files.
+and verifies the v2 artifacts `generated/efw_app.c`, `generated/efw_slots.c`,
+`generated/efw_generated.h` and `generated/efw_slots.h`.
+
+This is an **import fixture**, not a buildable Keil project: its uvprojx has no
+startup file, linker options, or `uAC6`/compiler metadata. It is not valid target
+build or HIL evidence.

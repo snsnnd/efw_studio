@@ -198,6 +198,12 @@ float read_context(SensorContext *ctx) { return ctx->scale; }
         after = {path.relative_to(self.root): path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
         self.assertEqual(before, after)
 
+    def test_layout_contains_empty_views(self) -> None:
+        write_model(self.root, clean_model())
+        write_source(self.root, "src/m/code.c", CLEAN_SOURCE)
+        report = plan_migration(self.root)
+        self.assertEqual(report.layout["views"], {})
+
     def test_token_is_stable_until_input_changes(self) -> None:
         write_model(self.root, clean_model())
         write_source(self.root, "src/m/code.c", CLEAN_SOURCE)
@@ -401,12 +407,12 @@ class InventoryTest(unittest.TestCase):
         self.assertIn("blink_demo", paths)
         self.assertIn("component_binding_demo", paths)
         self.assertIn("zhixianxunji/mishiduobao_f103", paths)
-        self.assertGreaterEqual(data["totals"]["version_1"], 1)
-        self.assertGreaterEqual(data["totals"]["version_2"], 3)
-        self.assertGreaterEqual(data["totals"]["ready"], 3)
+        self.assertEqual(data["totals"]["version_1"], 0)
+        self.assertGreaterEqual(data["totals"]["version_2"], 4)
+        self.assertGreaterEqual(data["totals"]["ready"], 4)
         self.assertEqual([item["path"] for item in data["cli_projects"]], [])
         zhixian = next(item for item in data["blueprints"] if item["path"].startswith("zhixianxunji"))
-        self.assertFalse(zhixian["ready"])
+        self.assertTrue(zhixian["ready"])
         self.assertGreater(zhixian["capabilities"]["record_topics"], 0)
 
 

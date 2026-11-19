@@ -17,6 +17,8 @@ ARTIFACTS = (
     "generated/efw_slots.c",
     "generated/blueprint.ir.json",
     "generated/schedule.json",
+    "generated/efw_host_main.c",
+    "generated/CMakeLists.txt",
 )
 
 
@@ -67,11 +69,43 @@ class V2GenerateTest(unittest.TestCase):
         for name in ARTIFACTS:
             self.assertTrue((self.root / name).is_file(), name)
         self.assertTrue((self.root / ".efw" / "generations" / "gen-op-1.json").is_file())
+        self.assertTrue((self.root / "efw.lock").is_file())
+        lock = json.loads((self.root / "efw.lock").read_text(encoding="utf-8"))
+        self.assertEqual(lock["input_fingerprint"], preview["token"])
+        self.assertEqual(set(lock["artifacts"]), set(ARTIFACTS))
+        self.assertNotIn("efw.lock", lock["artifacts"])
         self.assertFalse((self.root / ".efw" / "generate.lock").exists())
 
         second = v2_generate.commit(str(self.root), preview["token"], "gen-op-1")
         self.assertTrue(second["replayed"])
         self.assertEqual(second["files"], first["files"])
+
+    def test_commit_removes_safe_stale_artifacts(self) -> None:
+        first = v2_generate.preview(str(self.root))
+        v2_generate.commit(str(self.root), first["token"], "stale-op-1")
+        host_main = self.root / "generated" / "efw_host_main.c"
+        self.assertTrue(host_main.is_file())
+
+        (self.root / "src" / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
+        second = v2_generate.preview(str(self.root))
+        self.assertTrue(second["ok"], second["diagnostics"])
+        self.assertNotIn("generated/efw_host_main.c", {item["name"] for item in second["files"]})
+        result = v2_generate.commit(str(self.root), second["token"], "stale-op-2")
+        self.assertIn("generated/efw_host_main.c", result["removed"])
+        self.assertFalse(host_main.exists())
+
+    def test_commit_keeps_modified_stale_artifacts(self) -> None:
+        first = v2_generate.preview(str(self.root))
+        v2_generate.commit(str(self.root), first["token"], "stale-op-1")
+        host_main = self.root / "generated" / "efw_host_main.c"
+        host_main.write_text("/* hand edited */\n", encoding="utf-8")
+
+        (self.root / "src" / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
+        second = v2_generate.preview(str(self.root))
+        self.assertTrue(second["ok"], second["diagnostics"])
+        result = v2_generate.commit(str(self.root), second["token"], "stale-op-2")
+        self.assertNotIn("generated/efw_host_main.c", result["removed"])
+        self.assertEqual(host_main.read_text(encoding="utf-8"), "/* hand edited */\n")
 
     def test_wrong_token_is_conflict(self) -> None:
         v2_generate.preview(str(self.root))

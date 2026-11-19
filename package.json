@@ -13,7 +13,9 @@
     "typecheck": "tsc --noEmit",
     "test:backend": "uv run python -m unittest discover -s tests -p 'test_*.py'",
     "test:bridge": "node --test tests/bridge.test.mjs",
-    "test:ui": "node --test tests/ui.test.mjs"
+    "test:ui": "node --test tests/ui.test.mjs",
+    "test:ui-controller": "node --test tests/ui-v2-controller.test.mjs",
+    "test:ui-state": "node --test tests/ui-state.test.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

@@ -67,6 +67,21 @@ class CompileOptions:
 
 
 @dataclass(frozen=True)
+class BuildInputs:
+    """生成构建入口所需的、与机器无关的项目信息。"""
+
+    project_name: str
+    platform_kind: str
+    backend: str
+    configuration: str
+    tick_ms: int
+    user_sources: tuple[str, ...] = ()
+    include_roots: tuple[str, ...] = ()
+    defines: tuple[tuple[str, str], ...] = ()
+    has_user_main: bool = False
+
+
+@dataclass(frozen=True)
 class ProjectSnapshot:
     """单次检查/生成使用的不可变输入（§17.2）。
 
@@ -83,6 +98,7 @@ class ProjectSnapshot:
     runtime_source_hash: str = ""
     registry: object | None = None
     source_map: object | None = None
+    build_inputs: BuildInputs | None = None
 
 
 @dataclass(frozen=True)
@@ -170,3 +186,4 @@ class CompileResult:
     plan: Mapping[str, object] | None = None
     artifacts: tuple[Artifact, ...] = ()
     lock: Mapping[str, object] | None = None
+    input_fingerprint: str | None = None

@@ -75,6 +75,7 @@ class KeilBuildTest(unittest.TestCase):
             project.write_text(
                 """<?xml version="1.0"?>
 <Project><Targets><Target><TargetName>demo</TargetName>
+<Cpu>CPUTYPE("Cortex-M3")</Cpu>
 <TargetOption><TargetArmAds><Cads><VariousControls>
 <Define>USE_HAL_DRIVER, STM32F103xB, EFW_ENABLE_COMM=0</Define>
 <IncludePath>../Core/Inc</IncludePath>
@@ -89,6 +90,7 @@ class KeilBuildTest(unittest.TestCase):
                 {"USE_HAL_DRIVER": "1", "STM32F103xB": "1", "EFW_ENABLE_COMM": "0"},
             )
             self.assertEqual(context.include_roots, (str((root / "Core" / "Inc").resolve()),))
+            self.assertEqual(context.target_args, ("-mcpu=cortex-m3", "-mthumb"))
 
     def test_missing_project_returns_none(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -153,6 +155,20 @@ class HeaderIndexTest(unittest.TestCase):
 
 
 @unittest.skipUnless(TOOL is not None, "没有可用的 C 工具链（EFW_CC/arm-none-eabi-gcc/gcc）")
+class LegacyFallbackTest(unittest.TestCase):
+    def test_pycparser_fallback_is_discovery(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "src").mkdir()
+            (root / "src" / "app.c").write_text("void tick(void) {}\n", encoding="utf-8")
+            files, diagnostics = read_source_files(root, ["src/app.c"])
+            self.assertEqual(diagnostics, ())
+            facts, warnings = collect_facts(files)
+            self.assertEqual(warnings, ())
+            self.assertTrue(facts)
+            self.assertTrue(all(item.confidence == "discovery" for item in facts))
+
+
 class TrackerHeaderTest(unittest.TestCase):
     def test_hook_functions_are_verified_from_payload_header(self) -> None:
         model = json.loads((TRACKER / "efw.json").read_text(encoding="utf-8"))

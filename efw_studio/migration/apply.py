@@ -339,7 +339,7 @@ def _diagnostic_dict(item: Diagnostic) -> dict:
 
 def _post_check(root: Path, defines: tuple[tuple[str, str], ...]):
     # 延迟导入：cli 顶层导入本模块，避免循环依赖。
-    from efw_studio.cli import load_snapshot
+    from efw_studio.project_session import load_snapshot
 
     return check_project(load_snapshot(root, defines=defines))
 

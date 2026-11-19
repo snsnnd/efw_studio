@@ -169,7 +169,8 @@ def _capabilities(
         props = props if isinstance(props, Mapping) else {}
         if type_id == "event.topic":
             topics += 1
-        if props.get("payload_type") == "record":
+        payload_type = props.get("payload_type")
+        if isinstance(payload_type, str) and payload_type.startswith("record"):
             if type_id == "event.topic":
                 record_topics += 1
             elif type_id in ("event.publisher", "event.subscriber"):

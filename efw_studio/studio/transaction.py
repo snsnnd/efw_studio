@@ -108,16 +108,35 @@ def _commit(
         for write in writes:
             atomic_write(safe_path(root, write.path), write.content.decode("utf-8"))
     except OSError as error:
-        _rollback(root, journal)
+        try:
+            restored = _rollback(root, journal)
+        except Exception:
+            restored = False
+        if restored:
+            record.update(
+                {
+                    "state": "rolled_back",
+                    "updated_at": _now(),
+                    "error": {"code": "IO", "message": str(error)},
+                }
+            )
+            atomic_write(record_path, json_text(record))
+            raise TransactionError("IO", f"保存失败，已恢复原文件：{error}") from error
         record.update(
             {
-                "state": "rolled_back",
+                "state": "blocked",
                 "updated_at": _now(),
-                "error": {"code": "IO", "message": str(error)},
+                "error": {
+                    "code": "TRANSACTION_PENDING",
+                    "message": "保存失败且自动回滚未完成；文件内容与 before/after 都不一致，需人工恢复",
+                },
             }
         )
         atomic_write(record_path, json_text(record))
-        raise TransactionError("IO", f"保存失败，已恢复原文件：{error}") from error
+        raise TransactionError(
+            "TRANSACTION_PENDING",
+            "保存失败且自动回滚未完成；请人工检查并恢复文件",
+        ) from error
 
     revisions = {write.path: revision_of(write.content) for write in writes}
     record.update(

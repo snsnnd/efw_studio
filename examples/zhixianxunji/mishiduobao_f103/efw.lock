@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "schema_version": 2,
+  "compiler_version": "0.1.0",
+  "runtime_abi": "efw-blueprint/2",
+  "input_fingerprint": "f54c12def76ee365b4972e27bba5f341f7c5704a5416c4d41e6516520be5b4c7",
+  "operation_id": "f103-v2-commit-20261119",
+  "committed_at": "2026-11-18T16:08:20+00:00",
+  "artifacts": {
+    "generated/efw_generated.h": "00b09061c8a289a80942c74dadff094fc4311b04619dfde70f953d119ab3cbd7",
+    "generated/efw_app.c": "57be5f8370461b6ca22a50320455c1609cb120af49b50a5db45974c95ce94368",
+    "generated/efw_slots.h": "e8c16ecb29f7dee8a8db886f81a8bccabc0deae8d761005a8dbdd1ad53ef9f53",
+    "generated/efw_slots.c": "260510377647e4b76175d90d44074ede1fdd1eb7a4024aa8625868586d7edef5",
+    "generated/blueprint.ir.json": "ff22671c5f83910a18aaede25a6fa4efa710589d8a6cdee64ac7bd81368f0ead",
+    "generated/schedule.json": "f0e306bdcbc35a40536240f64298f36ed3477330e7df407aa8c65ae480c6a404"
+  }
+}

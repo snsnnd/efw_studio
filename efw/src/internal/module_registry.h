@@ -66,7 +66,7 @@ efw_status_t efw_module_start_handle(efw_module_handle_t handle);
 efw_status_t efw_module_stop(const char *name);
 /** @brief 按 numeric handle 调用模块 stop。 */
 efw_status_t efw_module_stop_handle(efw_module_handle_t handle);
-/** @brief 调用指定模块的 poll；空回调视为成功。 */
+/** @brief 调用指定模块的 poll；测试/旧式手工 pump 用，不是生成代码路径。 */
 efw_status_t efw_module_poll(const char *name);
 /** @brief 按 numeric handle 调用模块 poll。 */
 efw_status_t efw_module_poll_handle(efw_module_handle_t handle);
@@ -77,7 +77,7 @@ efw_status_t efw_module_poll_handle(efw_module_handle_t handle);
 efw_status_t efw_module_init_all(void);
 /** @brief 按拓扑序 start；返回第一个错误，跳过依赖未启动的下游，继续无关模块。 */
 efw_status_t efw_module_start_all(void);
-/** @brief 按稳定拓扑序调用全部 poll，返回第一个错误但继续遍历。 */
+/** @brief 手工泵全部 poll；测试/旧式兼容用，Scheduler bridge 才是生产路径。 */
 efw_status_t efw_module_poll_all(void);
 /** @brief 按反拓扑序停止全部模块，返回第一个错误但继续遍历。 */
 efw_status_t efw_module_stop_all(void);

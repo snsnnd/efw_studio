@@ -840,6 +840,7 @@ generated/                # 只更新 efw.lock 声明为工具所有的文件
   observables.json         # 只读观测点、传输别名和镜像配置身份
   sourcemap.json          # C 文件/行区间到稳定 node/port/link ID
   CMakeLists.txt          # 仅 Host profile；STM32 不覆盖 CubeMX/Keil 工程
+  efw_host_main.c         # 仅 Host 且用户没有 main()；提供默认入口
 src/                      # 用户区，生成器永不触碰
 board/                    # 用户区，生成器永不触碰
 Core/                     # 导入 STM32 工程时仍归用户/CubeMX
@@ -897,19 +898,24 @@ v2 首版通过**生成区的显式适配函数**接入既有状态返回的 App
 #ifndef EFW_GENERATED_H
 #define EFW_GENERATED_H
 #include "efw/app/runtime.h"
-#include "efw/core/scheduler.h"
+#include "efw/core/task.h"
 
-/* CONFIGURING 中调用；只准备固定存储、context 初值和通信，不调用用户 init。 */
-efw_status_t efw_generated_prepare(void);
+/* 调用 App Runtime prepare，再准备固定存储、context 初值和通信。 */
+efw_status_t efw_generated_prepare(efw_app_step_fn_t platform_init);
 
-/* prepare 与应用 handle 绑定完成后；执行 init、事务注册全部任务。 */
+/* prepare 与 BSP 初始化完成后；执行用户 init、按 App Runtime 事务注册任务。 */
 efw_status_t efw_generated_configure(void);
 
-/* task context、Scheduler 不在 tick 中；注销任务并逆序 stop。 */
+/* CONFIGURING → FROZEN → RUNNING；已 RUNNING 时幂等返回 EFW_OK。 */
+efw_status_t efw_generated_start(void);
+
+/* App Runtime 的唯一 tick 入口；只在 RUNNING 中派发任务。 */
+efw_status_t efw_generated_step(void);
+
+/* 调用方先进入 MAINTENANCE；App Runtime 逆序注销任务并进入 SAFE_STOP。 */
 efw_status_t efw_generated_shutdown(void);
 
-/* 借用静态元数据；其中 task descriptor 仍是 canonical 类型。 */
-const efw_app_generated_manifest_t *efw_generated_manifest(void);
+/* 生成输入的稳定摘要；不是运行期 manifest。 */
 const char *efw_generated_input_fingerprint(void);
 
 /* 仅启用 state_regions 时生成；task/control-plane 上下文，RUNNING 中调用。 */
@@ -918,14 +924,14 @@ efw_status_t efw_generated_state_post(uint16_t machine_index, uint16_t event_ind
 #endif
 ```
 
-- 应用启动顺序：`efw_init()`/平台配置 → prepare → 应用绑定 handle → configure → 应用确认全部成功 → FROZEN → RUNNING。
-- prepare/configure 均不调用 `efw_init()`，不冻结/启动全系统。App manifest 的 register_components 接 prepare；bind_handles 接一个“应用绑定成功后调用 configure，失败则 shutdown”的应用包装函数。
-- configure 按 module.init_after 顺序执行各模块 binding init 与 task.init，最后注册全部任务。任一步失败，注销本次已注册任务并逆序 stop；不留下半注册模块。
+- 应用启动顺序：`efw_generated_prepare(platform_init)`（内部 App Runtime 执行 `efw_init` + platform init）→ BSP 初始化 → configure → start → `efw_generated_step()`。
+- configure 按 module.init_after 顺序执行各模块 binding init 与 task.init，最后通过 `efw_app_add_task()` 注册全部 descriptor。任一步失败，`efw_app_remove_task()` 注销本次任务并逆序 stop；不留下半注册模块。
+- App Runtime 拥有 descriptor 生命周期；`efw_app_stop()` 在 MAINTENANCE/SAFE_STOP 逆序注销剩余任务。生成代码不直接调用 `efw_scheduler_*`，也不包含 `internal/scheduler.h`。
 - canonical config 字段使用既有 `period_ms/deadline_ms/budget_us/criticality/overrun_policy/callback_failure_policy`；省略值明确为：deadline=period，budget=period×1000，criticality=normal，overrun=record，callback_failure=fail_tick。
 - schema 使用字符串枚举 `best_effort/normal/safety`、`record/skip_next/fail_tick`、`fail_tick/pause_task/record`，生成器显式映射 C 枚举，不持久化枚举整数。
 - 有效 budget 必须适合 `uint32_t`；默认换算溢出时检查失败，不能截断。
-- manifest 只是任务/topic 身份与大小的静态元数据，不能把读取 manifest 等同于注册或发布同步 Event。
-- 在合法 CONFIGURING 上下文中，同 epoch 的重复 configure 返回 `EFW_ERR_ALREADY_EXISTS`；启动失败后禁止本 epoch 重新 configure，必须清理并开始新 epoch。shutdown 在合法清理上下文重试返回第一次结果，不重复 stop，也不把原失败改报成功；详细状态表见 §23.3。
+- 生成器不输出 runtime manifest；`schedule.json` 是可审计计划元数据，不是 EFW 运行期读取的第三份任务表。
+- 在合法 CONFIGURING 上下文中，同 epoch 的重复 configure 返回 `EFW_ERR_ALREADY_EXISTS`；启动失败后禁止本 epoch 重新 configure，必须清理并开始新 epoch。`efw_generated_start()` 在已 RUNNING 时幂等；shutdown 在 RUNNING 中返回 `EFW_ERR_INVALID_STATE` 且保留注册标志，调用方进入 MAINTENANCE 后可重试。
 - shutdown 前由应用进入可维护边界并阻止新的 tick，若执行 owner 不可用则拒绝，不与正在运行的任务并发清理。
 - reset/new epoch 丢弃旧注册缓存，不在重置后的框架上注销陈旧 handle；应用必须保证重置前任务已静止。
 - state_post 使用生成头文件中的枚举索引和受边界检查的静态表，成功仅置 pending 位，不立即迁移。未知索引返回 `EFW_ERR_RANGE`，错误生命周期/ISR 返回 `EFW_ERR_INVALID_STATE`；首版不提供 ISR 注入。索引只对当前 input_fingerprint 有效，控制面不能跨镜像复用。
@@ -1111,7 +1117,9 @@ Golden 更新只是审查手段；行为测试必须独立验证真实执行，�
 
 **M5-b1 实现状态（2026-11-17）**：`layout.json` 有独立闭合 schema 与读取/警告；`blueprint.save` 已支持双 revision、operation_id 幂等、journal 回滚、`.efw/write.lock` 与 `prepared/committing` 恢复。UI 仅读取布局并展示损坏/过期警告，拖拽与画布编辑仍属于 M5-b2。
 
-**M5-b2 实现状态（2026-11-17）**：v2 页签默认进入可交互画布；节点/端口来自 `blueprint.check.resolved`，坐标与模块视图来自 `layout.json`。拖动节点只写 layout；连线先经 `blueprint.connection.check`，通过后才以 `blueprint.save` 写入 `efw.json`。检查器支持 props 与 adapter/preset 绑定编辑；主蓝图层视图不写 layout。节点新增/删除、状态机编辑与 legacy 画布删除仍不在本阶段。
+**M5-b2 实现状态（2026-11-17）**：v2 页签默认进入可交互画布；节点/端口来自 `blueprint.check.resolved`，坐标与模块视图来自 `layout.json`。拖动节点只写 layout；连线先经 `blueprint.connection.check`，通过后才以 `blueprint.save` 写入 `efw.json`。检查器支持 props 与 adapter/preset 绑定编辑；主蓝图层视图不写 layout。
+
+**M5-b3 实现状态（2026-11-18）**：画布支持按图层新增组件（根层 module/topic，模块内 task/adapter/原语）、删除节点与连线，并级联清理子模块、相关连线、布局条目与 `init_after` 引用；Shift 多选后拖动、Delete 删除，撤销/重做保留最近 50 步（Ctrl+Z / Ctrl+Shift+Z）。编辑状态集中在 `useV2Blueprint`，纯模型操作在 `v2BlueprintController`；保存仍走同一 `blueprint.save` 串行队列。新增适配件默认未绑定，检查会报错，属于允许保存的草稿。状态机迁移编辑与 legacy 画布删除仍不在本阶段。
 | M6 | L2、STM32 构建与资源报告；在线参数仅在独立契约冻结后加入 | 数值、权限、安全周期与目标编译门禁 |
 | M7 | flash/HIL 集成与目标证据 | 受保护 manifest、当前镜像验证；无硬件明确阻塞，不伪造通过 |
 

@@ -4,44 +4,16 @@
 
 #include "efw/core/common.h"
 #include "efw/core/handle.h"
+#include "efw/core/task.h"
 #include "efw/platform/platform.h"
 
 #ifndef EFW_MAX_SCHEDULER_TASKS // 最大的调度任务数量
 #define EFW_MAX_SCHEDULER_TASKS 16
 #endif
 
-/** @brief 一个周期任务的回调；ctx 由注册定义借用。 */
-typedef efw_status_t (*efw_task_fn_t)(void *ctx);
-
-/**
- * @brief Scheduler 与 Module 共用的任务调度策略。
- *
- * 该策略不包含 name/callback/context；这些执行描述由 Scheduler task
- * descriptor 或其拥有者提供。Module 可在自己的 ops 中借用一个静态实例，
- * 从而避免为同一个任务维护第二份策略结构。
- */
-typedef struct {
-    uint32_t period_ms;
-    uint32_t deadline_ms;
-    uint32_t budget_us;
-    uint8_t criticality;
-    uint8_t overrun_policy;
-    uint8_t callback_failure_policy;
-} efw_scheduler_task_config_t;
-
-/**
- * @brief Scheduler 与任务拥有者共用的 canonical 执行 descriptor。
- *
- * name、fn、ctx 都是借用指针；注册时会复制 descriptor 内容，name、fn 和 ctx
- * 仍须在任务注销前保持有效。调度策略集中在 config，Module bridge 和
- * 直接注册的 Scheduler task 不再各自定义一份策略布局。
- */
-typedef struct {
-    const char *name;
-    efw_task_fn_t fn;
-    void *ctx;
-    efw_scheduler_task_config_t config;
-} efw_scheduler_task_descriptor_t;
+/** @brief 兼容旧代码的别名；真实定义只有 core/task.h 一份。 */
+typedef efw_task_config_t efw_scheduler_task_config_t;
+typedef efw_task_descriptor_t efw_scheduler_task_descriptor_t;
 
 /** @brief 提供单调递增的毫秒时钟；返回值允许 uint32_t 回绕。 */
 typedef uint32_t (*efw_scheduler_time_ms_fn_t)(void *user);

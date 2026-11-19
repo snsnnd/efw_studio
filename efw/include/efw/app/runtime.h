@@ -8,6 +8,7 @@
 
 #include "efw/core/common.h"
 #include "efw/core/config.h"
+#include "efw/core/task.h"
 #include "efw/platform/platform.h"
 #if EFW_ENABLE_MODULE && EFW_ENABLE_SCHEDULER
 #include "efw/module/module.h"
@@ -81,6 +82,8 @@ typedef struct {
     size_t module_count;
     const efw_module_ops_t *modules[EFW_MAX_MODULES];
     efw_module_handle_t handles[EFW_MAX_MODULES];
+    size_t task_count;
+    const char *task_names[EFW_MAX_SCHEDULER_TASKS];
 } efw_app_t;
 
 /**
@@ -107,6 +110,20 @@ efw_status_t efw_app_add_module(efw_app_t *app, const efw_module_ops_t *module,
 efw_status_t efw_app_add_dependency(efw_app_t *app,
                                    efw_module_handle_t dependent,
                                    efw_module_handle_t dependency);
+/**
+ * @brief 注册一个由 App 持有的 canonical task descriptor。
+ *
+ * 仅当前 App、CONFIGURING 阶段可用。descriptor 按值复制；name/fn/ctx 借用，
+ * 必须保持到 remove 或 App stop。成功返回后由 efw_app_step 派发。
+ */
+efw_status_t efw_app_add_task(efw_app_t *app, const efw_task_descriptor_t *task);
+/**
+ * @brief 注销本 App 注册的任务。
+ *
+ * 只接受本 App 记录的 name；CONFIGURING/MAINTENANCE/SAFE_STOP 可用，RUNNING
+ * 返回 EFW_ERR_INVALID_STATE。未知名称或 Module bridge 名称返回 NOT_FOUND。
+ */
+efw_status_t efw_app_remove_task(efw_app_t *app, const char *name);
 /** @brief 初始化、冻结、启动并进入 RUNNING；失败尝试停止已初始化/启动的模块。 */
 efw_status_t efw_app_start(efw_app_t *app);
 /** @brief 使用平台时钟推进一次调度，不等待；只能在 RUNNING 中调用。 */

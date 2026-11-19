@@ -13,20 +13,12 @@ from efw_studio.fsutil import ServiceError, json_text
 from efw_studio.migration.apply import apply_migration
 from efw_studio.migration.dryrun import plan_migration
 from efw_studio.project import project_root
+from efw_studio.protocol import V2_METHODS
 from efw_studio.studio.layout import validate_for_save
 from efw_studio.studio.transaction import FileWrite, TransactionError, write_files
 
 API_VERSION = 2
-STUDIO_V2_METHODS = (
-    "service.capabilities",
-    "project.migrate.preview",
-    "project.migrate.commit",
-    "blueprint.check",
-    "blueprint.save",
-    "blueprint.connection.check",
-    "generate.v2.preview",
-    "generate.v2.commit",
-)
+STUDIO_V2_METHODS = V2_METHODS
 
 
 def capabilities() -> dict:
@@ -292,7 +284,7 @@ def _defines(values: Mapping[str, object] | list[str] | None) -> tuple[tuple[str
 
 
 def _load_snapshot(root: Path):
-    from efw_studio.cli import load_snapshot
+    from efw_studio.project_session import load_snapshot
 
     try:
         return load_snapshot(root)

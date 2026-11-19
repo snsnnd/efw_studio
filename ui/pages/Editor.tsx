@@ -10,11 +10,12 @@ import {
   FilesIcon, FolderIcon, GearIcon, NewFileIcon, RefreshIcon, SearchIcon, SourceControlIcon, WarningIcon,
   fileGlyph,
 } from '../components/icons';
+import { mergeSavedDraft } from '../drafts';
 import { getActiveEditor } from '../editorBus';
 import { languageFor } from '../monaco';
 import { call, onEvent, RpcError } from '../rpc';
 import { useStore } from '../store';
-import type { BlueprintLayout, Diagnostic, FileData, Opened, V2Diagnostic } from '../types';
+import type { BlueprintLayout, BuildDiagnostic, BuildDoctor, Diagnostic, FileData, Opened, V2Diagnostic } from '../types';
 
 interface Draft { content: string; rev: string; dirty: boolean }
 interface OutLine { at: number; text: string; error?: boolean }
@@ -66,6 +67,26 @@ function toEditorDiagnostic(item: V2Diagnostic): Diagnostic {
   };
 }
 
+/** 构建诊断 → 问题面板/Monaco 共用形状。 */
+function sameProjectPath(left: unknown, right: string): boolean {
+  if (typeof left !== 'string') return false;
+  return left.replace(/\\/g, '/').replace(/\/+$/, '') === right.replace(/\\/g, '/').replace(/\/+$/, '');
+}
+
+function buildToEditorDiagnostic(item: BuildDiagnostic): Diagnostic {
+  const level = item.severity === 'warning' ? 'warn' : item.severity === 'info' ? 'info' : 'error';
+  const at = item.file ? `${item.file}${item.line ? `:${item.line}` : ''}` : (item.code ?? item.source);
+  return {
+    level,
+    at,
+    message: item.message,
+    hint: item.raw,
+    file: item.file || undefined,
+    line: item.line ?? undefined,
+  };
+}
+
+
 export default function Editor({ project }: { project: Opened }) {
   const { closeProject, reload } = useStore();
   const modelVersion = project.model_version ?? (project.model as { version?: number }).version;
@@ -88,26 +109,45 @@ export default function Editor({ project }: { project: Opened }) {
   const [sideView, setSideView] = useState<'explorer' | 'search'>('explorer');
   const [gearOpen, setGearOpen] = useState(false);
   const [quick, setQuick] = useState<'files' | 'goto' | null>(null);
-  const [showBlueprint, setShowBlueprint] = useState(true);
-  const [showMigration, setShowMigration] = useState(!v2Mode);
+  const [view, setView] = useState<'blueprint' | 'migration' | 'editor'>(v2Mode ? 'blueprint' : 'migration');
+  const showBlueprint = view === 'blueprint';
+  const showMigration = view === 'migration';
   const [functionCards, setFunctionCards] = useState(project.functions);
   const [v2Diagnostics, setV2Diagnostics] = useState<Diagnostic[]>([]);
+  const [buildDiagnostics, setBuildDiagnostics] = useState<Diagnostic[]>([]);
   const [checkToken, setCheckToken] = useState(0);
   const sideRef = useRef<HTMLElement | null>(null);
   const gearRef = useRef<HTMLSpanElement | null>(null);
   const [cursor, setCursor] = useState({ line: 1, col: 1 });
   const [jump, setJump] = useState<{ file: string; line: number; col?: number; token: number } | null>(null);
-  const savingRef = useRef(false);
   const newInputRef = useRef<HTMLInputElement | null>(null);
+  const draftsRef = useRef(drafts);
+  const filesRef = useRef(files);
+  const tabsRef = useRef(tabs);
+  const saveQueuesRef = useRef(new Map<string, Promise<void>>());
+  const buildSessionRef = useRef<string | null>(null);
+  draftsRef.current = drafts;
+  filesRef.current = files;
+  tabsRef.current = tabs;
   const jumpTokenRef = useRef(0);
   const problemIdxRef = useRef(0);
+  const problems = useMemo(() => [...v2Diagnostics, ...buildDiagnostics], [v2Diagnostics, buildDiagnostics]);
+  const projectModeRef = useRef({ path: project.path, v2: v2Mode });
+  const emitDiagnostics = useCallback((items: V2Diagnostic[]) => {
+    setV2Diagnostics(items.map(toEditorDiagnostic));
+  }, []);
   useEffect(() => {
-    setShowBlueprint(true);
-    setShowMigration(!v2Mode);
+    const previous = projectModeRef.current;
+    const switched = previous.path !== project.path || previous.v2 !== v2Mode;
+    projectModeRef.current = { path: project.path, v2: v2Mode };
+    if (switched) {
+      setView(v2Mode ? 'blueprint' : 'migration');
+      setV2Diagnostics([]);
+      setBuildDiagnostics([]);
+    }
     setV2Model(project.model);
     setV2Layout(project.layout ?? { version: 1, nodes: {}, views: {} });
     setV2Revisions({ model: project.revision, layout: project.layout_revision ?? '' });
-    setV2Diagnostics([]);
   }, [project, v2Mode]);
 
   const log = useCallback((text: string, error = false) => {
@@ -133,60 +173,69 @@ export default function Editor({ project }: { project: Opened }) {
     setDrafts((all) => ({ ...all, [name]: { ...all[name], ...patch } }));
   }, []);
 
-  const openFile = useCallback(async (name: string) => {
-    setShowBlueprint(false);
-    setShowMigration(false);
-    if (tabs.includes(name)) { setActive(name); setCursor({ line: 1, col: 1 }); return; }
+  const openFile = useCallback(async (name: string): Promise<boolean> => {
+    setView('editor');
+    if (tabsRef.current.includes(name)) { setActive(name); setCursor({ line: 1, col: 1 }); return true; }
     try {
       const data = await call<FileData>('file.read', { path: project.path, name });
       setDrafts((all) => ({ ...all, [name]: { content: data.content, rev: data.revision, dirty: false } }));
-      setTabs((all) => [...all, name]);
+      // 两次快速点击可能都在 await 前通过检查；追加时再去重。
+      setTabs((all) => (all.includes(name) ? all : [...all, name]));
       setActive(name);
       setCursor({ line: 1, col: 1 });
+      return true;
     } catch (e) {
       log(`打开失败 ${name}：${(e as Error).message}`, true);
+      return false;
     }
-  }, [tabs, project.path, log]);
+  }, [project.path, log]);
 
   /** 打开（或激活）文件并跳到指定行列——问题面板与搜索结果共用这一个入口。 */
   const revealInFile = useCallback(async (file: string, line: number, col?: number) => {
-    if (!tabs.includes(file)) await openFile(file);
-    else setActive(file);
+    if (!tabsRef.current.includes(file) && !(await openFile(file))) return;
+    setActive(file);
     setJump({ file, line, col, token: ++jumpTokenRef.current });
     setCursor({ line, col: col ?? 1 });
-  }, [tabs, openFile]);
+  }, [openFile]);
 
   const jumpTo = useCallback(async (d: Diagnostic) => {
     if (!d.file) return;
     await revealInFile(d.file, d.line ?? 1);
   }, [revealInFile]);
 
-  const saveFile = useCallback(async (name: string, propagate = false) => {
-    if (savingRef.current) return;
-    if (name.startsWith('generated/')) return; // generated/ 归工具，只读
-    const draft = drafts[name];
-    if (!draft) return;
-    savingRef.current = true;
-    try {
+  const saveFile = useCallback((name: string): Promise<void> => {
+    if (name.startsWith('generated/')) return Promise.resolve(); // generated/ 归工具，只读
+    const previous = saveQueuesRef.current.get(name) ?? Promise.resolve();
+    const run = previous.catch(() => undefined).then(async () => {
+      const draft = draftsRef.current[name];
+      if (!draft) return;
       const saved = await call<FileData>('file.write', {
         path: project.path, name, content: draft.content, rev: draft.rev,
       });
-      setDrafts((all) => ({ ...all, [name]: { content: saved.content, rev: saved.revision, dirty: false } }));
+      // 服务端 revision 向前推进，但请求期间用户新输入的内容不能被响应覆盖。
+      setDrafts((all) => {
+        const current = all[name];
+        if (!current) return all;
+        return { ...all, [name]: mergeSavedDraft(current, { content: saved.content, rev: saved.revision, dirty: false }) };
+      });
       log(`已保存 ${name}（${saved.revision}）`);
-      if (!files.includes(name)) setFiles((all) => [...all, name].sort());
-      if (name === 'efw.json') {
-        // 文本编辑模型后交给 v2 检查与画布重新载入。
+      if (!filesRef.current.includes(name)) setFiles((all) => [...all, name].sort());
+      const latest = draftsRef.current[name];
+      if (name === 'efw.json' && latest?.content === saved.content) {
+        // 文本编辑模型后交给 v2 检查与画布重新载入；仍有新输入时等下一次保存。
         void reload().then(() => setCheckToken((value) => value + 1));
       }
-    } catch (e) {
+    }).catch((e: unknown) => {
       const err = e as RpcError;
       log(`保存失败 ${name}：${err.message ?? (e as Error).message}`, true);
       setPanel('output');
-      if (propagate) throw e;
-    } finally {
-      savingRef.current = false;
-    }
-  }, [drafts, files, project.path, log, reload]);
+    });
+    saveQueuesRef.current.set(name, run);
+    void run.finally(() => {
+      if (saveQueuesRef.current.get(name) === run) saveQueuesRef.current.delete(name);
+    });
+    return run;
+  }, [project.path, log, reload]);
 
   const saveActive = useCallback(async () => {
     if (active) await saveFile(active);
@@ -233,22 +282,29 @@ export default function Editor({ project }: { project: Opened }) {
 
   /** v2 生成走蓝图页的“预览 → 显式提交”；v1 只能先迁移。 */
   const generateNow = useCallback(() => {
-    setShowBlueprint(true);
-    setShowMigration(!v2Mode);
+    setView(v2Mode ? 'blueprint' : 'migration');
     setPanel(null);
     log(v2Mode ? '请在“蓝图 v2”中先预览，再显式提交生成。' : '请先迁移到 v2，再生成。');
   }, [log, v2Mode]);
 
   /** 构建：cmake 子进程，日志经事件流实时进输出面板。 */
   const runBuild = useCallback(async () => {
-    if (project.platform?.kind === 'stm32') {
-      log('STM32 工程保持由 Keil MDK 构建；EFW 只生成 generated/efw_runtime.c/.h。', true);
-      setPanel((cur) => cur ?? 'output');
-      return;
-    }
+    setPanel((cur) => cur ?? 'output');
     try {
-      setPanel((cur) => cur ?? 'output');
-      await call<{ session: string }>('build.run', { path: project.path });
+      const report = await call<BuildDoctor>('build.doctor', { path: project.path });
+      const interesting = report.checks.filter((item) => item.status === 'error' || item.status === 'warning');
+      log(`构建体检：${report.platform.kind}/${report.platform.backend} · ${report.ok ? '无阻塞' : '存在阻塞'}`);
+      for (const item of interesting.slice(0, 12)) {
+        log(`${item.id}：${item.message}${item.hint ? `（${item.hint}）` : ''}`, item.status === 'error');
+      }
+      if (!report.ok) return;
+      if (report.platform.backend !== 'host_cmake') {
+        log(`该工程由 ${report.platform.backend === 'keil' ? 'Keil' : '外部工具链'} 构建；Studio 只做只读预检。`, true);
+        return;
+      }
+      const started = await call<{ session: string }>('build.run', { path: project.path });
+      // build.start 通常先到；若事件尚未到达，用响应里的 session 作为后续过滤依据。
+      if (!buildSessionRef.current) buildSessionRef.current = started.session;
     } catch (e) {
       log(`构建启动失败：${(e as Error).message}`, true);
       setPanel('output');
@@ -257,24 +313,46 @@ export default function Editor({ project }: { project: Opened }) {
 
   // 构建事件流 → 输出面板（开发桥 SSE 与 Electron IPC 都会转发到这里）
   useEffect(() => onEvent((ev) => {
-    if (ev.event === 'build.start') log('构建开始…');
-    else if (ev.event === 'build.log') setOutput((lines) => [...lines, { at: Date.now(), text: String(ev.text ?? '') }].slice(-200));
-    else if (ev.event === 'build.done') log(String(ev.code) === '0' || ev.ok ? '构建成功。' : `构建失败（exit ${ev.code}）。`, !ev.ok);
-    else if (ev.event === 'index.start' && ev.path === project.path) log('源码索引更新中…');
-    else if (ev.event === 'index.updated' && ev.path === project.path) {
+    if (ev.event === 'build.start') {
+      if (!sameProjectPath(ev.path, project.path)) return;
+      buildSessionRef.current = typeof ev.session === 'string' ? ev.session : null;
+      setBuildDiagnostics([]);
+      log('构建开始…');
+      return;
+    }
+    if (ev.event === 'build.log' || ev.event === 'build.stage' || ev.event === 'build.diagnostics' || ev.event === 'build.done') {
+      if (!buildSessionRef.current || ev.session !== buildSessionRef.current) return;
+    }
+    if (ev.event === 'build.log') {
+      setOutput((lines) => [...lines, { at: Date.now(), text: String(ev.text ?? '') }].slice(-200));
+    } else if (ev.event === 'build.stage') {
+      if (ev.stage) log(`构建阶段：${String(ev.stage)}`);
+    } else if (ev.event === 'build.diagnostics') {
+      const items = Array.isArray(ev.diagnostics) ? (ev.diagnostics as BuildDiagnostic[]) : [];
+      setBuildDiagnostics(items.map(buildToEditorDiagnostic));
+      const summary = (ev.summary ?? {}) as { errors?: number; warnings?: number };
+      if (items.length) log(`构建诊断：${summary.errors ?? 0} error / ${summary.warnings ?? 0} warning`, (summary.errors ?? 0) > 0);
+    } else if (ev.event === 'build.done') {
+      const items = Array.isArray(ev.diagnostics) ? (ev.diagnostics as BuildDiagnostic[]) : [];
+      if (items.length) setBuildDiagnostics(items.map(buildToEditorDiagnostic));
+      const duration = typeof ev.duration_ms === 'number' ? `（${ev.duration_ms} ms）` : '';
+      log(String(ev.code) === '0' || ev.ok ? `构建成功${duration}。` : `构建失败（exit ${ev.code}）${duration}。`, !ev.ok);
+      buildSessionRef.current = null;
+    } else if (ev.event === 'index.start' && sameProjectPath(ev.path, project.path)) log('源码索引更新中…');
+    else if (ev.event === 'index.updated' && sameProjectPath(ev.path, project.path)) {
       log(`源码索引已更新：${String(ev.files ?? 0)} 个文件。`);
       void reload().then(() => setCheckToken((value) => value + 1));
-    } else if (ev.event === 'index.error' && ev.path === project.path) {
+    } else if (ev.event === 'index.error' && sameProjectPath(ev.path, project.path)) {
       log(`源码索引失败：${String(ev.message ?? '未知错误')}`, true);
     }
   }), [log, project.path, reload]);
 
   const stepProblem = useCallback((dir: 1 | -1) => {
-    const list = v2Diagnostics.filter((d) => d.file);
+    const list = problems.filter((d) => d.file);
     if (!list.length) return;
     problemIdxRef.current = (problemIdxRef.current + dir + list.length) % list.length;
     void jumpTo(list[problemIdxRef.current]);
-  }, [v2Diagnostics, jumpTo]);
+  }, [problems, jumpTo]);
 
   const gotoLine = useCallback((line: number) => {
     if (!active) return;
@@ -282,7 +360,7 @@ export default function Editor({ project }: { project: Opened }) {
     setCursor({ line, col: 1 });
   }, [active]);
 
-  const hasProblems = v2Diagnostics.some((d) => d.file);
+  const hasProblems = problems.some((d) => d.file);
 
   /** 活动栏行为照 VS Code：点非活动图标切换视图，点活动图标收起/展开侧栏。 */
   const toggleSide = useCallback((view: 'explorer' | 'search') => {
@@ -291,8 +369,7 @@ export default function Editor({ project }: { project: Opened }) {
   }, [sideView, sidebarOpen]);
 
   const openCanvas = useCallback(() => {
-    setShowBlueprint(true);
-    setShowMigration(!v2Mode);
+    setView(v2Mode ? 'blueprint' : 'migration');
     setPanel(null);
   }, [v2Mode]);
 
@@ -324,7 +401,7 @@ export default function Editor({ project }: { project: Opened }) {
       if (mod && !e.shiftKey && !e.altKey) {
         const k = e.key.toLowerCase();
         if (k === 's') { e.preventDefault(); if (!showBlueprint) void saveActive(); return; }
-        if (k === 'w') { e.preventDefault(); if (showBlueprint) setShowBlueprint(false); else if (active) closeTab(active); return; }
+        if (k === 'w') { e.preventDefault(); if (view !== 'editor') setView('editor'); else if (active) closeTab(active); return; }
         if (k === 'b') { e.preventDefault(); setSidebarOpen((v) => !v); return; }
         if (k === 'p') { e.preventDefault(); setQuick('files'); return; }
         // Ctrl+G 在编辑器内聚焦时交给 Monaco 自带的转到行
@@ -342,21 +419,21 @@ export default function Editor({ project }: { project: Opened }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [saveActive, closeTab, active, stepProblem, openSearch, runBuild, showBlueprint]);
+  }, [saveActive, closeTab, active, stepProblem, openSearch, runBuild, view]);
 
   const tree = useMemo(() => buildTree(['efw.json', ...files], directories), [files, directories]);
   const counts = useMemo(() => ({
-    errors: v2Diagnostics.filter((d) => d.level === 'error').length,
-    warns: v2Diagnostics.filter((d) => d.level === 'warn').length,
-  }), [v2Diagnostics]);
+    errors: problems.filter((d) => d.level === 'error').length,
+    warns: problems.filter((d) => d.level === 'warn').length,
+  }), [problems]);
   // 活动文件的诊断 → Monaco 标记（错误/警告波浪线）
   const activeMarkers = useMemo(() => (
     active
-      ? v2Diagnostics
+      ? problems
         .filter((d) => d.file === active && d.line)
         .map((d) => ({ line: d.line as number, level: d.level, message: d.message }))
       : []
-  ), [v2Diagnostics, active]);
+  ), [problems, active]);
   const crumbs = useMemo(() => {
     if (showMigration) return [project.name, '迁移到 v2'];
     if (showBlueprint) return [project.name, '蓝图 v2'];
@@ -471,7 +548,7 @@ export default function Editor({ project }: { project: Opened }) {
         <div className="titlebar-right">
           {!v2Mode && (
             <button className="btn" data-id="migrate-open"
-              onClick={() => { setShowMigration(true); setShowBlueprint(false); setPanel(null); }}>
+              onClick={() => { setView('migration'); setPanel(null); }}>
               迁移到 v2
             </button>
           )}
@@ -560,22 +637,21 @@ export default function Editor({ project }: { project: Opened }) {
         <section className="editor-area">
           <div className="tabsbar">
             <div className="tabs" role="tablist">
-              <div role="tab" aria-selected={showBlueprint}
-                className={`tab pinned ${showBlueprint ? 'active' : ''}`}
+              <div role="tab" aria-selected={view !== 'editor'}
+                className={`tab pinned ${view !== 'editor' ? 'active' : ''}`}
                 data-id="tab-blueprint" title={v2Mode ? '蓝图 v2（resolved 端口 + layout 坐标）' : '迁移到 v2（legacy 模型不再编辑）'}
                  onClick={openCanvas}>
                 <span className="glyph"><DiagramIcon size={14} /></span>
                 <span className="tname">{v2Mode ? '蓝图 v2' : '迁移到 v2'}</span>
               </div>
               {tabs.map((t) => (
-                <div key={t} role="tab" aria-selected={!showBlueprint && t === active}
-                  className={`tab ${t === active ? 'active' : ''} ${drafts[t]?.dirty ? 'dirty' : ''}`}
-                  onClick={() => { setActive(t); setShowBlueprint(false); setShowMigration(false); setCursor({ line: 1, col: 1 }); }}>
+                <div key={t} role="tab" aria-selected={view === 'editor' && t === active}
+                  className={`tab ${view === 'editor' && t === active ? 'active' : ''} ${drafts[t]?.dirty ? 'dirty' : ''}`}
+                  onClick={() => { setActive(t); setView('editor'); setCursor({ line: 1, col: 1 }); }}>
                   <span className="glyph">{fileGlyph(t, 14)}</span>
                   <span className="tname">{t.split('/').pop()}</span>
-                  {drafts[t]?.dirty
-                    ? <span className="dirty-dot" aria-label="未保存" />
-                    : <button className="close" aria-label={`关闭 ${t}`} onClick={(e) => { e.stopPropagation(); closeTab(t); }}><CloseIcon size={13} /></button>}
+                  {drafts[t]?.dirty && <span className="dirty-dot" aria-label="未保存" />}
+                  <button className="close" aria-label={`关闭 ${t}`} onClick={(e) => { e.stopPropagation(); closeTab(t); }}><CloseIcon size={13} /></button>
                 </div>
               ))}
             </div>
@@ -605,7 +681,7 @@ export default function Editor({ project }: { project: Opened }) {
                 layoutError={project.layout_error}
                 layoutWarnings={project.layout_warnings}
                 refreshToken={checkToken}
-                onDiagnostics={(items) => setV2Diagnostics(items.map(toEditorDiagnostic))}
+                onDiagnostics={emitDiagnostics}
                 onSaved={(next) => {
                   setV2Model(next.model);
                   setV2Layout(next.layout);
@@ -635,7 +711,7 @@ export default function Editor({ project }: { project: Opened }) {
             <div className="panel-head">
               <button className={`panel-tab ${panel === 'problems' ? 'active' : ''}`} data-id="tab-problems"
                 onClick={() => setPanel(panel === 'problems' ? null : 'problems')}>
-                问题{v2Diagnostics.length ? <span data-id="problems-count">{v2Diagnostics.length}</span> : null}
+                问题{problems.length ? <span data-id="problems-count">{problems.length}</span> : null}
               </button>
               <button className={`panel-tab ${panel === 'output' ? 'active' : ''}`} data-id="tab-output"
                 onClick={() => setPanel(panel === 'output' ? null : 'output')}>输出</button>
@@ -645,9 +721,9 @@ export default function Editor({ project }: { project: Opened }) {
             </div>
             {panel === 'problems' && (
               <div className="panel-body" data-id="problems-body">
-                {v2Diagnostics.length === 0
+                {problems.length === 0
                   ? <p className="empty-hint">没有问题。蓝图检查通过。</p>
-                  : v2Diagnostics.map((d, i) => (
+                  : problems.map((d, i) => (
                       <div key={i} className={`diag-row ${d.level} ${d.file ? 'clickable' : ''}`} title={d.hint}
                         data-id={d.file ? `problem-${i}` : undefined}
                         onClick={() => void jumpTo(d)}>
@@ -679,9 +755,9 @@ export default function Editor({ project }: { project: Opened }) {
           <WarningIcon size={13} /> {counts.warns}
         </span>
         <span className="right">
-          {showBlueprint && <span className="sb-item id" data-id="status-file">{showMigration ? '迁移到 v2' : '蓝图 v2'}</span>}
-          {!showBlueprint && active && <span className="sb-item id" data-id="status-file">{drafts[active]?.dirty ? `${active} ●` : active}</span>}
-          {!showBlueprint && active && <span className="sb-item">行 {cursor.line}，列 {cursor.col}</span>}
+          {view !== 'editor' && <span className="sb-item id" data-id="status-file">{showMigration ? '迁移到 v2' : '蓝图 v2'}</span>}
+          {view === 'editor' && active && <span className="sb-item id" data-id="status-file">{drafts[active]?.dirty ? `${active} ●` : active}</span>}
+          {view === 'editor' && active && <span className="sb-item">行 {cursor.line}，列 {cursor.col}</span>}
           <span className="sb-item">空格: 4</span>
           <span className="sb-item">UTF-8</span>
           <span className="sb-item">LF</span>

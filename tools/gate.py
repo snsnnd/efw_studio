@@ -11,6 +11,7 @@
 - 样例或 golden 目录存在未提交修改时直接失败，避免把工作区草稿固化成 golden。
 - 对比前统一换行为 LF，git autocrlf 的检出差异不影响结论。
 - ``tools/gen_types.py --check`` 证明 ui/efw_studio 下的生成类型与 schema 同步。
+- ``tools/gen_protocol.py --check`` 证明 protocol.json 与 Service 方法表同步。
 - golden 部分证明的是蓝图 v2 产物未漂移。
 """
 from __future__ import annotations
@@ -89,6 +90,21 @@ def run_gen_types_check() -> bool:
     return result.returncode == 0
 
 
+def run_protocol_check() -> bool:
+    result = subprocess.run(
+        [sys.executable, str(REPO / "tools" / "gen_protocol.py"), "--check"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    print(f"[protocol] {'PASS' if result.returncode == 0 else 'FAIL'}")
+    if result.returncode != 0:
+        print(result.stdout)
+        print(result.stderr)
+    return result.returncode == 0
+
+
 def generate(source: str) -> dict[str, bytes]:
     sys.path.insert(0, str(REPO))
     try:
@@ -154,16 +170,15 @@ def main() -> int:
     head = git("rev-parse", "--short", "HEAD") or "unknown"
     dirty = dirty_paths()
     print(f"[gate] HEAD {head}，工作区未提交修改 {len(dirty)} 项")
-    if args.update:
-        for case, source in CASES:
-            problem = guard(source, dirty, args.update)
-            if problem:
-                print(f"[gate] FAIL {problem}")
-                return 1
-    else:
-        for case, source in CASES:
-            if any(path == source or path.startswith(f"{source}/") for path in dirty):
-                print(f"[gate] WARN {source} 有未提交修改，golden 对比仍按当前工作区执行")
+    problems = [
+        problem
+        for case, source in CASES
+        if (problem := guard(source, dirty, args.update))
+    ]
+    if problems:
+        for problem in problems:
+            print(f"[gate] FAIL {problem}")
+        return 1
 
     ok = True
     if not args.skip_tests:
@@ -171,6 +186,7 @@ def main() -> int:
         ok = run_suite("tests/compiler") and ok
         ok = run_suite("tests/runtime") and ok
         ok = run_gen_types_check() and ok
+        ok = run_protocol_check() and ok
     for case, source in CASES:
         ok = check_case(case, source, args.update) and ok
 

@@ -98,6 +98,27 @@ class TransactionTest(unittest.TestCase):
         record = json.loads((self.root / ".efw" / "operations" / "op-5.json").read_text(encoding="utf-8"))
         self.assertEqual(record["state"], "rolled_back")
 
+    def test_failed_rollback_blocks_instead_of_claiming_restore(self) -> None:
+        real = transaction.atomic_write
+        calls = {"count": 0}
+
+        def flaky(path, content):
+            calls["count"] += 1
+            if calls["count"] == 5:
+                real(self.root / "efw.json", "third-party")
+                raise OSError("disk full")
+            real(path, content)
+
+        with mock.patch.object(transaction, "atomic_write", side_effect=flaky):
+            with self.assertRaises(TransactionError) as raised:
+                write_files(self.root, operation_id="op-rollback-fail", method="save", payload={}, writes=self.writes())
+        self.assertEqual(raised.exception.code, "TRANSACTION_PENDING")
+        self.assertEqual((self.root / "efw.json").read_bytes(), b"third-party")
+        record = json.loads(
+            (self.root / ".efw" / "operations" / "op-rollback-fail.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(record["state"], "blocked")
+
     def test_pending_journal_recovers_before_new_write(self) -> None:
         operation = self.root / ".efw" / "operations"
         operation.mkdir(parents=True)

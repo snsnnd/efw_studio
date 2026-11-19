@@ -244,10 +244,13 @@ STM32G431 实机验证视为一个连续项目，而不是互相独立的小任�
 - 保留兼容 API，但全部转换到 canonical descriptor，新增测试覆盖迁移行为；
 - 完成 Module fault、Scheduler fault、App fault 的责任边界和调用顺序。
 
-当前实现：STM32 生成器已经输出借用的 task/topic manifest；App Runtime 批量
-注册 canonical task descriptor 时执行静态、CONFIGURING-only、全量回滚，topic
-publish 经过 EFW Event。旧的单 pump 入口仍保留迁移兼容，checked-in
-`generated/` 成品不在本轮自动重生成。
+当前实现：Studio v2 生成器通过 App Runtime 的 `efw_app_add_task()` 注册
+canonical `efw_task_descriptor_t`（无 `efw_component_startup`、无 runtime
+manifest、无 `efw_runtime.c` 成品），并由 `efw_generated_prepare/configure/start/
+step/shutdown` 驱动。App Runtime 拥有这些 descriptor，`efw_app_stop()` 逆序注销；
+Scheduler tick 仍是唯一 callback dispatcher，Module bridge 是另一条兼容组合但
+不进入生成路径。F103 示例已迁移到 v2，uvprojx 编译 `efw_app.c`/`efw_slots.c`，
+AC6 回归构建为 0 Error(s)；迁移前的 `generated/efw_runtime.c/.h` 已删除。
 
 完成标准：
 

@@ -4,15 +4,20 @@ Service 实例持有事件回调（notify）与构建会话；模块级 dispatch
 供测试/命令行直接调用。"""
 from __future__ import annotations
 
+import json
+import locale
 import os
 import shutil
 import subprocess
 import threading
+import time
 import uuid
 from typing import Callable
 
 from . import project
+from .build import doctor as build_doctor, efw_root, parse_build_diagnostics, summarize
 from .fsutil import ServiceError
+from .protocol import METHODS, validate_params
 from .studio import v2 as studio_v2, v2_generate
 
 VERSION = "0.2.0"
@@ -26,7 +31,10 @@ class Service:
         self._index_jobs_lock = threading.Lock()
 
     def dispatch(self, method: str, params: dict | None = None) -> object:
-        params = params or {}
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            raise ServiceError("BAD_PARAMS", "params 必须是对象")
         table: dict[str, Callable[..., object]] = {
             "project.create": project.create_project,
             "project.import": project.import_stm32_project,
@@ -44,9 +52,15 @@ class Service:
             "generate.v2.preview": v2_generate.preview,
             "generate.v2.commit": v2_generate.commit,
             "build.run": self.build_run,
+            "build.doctor": build_doctor,
         }
+        if set(table) != set(METHODS):
+            raise RuntimeError("Service 方法表与 protocol.METHODS 不一致")
         if method not in table:
             raise ServiceError("BAD_METHOD", f"未知方法：{method}")
+        problems = validate_params(method, params)
+        if problems:
+            raise ServiceError("BAD_PARAMS", "；".join(problems))
         try:
             return table[method](**params)
         except TypeError as exc:
@@ -102,41 +116,124 @@ class Service:
 
     def build_run(self, path: str) -> dict:
         root = project.project_root(path)
-        if not (root / "generated" / "CMakeLists.txt").is_file():
-            raise ServiceError("NOT_FOUND", "还没有 generated/CMakeLists.txt：请先执行“生成”")
+        manifest = root / "efw.json"
+        if not manifest.is_file():
+            raise ServiceError("NOT_FOUND", "项目不存在或缺少 efw.json")
+        try:
+            model = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise ServiceError("BAD_MODEL", f"efw.json 无法读取：{error}") from error
+        if not isinstance(model, dict):
+            raise ServiceError("BAD_MODEL", "efw.json 顶层必须是对象")
+        version = model.get("version")
+        platform = model.get("platform") if isinstance(model.get("platform"), dict) else {}
+        build = model.get("build") if isinstance(model.get("build"), dict) else {}
+        kind = str(platform.get("kind") or "host")
+        backend = str(build.get("backend") or ("keil" if kind == "stm32" else "host_cmake"))
+        if version != 2:
+            raise ServiceError("NEEDS_MIGRATION", "v1 工程不能再用当前生成器构建；请先迁移到 v2")
+        if kind == "stm32" or backend == "keil":
+            raise ServiceError("UNSUPPORTED", "STM32/Keil 工程请在 Keil 中构建；Studio 不调用 Keil 工具链")
+        if backend != "host_cmake":
+            raise ServiceError("UNSUPPORTED", f"不支持的构建后端：{backend}")
+        generated = root / "generated"
+        required = ["CMakeLists.txt", "efw_app.c", "efw_slots.c", "efw_generated.h", "efw_slots.h"]
+        missing = [name for name in required if not (generated / name).is_file()]
+        if not missing:
+            cmake_text = (generated / "CMakeLists.txt").read_text(encoding="utf-8", errors="replace")
+            if "efw_host_main.c" in cmake_text and not (generated / "efw_host_main.c").is_file():
+                missing.append("efw_host_main.c")
+        if missing:
+            raise ServiceError("NOT_FOUND", f"缺少 generated/{missing[0]}：请先执行“生成”")
+        manifest = v2_generate.read_manifest(root)
+        if manifest:
+            current = v2_generate.current_fingerprint(root)
+            if current and manifest.get("input_fingerprint") != current:
+                raise ServiceError(
+                    "STALE_GENERATED",
+                    "generated/ 与当前模型或源码不一致：请重新执行生成提交后再构建",
+                )
         if shutil.which("cmake") is None:
             raise ServiceError("TOOLING", "未找到 cmake。请先安装 cmake 与 C 编译器（例如 sudo apt install cmake build-essential）")
+        efw = efw_root()
+        if not (efw / "include" / "efw" / "efw.h").is_file():
+            raise ServiceError("TOOLING", f"找不到 EFW 运行时：{efw}")
         if self.build and self.build["proc"].poll() is None:
             raise ServiceError("CONFLICT", "已有构建在进行中，请等它结束")
         sid = uuid.uuid4().hex[:8]
-        proc = self._spawn(["cmake", "-S", str(root / "generated"), "-B", str(root / "build"), "-DCMAKE_BUILD_TYPE=Release"])
+        configuration = str(build.get("configuration") or "Debug")
+        configure = [
+            "cmake",
+            "-S", str(generated),
+            "-B", str(root / "build"),
+            f"-DCMAKE_BUILD_TYPE={configuration}",
+            f"-DEFW_ROOT={efw}",
+        ]
+        started = time.monotonic()
+        proc = self._spawn(configure)
         self.build = {"session": sid, "proc": proc}
-        self.notify({"event": "build.start", "session": sid, "path": str(root)})
-        threading.Thread(target=self._pump, args=(proc, sid, ["cmake", "--build", str(root / "build")]), daemon=True).start()
+        self.notify({
+            "event": "build.start", "session": sid, "path": str(root),
+            "platform": kind, "backend": backend, "stage": "configure",
+        })
+        threading.Thread(
+            target=self._pump,
+            args=(proc, sid, ["cmake", "--build", str(root / "build")], root, backend, started),
+            daemon=True,
+        ).start()
         return {"session": sid}
+
+    def build_doctor(self, path: str) -> dict:
+        return build_doctor(path)
 
     def _spawn(self, cmd: list[str]) -> subprocess.Popen:
         kwargs: dict = {}
         if os.name == "nt":  # 隐藏子进程的控制台窗口（Popen 没有 windowsHide 参数）
             kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+        encoding = locale.getpreferredencoding(False) or "utf-8"
         return subprocess.Popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, encoding="utf-8", errors="replace", **kwargs,
+            text=True, encoding=encoding, errors="replace", **kwargs,
         )
 
-    def _pump(self, proc: subprocess.Popen, sid: str, next_cmd: list[str]) -> None:
+    def _pump(self, proc: subprocess.Popen, sid: str, next_cmd: list[str], root,
+              backend: str, started: float) -> None:
         assert proc.stdout is not None
+        diagnostics: list[dict] = []
+
+        def collect(line: str) -> None:
+            text = line.rstrip("\r\n")
+            self.notify({"event": "build.log", "session": sid, "path": str(root), "text": text})
+            diagnostics.extend(parse_build_diagnostics([text], root))
+
         for line in proc.stdout:
-            self.notify({"event": "build.log", "session": sid, "text": line.rstrip("\n")})
+            collect(line)
         code = proc.wait()
         if code == 0:
+            self.notify({"event": "build.stage", "session": sid, "path": str(root), "stage": "build"})
             build_proc = self._spawn(next_cmd)
             if self.build and self.build["session"] == sid:
                 self.build["proc"] = build_proc
             for line in build_proc.stdout or []:
-                self.notify({"event": "build.log", "session": sid, "text": line.rstrip("\n")})
+                collect(line)
             code = build_proc.wait()
-        self.notify({"event": "build.done", "session": sid, "ok": code == 0, "code": code})
+        unique: list[dict] = []
+        seen: set[tuple] = set()
+        for item in diagnostics:
+            key = (item["file"], item["line"], item["column"], item["severity"], item["message"])
+            if key not in seen:
+                seen.add(key)
+                unique.append(item)
+        summary = summarize(unique)
+        duration_ms = int((time.monotonic() - started) * 1000)
+        payload = {
+            "path": str(root), "backend": backend, "diagnostics": unique, "summary": summary,
+        }
+        self.notify({"event": "build.diagnostics", "session": sid, **payload})
+        self.notify({
+            "event": "build.done", "session": sid, "ok": code == 0, "code": code,
+            "duration_ms": duration_ms, **payload,
+        })
         if self.build and self.build["session"] == sid:
             self.build = None
 

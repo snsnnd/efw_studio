@@ -63,4 +63,22 @@
 
 `efw.json` 现在显式建模初始化、1ms 后台服务、10ms 采集/控制/电机、1ms 命令与显示服务任务，以及每条任务链中的实际模块函数。跨模块 topic 使用单槽 latest-value mailbox，由各模块自己的 `task.tick` 通过 subscriber 的 `poll` 端口消费；六路 GPIO、TIM2/TIM4 编码器、TIM3 PWM、I2C OLED 和 USART3 FireWater 仍由这些源码函数内部的 HAL 调用完成。
 
-Keil 接入已完成：`MDK-ARM/mishiduobao_f103.uvprojx` 已加入 `generated/efw_runtime.c` 和 `../generated` 头文件路径，`Core/Src/main.c` 通过 `efw_app_generated_runtime_t` 适配器进入 `efw_component_init()`，再把生成 runtime 注册为一个 `generated_pump` Scheduler task。Scheduler 使用 STM32 平台的毫秒/微秒时间源，生成 runtime 内部继续负责蓝图 task/topic 的多周期调度。
+工程已迁移到蓝图 v2。`MDK-ARM/mishiduobao_f103.uvprojx` 现在编译
+`generated/efw_app.c` 与 `generated/efw_slots.c`，并加入工程根 `..`、`generated`
+和 EFW include 路径；`Core/Src/main.c` 使用
+`efw_generated_prepare(efw_platform_stm32_init)` → `efw_stm32_bsp_init()` →
+`efw_generated_configure()` → `efw_generated_start()`，主循环调用
+`efw_generated_step()`。生成代码通过 App Runtime 注册 canonical task
+descriptor，不再包含 `internal/scheduler.h`。
+
+迁移前的 `generated/efw_runtime.c/.h` 已删除，Keil 工程中也不再保留对应文件项；
+仓库只保留当前 v2 生成器输出（`efw_app.c`、`efw_slots.c`、`efw_generated.h`、
+`efw_slots.h` 及 IR/schedule 元数据）。最近的 AC6 回归构建为 0 Error(s)，
+Program Size 为 Code=56368、RO-data=1372、RW-data=96、ZI-data=10768，在
+F103C8 的 64 KiB Flash / 20 KiB RAM 范围内。该结果是编译/链接证据，不是实机
+烧录或运行时证据。
+
+尺寸说明：在同一台 Keil/AC6 上重新构建迁移前的 HEAD 源码，得到
+Code=58996、RO-data=1092、RW-data=96、ZI-data=10504；因此仓库里旧的
+`native-keil-ac6-build.log` 中 34514/846/20/6516 是更早源码/工具链的历史记录，
+不是当前基线。v2 迁移把 Code 降低了约 2.6 KiB，RO-data 和 ZI-data 略增。

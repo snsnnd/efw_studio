@@ -2,7 +2,7 @@
 // 渲染进程只经 preload 的白名单方法调用。界面代码与浏览器版一致。
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,13 +10,10 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
 
-/** 白名单：渲染进程只能调这些方法，其余一律拒绝。 */
-const METHODS = new Set([
-  'project.create', 'project.import', 'project.open', 'project.ensure_dir', 'project.search',
-  'file.read', 'file.write', 'build.run',
-  'service.capabilities', 'project.migrate.preview', 'project.migrate.commit',
-  'blueprint.check', 'blueprint.save', 'blueprint.connection.check', 'generate.v2.preview', 'generate.v2.commit',
-]);
+/** 白名单：由 protocol.json 生成，避免与 Python Service 方法表漂移。 */
+const protocol = JSON.parse(readFileSync(join(root, 'protocol.json'), 'utf8'));
+if (!Array.isArray(protocol.methods)) throw new Error('protocol.json 缺少 methods 数组');
+const METHODS = new Set(protocol.methods);
 
 let backend = null;
 let seq = 0;

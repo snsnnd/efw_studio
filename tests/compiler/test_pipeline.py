@@ -2,12 +2,17 @@
 from __future__ import annotations
 
 import json
+import shutil
+import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
+from efw_studio.project_session import load_snapshot
 from efw_studio.compiler.api import CompileOptions, ProjectSnapshot, SourceFile
 from efw_studio.compiler.canonical import sha256_hex
-from efw_studio.compiler.pipeline import check_project, compile_project
+from efw_studio.compiler.codegen import _safe_relative
+from efw_studio.compiler.pipeline import build_inputs_for, check_project, compile_project
 from efw_studio.compiler.registry import load_registry
 from efw_studio.source.snapshot import FieldFact, FunctionFact, RecordFact, build_index
 
@@ -104,6 +109,8 @@ class CompileProjectTest(unittest.TestCase):
                 "generated/efw_slots.c",
                 "generated/blueprint.ir.json",
                 "generated/schedule.json",
+                "generated/efw_host_main.c",
+                "generated/CMakeLists.txt",
             ],
         )
         content = {artifact.name: artifact.content for artifact in result.artifacts}
@@ -130,6 +137,75 @@ class CompileProjectTest(unittest.TestCase):
             [(item.name, item.sha256) for item in reordered.artifacts],
             [(item.name, item.sha256) for item in baseline.artifacts],
         )
+
+    def test_generated_lifecycle_enters_running_and_retries_shutdown(self) -> None:
+        result = compile_project(snapshot())
+        self.assertTrue(result.ok, msg="\n".join(item.message for item in result.diagnostics))
+        content = {item.name: item.content for item in result.artifacts}
+        header = content["generated/efw_generated.h"]
+        app = content["generated/efw_app.c"]
+        main = content["generated/efw_host_main.c"]
+        self.assertIn("efw_status_t efw_generated_start(void);", header)
+        start = app[app.index("efw_status_t efw_generated_start(void)"):app.index("efw_status_t efw_generated_shutdown(void)")]
+        self.assertIn("efw_app_start(&efw_generated_app)", start)
+        self.assertIn("efw_app_step(&efw_generated_app)", start)
+        self.assertIn("if (current == EFW_OK) efw_task_registered_0 = 0u;", app)
+        self.assertIn("efw_app_remove_task", app)
+        self.assertLess(main.index("efw_generated_start"), main.index("efw_generated_step"))
+        self.assertLess(main.index("EFW_LIFECYCLE_MAINTENANCE"), main.index("efw_generated_shutdown"))
+        self.assertNotIn("EFW_LIFECYCLE_SAFE_STOP", main)
+        self.assertNotIn("internal/scheduler.h", app)
+        self.assertNotIn("efw_scheduler_", app)
+
+    def test_generated_output_has_no_legacy_pump_or_manifest(self) -> None:
+        result = compile_project(snapshot())
+        self.assertTrue(result.ok)
+        names = [artifact.name for artifact in result.artifacts]
+        self.assertFalse(any("efw_runtime" in name or "manifest" in name for name in names))
+        content = {artifact.name: artifact.content for artifact in result.artifacts}
+        app = content["generated/efw_app.c"]
+        self.assertNotIn("HAL_GetTick", app)
+        self.assertNotIn("efw_component_tick", app)
+        self.assertNotIn("efw_component_startup", app)
+        self.assertNotIn("efw_scheduler_tick", app)
+
+    def test_user_main_omits_generated_entry(self) -> None:
+        base = snapshot()
+        inputs = build_inputs_for(base)
+        self.assertIsNotNone(inputs)
+        result = compile_project(replace(base, build_inputs=replace(inputs, has_user_main=True)))
+        self.assertTrue(result.ok, msg="\n".join(item.message for item in result.diagnostics))
+        names = [artifact.name for artifact in result.artifacts]
+        self.assertNotIn("generated/efw_host_main.c", names)
+        self.assertIn("generated/CMakeLists.txt", names)
+        cmake = next(item.content for item in result.artifacts if item.name == "generated/CMakeLists.txt")
+        self.assertNotIn("efw_host_main.c", cmake)
+
+    def test_build_path_guard_rejects_cmake_metacharacters(self) -> None:
+        self.assertTrue(_safe_relative("src/a.c"))
+        for bad in ("", "../outside", "C:/abs", "/abs", "src\\win", "src;x", 'src"x', "src$x", "src\nx"):
+            self.assertFalse(_safe_relative(bad), bad)
+
+    def test_build_path_injection_is_rejected_without_artifacts(self) -> None:
+        for bad in ("../outside", "/absolute/include", "src\\win", 'src";message(FATAL_ERROR "x'):
+            model = fixture()
+            model["platform"]["include_roots"] = [bad]
+            result = compile_project(snapshot(model))
+            self.assertFalse(result.ok, bad)
+            self.assertEqual(result.artifacts, ())
+            self.assertTrue(
+                {"EFW0101", "EFW0340"} & {item.code for item in result.diagnostics},
+                msg=bad,
+            )
+
+    def test_build_define_injection_is_rejected_without_artifacts(self) -> None:
+        model = fixture()
+        model["build"] = {"backend": "host_cmake", "compiler_id": "host", "configuration": "Release",
+                          "defines": {"OK": "1", "BAD": 'x"\nmessage(FATAL_ERROR "x'}}
+        result = compile_project(snapshot(model))
+        self.assertFalse(result.ok)
+        self.assertEqual(result.artifacts, ())
+        self.assertIn("invalid-build-define", {item.reason for item in result.diagnostics})
 
     def test_signature_mismatch_yields_no_artifacts(self) -> None:
         result = compile_project(snapshot(facts=(fact("read_sensor", return_type="float"), fact("write_value", ("int",)))))
@@ -280,7 +356,7 @@ class BranchCodegenTest(unittest.TestCase):
 
 class RecordCodegenTest(unittest.TestCase):
     def test_record_flow_uses_sizeof_and_copy_slots(self) -> None:
-        from efw_studio.cli import load_snapshot
+        from efw_studio.project_session import load_snapshot
 
         project = REPO / "schemas" / "fixtures" / "record_flow_project"
         result = compile_project(load_snapshot(project))
@@ -307,7 +383,7 @@ class RecordCodegenTest(unittest.TestCase):
         self.assertEqual(schedule["channels"][0]["capacity"], 1)
 
     def test_record_hooks_generate_calls_and_prototypes(self) -> None:
-        from efw_studio.cli import load_snapshot
+        from efw_studio.project_session import load_snapshot
 
         project = REPO / "schemas" / "fixtures" / "record_hooks_project"
         result = compile_project(load_snapshot(project))
@@ -324,7 +400,7 @@ class RecordCodegenTest(unittest.TestCase):
 
 class ContextCodegenTest(unittest.TestCase):
     def test_context_is_per_instance_static(self) -> None:
-        from efw_studio.cli import load_snapshot
+        from efw_studio.project_session import load_snapshot
 
         project = REPO / "schemas" / "fixtures" / "context_demo_project"
         result = compile_project(load_snapshot(project))
@@ -372,7 +448,7 @@ class ContextCodegenTest(unittest.TestCase):
 
 class TopicCodegenTest(unittest.TestCase):
     def test_latest_topic_uses_mailbox_and_reader(self) -> None:
-        from efw_studio.cli import load_snapshot
+        from efw_studio.project_session import load_snapshot
 
         project = REPO / "schemas" / "fixtures" / "topic_latest_project"
         result = compile_project(load_snapshot(project))
@@ -387,7 +463,7 @@ class TopicCodegenTest(unittest.TestCase):
         self.assertEqual(schedule["tasks"][1]["inboxes"][0]["id"], "inbox/sub")
 
     def test_queue_topic_drops_newest_without_failing_task(self) -> None:
-        from efw_studio.cli import load_snapshot
+        from efw_studio.project_session import load_snapshot
 
         project = REPO / "schemas" / "fixtures" / "topic_queue_project"
         result = compile_project(load_snapshot(project))
@@ -401,7 +477,7 @@ class TopicCodegenTest(unittest.TestCase):
 
 
     def test_state_region_generates_priority_and_pending(self) -> None:
-        from efw_studio.cli import load_snapshot
+        from efw_studio.project_session import load_snapshot
 
         project = REPO / "schemas" / "fixtures" / "state_demo_project"
         result = compile_project(load_snapshot(project))
@@ -419,7 +495,7 @@ class TopicCodegenTest(unittest.TestCase):
 
 
     def test_lifecycle_generates_init_task_init_and_reverse_stop(self) -> None:
-        from efw_studio.cli import load_snapshot
+        from efw_studio.project_session import load_snapshot
 
         project = REPO / "schemas" / "fixtures" / "lifecycle_demo_project"
         result = compile_project(load_snapshot(project))
@@ -430,11 +506,25 @@ class TopicCodegenTest(unittest.TestCase):
         self.assertLess(configure.index("init_a();"), configure.index("efw_init_zzz_mod_z_boot(NULL)"))
         self.assertLess(configure.index("efw_init_zzz_mod_z_boot(NULL)"), configure.index("init_b();"))
         self.assertLess(configure.index("init_b();"), configure.index("efw_init_aaa_mod_a_boot(NULL)"))
-        self.assertLess(configure.index("efw_init_aaa_mod_a_boot(NULL)"), configure.index("register_descriptor"))
+        self.assertLess(configure.index("efw_init_aaa_mod_a_boot(NULL)"), configure.index("efw_app_add_task"))
         cleanup = app[app.index("efw_generated_cleanup"):app.index("efw_generated_configure")]
         self.assertLess(cleanup.index("stop_b();"), cleanup.index("stop_a();"))
         schedule = json.loads(content["generated/schedule.json"])
         self.assertEqual(schedule["initialization"]["module_order"], ["zzz_mod", "aaa_mod"])
+
+
+class SourceReadDiagnosticsTest(unittest.TestCase):
+    def test_unreadable_source_is_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copyfile(FIXTURE, root / "efw.json")
+            (root / "src" / "sensing").mkdir(parents=True)
+            (root / "src" / "sensing" / "bad.c").write_bytes(b"\xff")
+            checked = check_project(load_snapshot(root))
+            self.assertTrue(
+                any(item.reason == "source-not-utf8" for item in checked.diagnostics),
+                msg="\n".join(item.message for item in checked.diagnostics),
+            )
 
 
 if __name__ == "__main__":

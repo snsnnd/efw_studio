@@ -457,7 +457,11 @@ class _Converter:
         build = self._build()
         if build is not None:
             candidate["build"] = build
-        layout = {"version": 1, "nodes": {key: self.layout_nodes[key] for key in sorted(self.layout_nodes)}}
+        layout = {
+            "version": 1,
+            "nodes": {key: self.layout_nodes[key] for key in sorted(self.layout_nodes)},
+            "views": {},
+        }
         return candidate, layout
 
     # ---- 顶层 -------------------------------------------------------------

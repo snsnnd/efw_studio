@@ -2,7 +2,7 @@
 #include "efw/core/dependency.h"
 #include "efw/core/lifecycle.h"
 #include "internal/scheduler.h"
-#include "efw/module/module.h"
+#include "efw/core/task.h"
 #include "efw/core/diagnostic.h"
 #include "internal/registry.h"
 #include "efw/platform/platform.h"
@@ -839,7 +839,7 @@ efw_status_t efw_scheduler_tick(uint32_t elapsed_ms) {
             policy_status = callback_status != EFW_OK ? callback_status : EFW_ERR_DEADLINE;
             fail_tick = true;
         } else if (callback_status != EFW_OK) {
-            switch ((efw_module_callback_failure_policy_t)slot->def.config.callback_failure_policy) {
+            switch ((efw_task_callback_failure_policy_t)slot->def.config.callback_failure_policy) {
             case EFW_MODULE_CALLBACK_FAILURE_PAUSE_TASK:
                 slot->active = 0u;
                 break;
@@ -854,7 +854,7 @@ efw_status_t efw_scheduler_tick(uint32_t elapsed_ms) {
         }
 
         if (!safety_escalation && (budget_overrun || deadline_missed)) {
-            switch ((efw_module_overrun_policy_t)slot->def.config.overrun_policy) {
+            switch ((efw_task_overrun_policy_t)slot->def.config.overrun_policy) {
             case EFW_MODULE_OVERRUN_SKIP_NEXT:
                 slot->next_release_ms += slot->def.config.period_ms;
                 slot->missed_releases = saturating_add_u32(slot->missed_releases, 1u);

@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from efw_studio.cli import load_snapshot
+from efw_studio.project_session import load_snapshot
 from efw_studio.compiler.api import CompileOptions
 from efw_studio.compiler.pipeline import compile_project
 
@@ -61,23 +61,21 @@ static void report(const char *label)
 
 int main(void)
 {
-    if (efw_init() != EFW_OK) return 1;
-    if (efw_platform_host_init() != EFW_OK) return 2;
-    if (efw_scheduler_set_time_providers(clock_ms, clock_us, NULL) != EFW_OK) return 3;
-    if (efw_generated_prepare() != EFW_OK) return 4;
+    if (efw_generated_prepare(efw_platform_host_init) != EFW_OK) return 4;
     if (efw_generated_configure() != EFW_OK) return 5;
+    if (efw_generated_start() != EFW_OK) return 6;
 
-    g_now_ms = 9u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(9u, 9u * 1000u);
+    efw_generated_step();
     report("t=9");
-    g_now_ms = 10u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(10u, 10u * 1000u);
+    efw_generated_step();
     report("t=10");
-    g_now_ms = 20u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(20u, 20u * 1000u);
+    efw_generated_step();
     report("t=20");
-    g_now_ms = 45u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(45u, 45u * 1000u);
+    efw_generated_step();
     report("t=45");
     return 0;
 }
@@ -120,20 +118,18 @@ static void report(const char *label)
 
 int main(void)
 {
-    if (efw_init() != EFW_OK) return 1;
-    if (efw_platform_host_init() != EFW_OK) return 2;
-    if (efw_scheduler_set_time_providers(clock_ms, clock_us, NULL) != EFW_OK) return 3;
-    if (efw_generated_prepare() != EFW_OK) return 4;
+    if (efw_generated_prepare(efw_platform_host_init) != EFW_OK) return 4;
     if (efw_generated_configure() != EFW_OK) return 5;
+    if (efw_generated_start() != EFW_OK) return 6;
 
-    g_now_ms = 10u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(10u, 10u * 1000u);
+    efw_generated_step();
     report("t=10");
-    g_now_ms = 20u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(20u, 20u * 1000u);
+    efw_generated_step();
     report("t=20");
-    g_now_ms = 30u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(30u, 30u * 1000u);
+    efw_generated_step();
     report("t=30");
     return 0;
 }
@@ -173,22 +169,18 @@ static void report(const char *label)
 
 int main(void)
 {
-    if (efw_init() != EFW_OK) return 1;
-    if (efw_platform_host_init() != EFW_OK) return 2;
-    if (efw_scheduler_set_time_providers(clock_ms, clock_us, NULL) != EFW_OK) return 3;
-    if (efw_generated_prepare() != EFW_OK) return 4;
+    if (efw_generated_prepare(efw_platform_host_init) != EFW_OK) return 4;
     if (efw_generated_configure() != EFW_OK) return 5;
-    if (efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) != EFW_OK) return 6;
-    if (efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING) != EFW_OK) return 7;
+    if (efw_generated_start() != EFW_OK) return 6;
 
-    g_now_ms = 10u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(10u, 10u * 1000u);
+    efw_generated_step();
     report("t=10");
-    g_now_ms = 20u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(20u, 20u * 1000u);
+    efw_generated_step();
     report("t=20");
-    g_now_ms = 30u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(30u, 30u * 1000u);
+    efw_generated_step();
     report("t=30");
     return 0;
 }
@@ -227,28 +219,24 @@ static void report(const char *label)
 
 int main(void)
 {
-    if (efw_init() != EFW_OK) return 1;
-    if (efw_platform_host_init() != EFW_OK) return 2;
-    if (efw_scheduler_set_time_providers(clock_ms, clock_us, NULL) != EFW_OK) return 3;
-    if (efw_generated_prepare() != EFW_OK) return 4;
+    if (efw_generated_prepare(efw_platform_host_init) != EFW_OK) return 4;
     if (efw_generated_configure() != EFW_OK) return 5;
-    if (efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) != EFW_OK) return 6;
-    if (efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING) != EFW_OK) return 7;
+    if (efw_generated_start() != EFW_OK) return 6;
 
-    g_now_ms = 10u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(10u, 10u * 1000u);
+    efw_generated_step();
     report("t=10");
-    g_now_ms = 20u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(20u, 20u * 1000u);
+    efw_generated_step();
     report("t=20");
-    g_now_ms = 30u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(30u, 30u * 1000u);
+    efw_generated_step();
     report("t=30");
-    g_now_ms = 40u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(40u, 40u * 1000u);
+    efw_generated_step();
     report("t=40");
-    g_now_ms = 50u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(50u, 50u * 1000u);
+    efw_generated_step();
     report("t=50");
     return 0;
 }
@@ -285,38 +273,34 @@ static void report(const char *label)
 
 int main(void)
 {
-    if (efw_init() != EFW_OK) return 1;
-    if (efw_platform_host_init() != EFW_OK) return 2;
-    if (efw_scheduler_set_time_providers(clock_ms, clock_us, NULL) != EFW_OK) return 3;
-    if (efw_generated_prepare() != EFW_OK) return 4;
+    if (efw_generated_prepare(efw_platform_host_init) != EFW_OK) return 4;
     if (efw_generated_configure() != EFW_OK) return 5;
-    if (efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) != EFW_OK) return 6;
-    if (efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING) != EFW_OK) return 7;
+    if (efw_generated_start() != EFW_OK) return 6;
 
-    g_now_ms = 50u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(50u, 50u * 1000u);
+    efw_generated_step();
     report("t=50");
 
     if (efw_generated_state_post(EFW_GENERATED_FSM_MAIN_MACHINE,
                                  EFW_GENERATED_FSM_MAIN_EVENT_START) != EFW_OK) return 8;
-    g_now_ms = 100u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(100u, 100u * 1000u);
+    efw_generated_step();
     report("t=100");
 
     if (efw_generated_state_post(EFW_GENERATED_FSM_MAIN_MACHINE,
                                  EFW_GENERATED_FSM_MAIN_EVENT_STOP) != EFW_OK) return 9;
     if (efw_generated_state_post(EFW_GENERATED_FSM_MAIN_MACHINE,
                                  EFW_GENERATED_FSM_MAIN_EVENT_RESET) != EFW_OK) return 10;
-    g_now_ms = 150u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(150u, 150u * 1000u);
+    efw_generated_step();
     report("t=150");
 
-    g_now_ms = 200u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(200u, 200u * 1000u);
+    efw_generated_step();
     report("t=200");
 
-    g_now_ms = 250u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(250u, 250u * 1000u);
+    efw_generated_step();
     report("t=250");
     return 0;
 }
@@ -363,20 +347,16 @@ int main(void)
 {
     efw_status_t status;
 
-    if (efw_init() != EFW_OK) return 1;
-    if (efw_platform_host_init() != EFW_OK) return 2;
-    if (efw_scheduler_set_time_providers(clock_ms, clock_us, NULL) != EFW_OK) return 3;
-    if (efw_generated_prepare() != EFW_OK) return 4;
+    if (efw_generated_prepare(efw_platform_host_init) != EFW_OK) return 4;
 
     status = efw_generated_configure();
     printf("configure=%d\n", (int)status);
     report_log("configure_log");
 
     if (status == EFW_OK) {
-        if (efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) != EFW_OK) return 5;
-        if (efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING) != EFW_OK) return 6;
-        g_now_ms = 10u;
-        efw_scheduler_tick(0u);
+        if (efw_generated_start() != EFW_OK) return 5;
+        efw_platform_host_set_time(10u, 10u * 1000u);
+        efw_generated_step();
         if (efw_lifecycle_transition(EFW_LIFECYCLE_MAINTENANCE) != EFW_OK) return 7;
     }
 
@@ -420,20 +400,16 @@ static void report(const char *label)
 
 int main(void)
 {
-    if (efw_init() != EFW_OK) return 1;
-    if (efw_platform_host_init() != EFW_OK) return 2;
-    if (efw_scheduler_set_time_providers(clock_ms, clock_us, NULL) != EFW_OK) return 3;
-    if (efw_generated_prepare() != EFW_OK) return 4;
+    if (efw_generated_prepare(efw_platform_host_init) != EFW_OK) return 4;
     if (efw_generated_configure() != EFW_OK) return 5;
-    if (efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) != EFW_OK) return 6;
-    if (efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING) != EFW_OK) return 7;
+    if (efw_generated_start() != EFW_OK) return 6;
 
     report("t=0");
-    g_now_ms = 10u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(10u, 10u * 1000u);
+    efw_generated_step();
     report("t=10");
-    g_now_ms = 20u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(20u, 20u * 1000u);
+    efw_generated_step();
     report("t=20");
     return 0;
 }
@@ -474,21 +450,17 @@ static void report(const char *label)
 
 int main(void)
 {
-    if (efw_init() != EFW_OK) return 1;
-    if (efw_platform_host_init() != EFW_OK) return 2;
-    if (efw_scheduler_set_time_providers(clock_ms, clock_us, NULL) != EFW_OK) return 3;
-    if (efw_generated_prepare() != EFW_OK) return 4;
+    if (efw_generated_prepare(efw_platform_host_init) != EFW_OK) return 4;
     if (efw_generated_configure() != EFW_OK) return 5;
-    if (efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) != EFW_OK) return 6;
-    if (efw_lifecycle_transition(EFW_LIFECYCLE_RUNNING) != EFW_OK) return 7;
+    if (efw_generated_start() != EFW_OK) return 6;
 
     Ctx_SetBase(10);
     report("t=0");
-    g_now_ms = 10u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(10u, 10u * 1000u);
+    efw_generated_step();
     report("t=10");
-    g_now_ms = 20u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(20u, 20u * 1000u);
+    efw_generated_step();
     report("t=20");
     return 0;
 }
@@ -525,18 +497,96 @@ static void report(const char *label)
 
 int main(void)
 {
-    if (efw_init() != EFW_OK) return 1;
-    if (efw_platform_host_init() != EFW_OK) return 2;
-    if (efw_scheduler_set_time_providers(clock_ms, clock_us, NULL) != EFW_OK) return 3;
-    if (efw_generated_prepare() != EFW_OK) return 4;
+    if (efw_generated_prepare(efw_platform_host_init) != EFW_OK) return 4;
     if (efw_generated_configure() != EFW_OK) return 5;
+    if (efw_generated_start() != EFW_OK) return 6;
 
-    g_now_ms = 10u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(10u, 10u * 1000u);
+    efw_generated_step();
     report("t=10");
-    g_now_ms = 20u;
-    efw_scheduler_tick(0u);
+    efw_platform_host_set_time(20u, 20u * 1000u);
+    efw_generated_step();
     report("t=20");
+    return 0;
+}
+'''
+
+
+GENERATED_LIFECYCLE_HARNESS = r'''#include <stdio.h>
+
+#include "efw/efw.h"
+#include "efw/core/lifecycle.h"
+#include "efw/platform/host.h"
+#include "efw_generated.h"
+#include "internal/scheduler.h"
+
+static uint32_t g_now_ms;
+
+static uint32_t clock_ms(void *user)
+{
+    (void)user;
+    return g_now_ms;
+}
+
+static uint32_t clock_us(void *user)
+{
+    (void)user;
+    return g_now_ms * 1000u;
+}
+
+int main(void)
+{
+
+    printf("start_before_configure=%d\n", efw_generated_start() == EFW_ERR_INVALID_STATE);
+    if (efw_generated_prepare(efw_platform_host_init) != EFW_OK) return 4;
+    printf("start_after_prepare=%d\n", efw_generated_start() == EFW_ERR_INVALID_STATE);
+    if (efw_generated_configure() != EFW_OK) return 5;
+    printf("start=%d\n", efw_generated_start() == EFW_OK);
+    printf("start_again=%d\n", efw_generated_start() == EFW_OK);
+
+    efw_platform_host_set_time(10u, 10u * 1000u);
+    if (efw_generated_step() != EFW_OK) return 6;
+    if (efw_lifecycle_transition(EFW_LIFECYCLE_MAINTENANCE) != EFW_OK) return 7;
+    printf("shutdown=%d\n", efw_generated_shutdown() == EFW_OK);
+    printf("shutdown_again=%d\n", efw_generated_shutdown() == EFW_OK);
+    printf("safe_stop=%d\n", efw_lifecycle_get_state() == EFW_LIFECYCLE_SAFE_STOP);
+    printf("start_safe_stop=%d\n", efw_generated_start() == EFW_ERR_INVALID_STATE);
+    return 0;
+}
+'''
+
+
+GENERATED_SHUTDOWN_RETRY_HARNESS = r'''#include <stdio.h>
+
+#include "efw/efw.h"
+#include "efw/core/lifecycle.h"
+#include "efw/platform/host.h"
+#include "efw_generated.h"
+#include "internal/scheduler.h"
+
+static uint32_t g_now_ms;
+
+static uint32_t clock_ms(void *user)
+{
+    (void)user;
+    return g_now_ms;
+}
+
+static uint32_t clock_us(void *user)
+{
+    (void)user;
+    return g_now_ms * 1000u;
+}
+
+int main(void)
+{
+    if (efw_generated_prepare(efw_platform_host_init) != EFW_OK) return 4;
+    if (efw_generated_configure() != EFW_OK) return 5;
+    if (efw_generated_start() != EFW_OK) return 6;
+
+    printf("shutdown_running=%d\n", efw_generated_shutdown() == EFW_ERR_INVALID_STATE);
+    if (efw_lifecycle_transition(EFW_LIFECYCLE_MAINTENANCE) != EFW_OK) return 7;
+    printf("shutdown_after_maintenance=%d\n", efw_generated_shutdown() == EFW_OK);
     return 0;
 }
 '''
@@ -625,7 +675,7 @@ class _HostBuild:
         command = ["wsl", "-e", target] if self.wsl else [target]
         result = subprocess.run(command, capture_output=True, text=True, timeout=120, check=False)
         if result.returncode != 0:
-            raise AssertionError(f"Host 运行失败：{result.stderr}")
+            raise AssertionError(f"Host 运行失败（exit {result.returncode}）：\n{result.stdout}\n{result.stderr}")
         return result.stdout
 
     def cleanup(self) -> None:
@@ -658,6 +708,30 @@ class SensorDemoTest(HostCase):
         "t=10 read=1 write=1 last=3.5 missed=0 slot=3.5",
         "t=20 read=2 write=2 last=3.5 missed=0 slot=3.5",
         "t=45 read=3 write=3 last=3.5 missed=1 slot=3.5",
+    ]
+
+
+class GeneratedLifecycleTest(HostCase):
+    project = REPO / "schemas" / "fixtures" / "sensor_demo_project"
+    harness = GENERATED_LIFECYCLE_HARNESS
+    expected = [
+        "start_before_configure=1",
+        "start_after_prepare=1",
+        "start=1",
+        "start_again=1",
+        "shutdown=1",
+        "shutdown_again=1",
+        "safe_stop=1",
+        "start_safe_stop=1",
+    ]
+
+
+class GeneratedShutdownRetryTest(HostCase):
+    project = REPO / "schemas" / "fixtures" / "sensor_demo_project"
+    harness = GENERATED_SHUTDOWN_RETRY_HARNESS
+    expected = [
+        "shutdown_running=1",
+        "shutdown_after_maintenance=1",
     ]
 
 

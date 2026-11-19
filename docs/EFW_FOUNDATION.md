@@ -41,17 +41,17 @@ The current `efw/` tree is a useful static-memory prototype with these layers:
 The first independent C11 build exposed a missing `<stdbool.h>` include in the
 public core headers. This is now fixed as the first foundation change.
 
-Studio still emits a compatibility `generated/efw_runtime.c` pump, but the STM32
-generator now also exposes borrowed task/topic metadata through
-`efw_app_generated_manifest_t`. `efw_app_generated_register_scheduler_tasks()`
-registers the canonical task descriptors transactionally, and
-`efw_app_generated_topic_publish()` forwards generated topics to the synchronous
-EFW Event boundary. The generated header provides runtime/manifest accessors;
-new STM32 output also provides `efw_component_startup()` as the application
-startup template for generated init followed by canonical task registration;
-the older one-pump wrapper remains available and rejects duplicate direct ticks.
-Existing checked-in `generated/` output is intentionally unchanged until a
-project explicitly regenerates it.
+Studio v2 now emits `generated/efw_app.c`, `generated/efw_slots.c` and
+`generated/efw_generated.h`. Search for `efw_runtime.c`,
+`efw_app_generated_runtime_t`, `efw_app_generated_manifest_t`,
+`efw_component_startup` or `efw_app_generated_register_scheduler_tasks` in
+current Studio output returns none: the generated path uses App Runtime's
+`efw_app_add_task()` for canonical `efw_task_descriptor_t` values, exposes
+`efw_generated_prepare(platform_init)/configure/start/step/shutdown`, and does
+not include internal scheduler headers. The F103 example is now v2 and its
+uvprojx builds `efw_app.c`/`efw_slots.c`; the old `generated/efw_runtime.c/.h`
+files have been deleted. The execution owner remains Scheduler tick; App Runtime
+and the Module bridge are compositions, not additional dispatchers.
 
 ## 3. Target Layering
 
@@ -268,6 +268,11 @@ frozen in `SAFE_STOP`; transition-table replacement remains CONFIGURING-only.
 Failed `on_enter` transitions restore the previous state and do not report a
 successful transition.
 
+App Runtime now has a Host synthetic soak (`efw_app_soak_test`): a raw descriptor
+plus a Scheduler-bridged Module run for 100,000 ticks, followed by repeated
+prepare/start/stop epochs. This proves stable task ownership and stop/restart on
+Host; it is not target long-run or HIL evidence.
+
 ### 4.4 I/O
 
 Synchronous I/O is allowed during initialization and non-real-time maintenance.
@@ -285,7 +290,15 @@ dangling cross-registry dependency.
 COMM follows the same rule: it cannot be unregistered while a Sensor or
 Actuator still references its name.
 
-### 4.5 Fast-Path Rules
+### 4.5 State Machine Boundary
+
+`efw/include/efw/logic.h` 的 `efw_sm_*` 是调用方持有的独立值类型工具，不是
+Scheduler/Module 的第二套执行引擎，也不被 v2 生成器使用。蓝图状态机由 Studio
+生成器内联生成状态表与 `switch` 派发，不调用 `efw_sm_*`；`EFW_ENABLE_STATE_MACHINE`
+只决定是否编译该独立工具。当前示例关闭该开关，生成路径仍可完整工作。后续若要让
+库内 `efw_sm_*` 成为公共运行时契约，需要单独的设计、目标证据和 API 决策。
+
+### 4.6 Fast-Path Rules
 
 The following are forbidden in a hard real-time task or ISR:
 
@@ -359,11 +372,13 @@ available for generic DMA validation.
 
 ### Phase 5: Studio Integration
 
-- Generate EFW manifests, canonical task descriptors, channel schemas, and
-  handles. The current STM32 pass provides the task/topic manifest boundary;
-  generated compatibility polling remains for migration.
-- Remove duplicated scheduler/topic semantics from the generated runtime after
-  the manifest path has target evidence.
+- Generate canonical `efw_task_descriptor_t` values, channel schemas, and
+  handles through App Runtime (`efw_app_add_task`). The generated v2 path owns
+  tasks this way and no longer includes internal scheduler headers or a
+  compatibility pump.
+- The F103 example is migrated to v2 and its uvprojx builds the generated
+  App Runtime path; an AC6 UV4 regression currently reports 0 errors. This is
+  build/link evidence, not flashed runtime or HIL evidence.
 - Run the same graph on the Host simulator and the target backend.
 
 ### Phase 6: Platform Backends and HIL

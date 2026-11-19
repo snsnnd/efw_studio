@@ -238,5 +238,25 @@ test('v2 画布：导航、拖动、连线校验与落盘', async (t) => {
     assert.ok(saved.some((link) => link.from.node === 'tick' && link.to.node === 'pub'));
   });
 
+  await t.test('新增节点、删除节点与撤销', async () => {
+    await waitForIdle(page);
+    if (await page.locator('[data-id="v2-node-tick"]').count() === 0) await enterModule(page);
+    await page.locator('[data-id="v2-add-type"]').selectOption('logic.if');
+    await page.locator('[data-id="v2-add-node"]').click();
+    await page.waitForSelector('[data-id="v2-node-logic_if"]');
+    await waitFor(() => json('efw.json').components.some((item) => item.id === 'logic_if'));
+    assert.ok(await waitFor(() => json('layout.json').nodes.logic_if), '新增节点必须有布局坐标');
+    await waitForIdle(page);
+
+    await page.locator('[data-id="v2-node-logic_if"]').click();
+    await page.locator('[data-id="v2-del-node"]').click();
+    await waitFor(() => !json('efw.json').components.some((item) => item.id === 'logic_if'));
+    await waitForIdle(page);
+
+    await page.locator('[data-id="v2-undo"]').click();
+    await page.waitForSelector('[data-id="v2-node-logic_if"]');
+    await waitFor(() => json('efw.json').components.some((item) => item.id === 'logic_if'));
+  });
+
   await page.close();
 });

@@ -1,6 +1,7 @@
 """v2 生成预览/提交：token 校验、原子写、失败恢复与 operation-id 幂等。"""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -9,37 +10,32 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Mapping
 
-from efw_studio.compiler.api import Diagnostic, has_error, sort_diagnostics
-from efw_studio.compiler.codegen import generate_artifacts
-from efw_studio.compiler.pipeline import check_project
-from efw_studio.fsutil import ServiceError, atomic_write, digest, json_text, safe_path
+from efw_studio.compiler.api import COMPILER_VERSION, RUNTIME_ABI, Diagnostic
+from efw_studio.compiler.pipeline import check_project, compile_project
+from efw_studio.fsutil import ServiceError, atomic_write, json_text, safe_path
 from efw_studio.project import list_generated, project_root
 
 LOCK_FILE = ".efw/generate.lock"
 RECORD_ROOT = ".efw/generations"
+MANIFEST_FILE = "efw.lock"
 _OPERATION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
 def preview(path: str) -> dict:
     root = _root(path)
     snapshot = _snapshot(root)
-    checked = check_project(snapshot)
-    if not checked.ok or checked.graph is None or checked.plan is None:
-        return _failed(checked.diagnostics)
-    artifacts, diagnostics = generate_artifacts(
-        checked.graph, checked.plan, checked.input_fingerprint or ""
-    )
-    if has_error(tuple(diagnostics)) or not artifacts:
-        return _failed(tuple(sort_diagnostics([*checked.diagnostics, *diagnostics])))
+    result = compile_project(snapshot)
+    if not result.ok or not result.artifacts:
+        return _failed(result.diagnostics)
     return {
         "ok": True,
-        "token": checked.input_fingerprint,
-        "input_fingerprint": checked.input_fingerprint,
+        "token": result.input_fingerprint,
+        "input_fingerprint": result.input_fingerprint,
         "files": [
             {"name": item.name, "sha256": item.sha256, "content": item.content}
-            for item in artifacts
+            for item in result.artifacts
         ],
-        "diagnostics": [_diagnostic(item) for item in checked.diagnostics],
+        "diagnostics": [_diagnostic(item) for item in result.diagnostics],
     }
 
 
@@ -76,14 +72,35 @@ def commit(path: str, token: str, operation_id: str) -> dict:
         if result.get("token") != token:
             raise ServiceError("CONFLICT", "生成预览已过期：源码、模型或构建上下文已变化，请重新预览")
 
+        previous = read_manifest(root) or {}
         before: dict[Path, bytes | None] = {}
         written: list[dict[str, str]] = []
+        removed: list[str] = []
+        record_target = root / RECORD_ROOT / f"{operation_id}.json"
+        manifest_target = root / MANIFEST_FILE
         try:
             for item in result["files"]:
                 target = _artifact_path(root, item["name"])
                 before[target] = target.read_bytes() if target.exists() else None
                 atomic_write(target, item["content"])
                 written.append({"name": item["name"], "sha256": item["sha256"]})
+
+            # 只删除上一份清单声明、且当前内容仍等于旧摘要的多余产物。
+            produced = {item["name"] for item in written}
+            old_artifacts = previous.get("artifacts")
+            if isinstance(old_artifacts, Mapping):
+                for name, old_sha in sorted(old_artifacts.items()):
+                    if not isinstance(name, str) or name in produced:
+                        continue
+                    if not name.startswith("generated/"):
+                        continue
+                    target = _artifact_path(root, name)
+                    if not target.is_file() or _sha256_file(target) != old_sha:
+                        continue
+                    before[target] = target.read_bytes()
+                    target.unlink()
+                    removed.append(name)
+
             record_data = {
                 "version": 1,
                 "operation_id": operation_id,
@@ -91,7 +108,21 @@ def commit(path: str, token: str, operation_id: str) -> dict:
                 "applied_at": _now(),
                 "files": written,
             }
-            atomic_write(root / RECORD_ROOT / f"{operation_id}.json", json_text(record_data))
+            before[record_target] = record_target.read_bytes() if record_target.exists() else None
+            atomic_write(record_target, json_text(record_data))
+
+            manifest_data = {
+                "version": 1,
+                "schema_version": 2,
+                "compiler_version": COMPILER_VERSION,
+                "runtime_abi": RUNTIME_ABI,
+                "input_fingerprint": token,
+                "operation_id": operation_id,
+                "committed_at": _now(),
+                "artifacts": {item["name"]: item["sha256"] for item in written},
+            }
+            before[manifest_target] = manifest_target.read_bytes() if manifest_target.exists() else None
+            atomic_write(manifest_target, json_text(manifest_data))
         except OSError as error:
             _restore(before)
             raise ServiceError("IO", f"写入生成物失败，已恢复原文件：{error}") from error
@@ -102,6 +133,7 @@ def commit(path: str, token: str, operation_id: str) -> dict:
             "token": token,
             "files": written,
             "generated": list_generated(root),
+            "removed": removed,
             "diagnostics": [],
         }
     finally:
@@ -126,12 +158,31 @@ def _root(path: str) -> Path:
 
 
 def _snapshot(root: Path):
-    from efw_studio.cli import load_snapshot
+    from efw_studio.project_session import load_snapshot
 
     try:
         return load_snapshot(root)
     except (OSError, ValueError, json.JSONDecodeError) as error:
         raise ServiceError("BAD_MODEL", f"无法读取工程：{error}") from error
+
+
+def read_manifest(root: Path) -> dict | None:
+    """读取最近一次成功提交的 efw.lock；缺失或损坏返回 None。"""
+    try:
+        data = json.loads((root / MANIFEST_FILE).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def current_fingerprint(root: Path) -> str | None:
+    """用当前模型与源码重新计算生成输入指纹；检查失败返回 None。"""
+    checked = check_project(_snapshot(root))
+    return checked.input_fingerprint
+
+
+def _sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _artifact_path(root: Path, name: str) -> Path:

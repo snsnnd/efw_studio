@@ -18,8 +18,9 @@
  *             → 框架提供 efw_module_init_all() 一次性初始化所有模块
  *   ② start : 模块启动（开始运行，使能中断，启动定时器）
  *             → 框架提供 efw_module_start_all() 一次性启动所有模块
- *   ③ poll  : 模块轮询（在主循环中周期性调用，处理数据、更新状态）
- *             → 它是框架的核心运行机制：main 循环中反复调用 efw_module_poll_all()
+ *   ③ poll  : 模块轮询（处理数据、更新状态）
+ *             → 正常应用通过 Scheduler bridge 派发；手工 poll_all 仅保留给
+ *               测试/旧式手工 pump，不属于生成代码或新目标应用路径。
  *   ④ stop  : 模块停止（关闭中断、释放资源、安全停机）
  *             → 框架提供 efw_module_stop_handle() 按 numeric handle 停止
  *
@@ -44,6 +45,7 @@
 #include "efw/core/common.h"
 #include "efw/core/config.h"
 #include "efw/core/handle.h"
+#include "efw/core/task.h"
 #include "efw/platform/platform.h"
 
 /**
@@ -68,42 +70,11 @@ typedef void (*efw_module_fault_fn_t)(const char *phase,
                                       efw_status_t status,
                                       void *ctx);
 
-/** @brief 模块关键性等级；SAFETY 会强制升级超限与 callback 错误处理。 */
-typedef enum {
-    EFW_MODULE_CRITICALITY_BEST_EFFORT = 0,
-    EFW_MODULE_CRITICALITY_NORMAL,
-    EFW_MODULE_CRITICALITY_SAFETY
-} efw_module_criticality_t;
-
-/** @brief 模块轮询超限时的有界处理策略。 */
-typedef enum {
-    EFW_MODULE_OVERRUN_RECORD = 0,
-    EFW_MODULE_OVERRUN_SKIP_NEXT,
-    EFW_MODULE_OVERRUN_FAIL_TICK
-} efw_module_overrun_policy_t;
-
-/** @brief 模块 poll callback 返回错误时的有界处理策略。 */
-typedef enum {
-    EFW_MODULE_CALLBACK_FAILURE_FAIL_TICK = 0,
-    EFW_MODULE_CALLBACK_FAILURE_PAUSE_TASK,
-    EFW_MODULE_CALLBACK_FAILURE_RECORD
-} efw_module_callback_failure_policy_t;
-
-/**
- * @brief 模块自带的周期轮询策略。
- *
- * period_ms 为 0 表示该模块只参与生命周期管理，不注册 Scheduler 任务；
- * 非 0 时 framework 以该策略把模块 poll 接入 Scheduler。其余字段与
- * Scheduler 的 canonical 任务策略一致。
- */
-typedef struct {
-    uint32_t period_ms;
-    uint32_t deadline_ms;
-    uint32_t budget_us;
-    uint8_t criticality;
-    uint8_t overrun_policy;
-    uint8_t callback_failure_policy;
-} efw_module_config_t;
+/* Module 是任务策略的一个拥有者；枚举与结构体来自 canonical core 定义。 */
+typedef efw_task_config_t efw_module_config_t;
+typedef efw_task_criticality_t efw_module_criticality_t;
+typedef efw_task_overrun_policy_t efw_module_overrun_policy_t;
+typedef efw_task_callback_failure_policy_t efw_module_callback_failure_policy_t;
 
 /**
  * @brief 模块操作接口结构体

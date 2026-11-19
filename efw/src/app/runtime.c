@@ -10,6 +10,7 @@
 #include "efw/core/execution_guard.h"
 #include "internal/app_runtime.h"
 #include "internal/module_registry.h"
+#include "internal/registry.h"
 #include "internal/scheduler.h"
 
 #include <stdatomic.h>
@@ -277,6 +278,61 @@ efw_status_t efw_app_add_dependency(efw_app_t *app,
                                 dependent_ops ? dependent_ops->name : "app", s);
 }
 
+efw_status_t efw_app_add_task(efw_app_t *app, const efw_task_descriptor_t *task)
+{
+    efw_status_t s = app_execution_enter(true);
+    size_t index;
+
+    if (s != EFW_OK) return s;
+    s = app_functional_require_configuring(app);
+    if (s == EFW_OK && (!task || !task->name || !task->fn)) s = EFW_ERR_INVALID;
+    if (s == EFW_OK && app->task_count >= EFW_MAX_SCHEDULER_TASKS) s = EFW_ERR_FULL;
+    for (index = 0u; s == EFW_OK && index < app->task_count; ++index) {
+        if (efw_name_eq(app->task_names[index], task->name)) s = EFW_ERR_ALREADY_EXISTS;
+    }
+    if (s == EFW_OK) {
+        s = efw_scheduler_register_descriptor(task);
+        if (s == EFW_OK) {
+            app->task_names[app->task_count++] = task->name;
+        }
+    }
+    return app_functional_leave("app.add_task", task ? task->name : "app", s);
+}
+
+efw_status_t efw_app_remove_task(efw_app_t *app, const char *name)
+{
+    efw_status_t s = app_execution_enter(true);
+    size_t index;
+    size_t found = SIZE_MAX;
+
+    if (s != EFW_OK) return s;
+    s = app_functional_require_current(app);
+    if (s == EFW_OK && !name) s = EFW_ERR_INVALID;
+    if (s == EFW_OK) {
+        efw_lifecycle_state_t state = efw_lifecycle_get_state();
+        if (state == EFW_LIFECYCLE_RESET || state == EFW_LIFECYCLE_FROZEN ||
+            state == EFW_LIFECYCLE_RUNNING) {
+            s = state == EFW_LIFECYCLE_RESET ? EFW_ERR_NOT_READY : EFW_ERR_INVALID_STATE;
+        }
+    }
+    for (index = 0u; s == EFW_OK && index < app->task_count; ++index) {
+        if (efw_name_eq(app->task_names[index], name)) {
+            found = index;
+        }
+    }
+    if (s == EFW_OK && found == SIZE_MAX) s = EFW_ERR_NOT_FOUND;
+    if (s == EFW_OK) {
+        s = efw_scheduler_unregister(name);
+        if (s == EFW_OK) {
+            for (index = found; index + 1u < app->task_count; ++index) {
+                app->task_names[index] = app->task_names[index + 1u];
+            }
+            app->task_names[--app->task_count] = 0;
+        }
+    }
+    return app_functional_leave("app.remove_task", name ? name : "app", s);
+}
+
 efw_status_t efw_app_start(efw_app_t *app)
 {
     efw_status_t s = app_execution_enter(true);
@@ -366,12 +422,21 @@ efw_status_t efw_app_stop(efw_app_t *app)
     app->state = EFW_APP_STATE_STOPPING;
     s = efw_module_stop_all();
     if (s == EFW_OK) {
+        while (app->task_count > 0u) {
+            const char *name = app->task_names[app->task_count - 1u];
+            s = efw_scheduler_unregister(name);
+            if (s != EFW_OK) break;
+            app->task_names[--app->task_count] = 0;
+        }
+    }
+    if (s == EFW_OK) {
         s = app_quiesce_to_safe_stop();
     }
     if (s == EFW_OK) {
         app->state = EFW_APP_STATE_STOPPED;
         g_functional_app = 0;
         g_functional_app_epoch = 0u;
+        app->task_count = 0u;
     }
     return app_functional_leave("app.stop", 0, s);
 }

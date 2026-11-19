@@ -1,0 +1,166 @@
+{
+  "version": 1,
+  "nodes": {
+    "boot_task": {
+      "x": 40,
+      "y": 80
+    },
+    "context_init": {
+      "x": 280,
+      "y": 80
+    },
+    "control": {
+      "x": 640,
+      "y": 60
+    },
+    "control_task": {
+      "x": 40,
+      "y": 80
+    },
+    "display": {
+      "x": 1240,
+      "y": 60
+    },
+    "display_init": {
+      "x": 1720,
+      "y": 80
+    },
+    "display_ready": {
+      "x": 1960,
+      "y": 80
+    },
+    "encoder_init": {
+      "x": 1240,
+      "y": 80
+    },
+    "encoder_sample": {
+      "x": 520,
+      "y": 80
+    },
+    "imu_init": {
+      "x": 1480,
+      "y": 80
+    },
+    "imu_sample": {
+      "x": 280,
+      "y": 80
+    },
+    "input_command": {
+      "x": 280,
+      "y": 80
+    },
+    "input_init": {
+      "x": 520,
+      "y": 80
+    },
+    "line_control": {
+      "x": 280,
+      "y": 280
+    },
+    "motion": {
+      "x": 940,
+      "y": 60
+    },
+    "motion_task": {
+      "x": 40,
+      "y": 80
+    },
+    "motor_init": {
+      "x": 760,
+      "y": 80
+    },
+    "motor_output": {
+      "x": 280,
+      "y": 80
+    },
+    "motor_pub": {
+      "x": 560,
+      "y": 280
+    },
+    "motor_stop": {
+      "x": 1000,
+      "y": 80
+    },
+    "motor_sub": {
+      "x": 40,
+      "y": 220
+    },
+    "motor_topic": {
+      "x": 760,
+      "y": 340
+    },
+    "sample_pub": {
+      "x": 760,
+      "y": 80
+    },
+    "sample_sub": {
+      "x": 40,
+      "y": 280
+    },
+    "sensing": {
+      "x": 340,
+      "y": 60
+    },
+    "sensing_task": {
+      "x": 40,
+      "y": 80
+    },
+    "sensor_topic": {
+      "x": 360,
+      "y": 340
+    },
+    "status_pub": {
+      "x": 800,
+      "y": 280
+    },
+    "status_sub": {
+      "x": 40,
+      "y": 280
+    },
+    "status_topic": {
+      "x": 1160,
+      "y": 340
+    },
+    "system": {
+      "x": 40,
+      "y": 60
+    },
+    "telemetry": {
+      "x": 1540,
+      "y": 60
+    },
+    "telemetry_command": {
+      "x": 280,
+      "y": 80
+    },
+    "telemetry_init": {
+      "x": 2200,
+      "y": 80
+    },
+    "telemetry_publish": {
+      "x": 280,
+      "y": 280
+    },
+    "telemetry_sub": {
+      "x": 40,
+      "y": 280
+    },
+    "telemetry_task": {
+      "x": 40,
+      "y": 80
+    },
+    "ui_service": {
+      "x": 280,
+      "y": 80
+    },
+    "ui_task": {
+      "x": 40,
+      "y": 80
+    },
+    "ui_update": {
+      "x": 280,
+      "y": 280
+    }
+  },
+  "views": {}
+}

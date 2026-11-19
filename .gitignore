@@ -11,6 +11,9 @@ generated/
 # golden 期望产物里的 generated/ 需要入库，否则门禁无法对比
 !tests/golden/*/expected/generated/
 !tests/golden/*/expected/generated/**
+# F103 示例的 Keil 工程直接引用 checked-in v2 生成物，必须入库才能构建
+!examples/zhixianxunji/mishiduobao_f103/generated/
+!examples/zhixianxunji/mishiduobao_f103/generated/**
 # 蓝图 v2 类型由 schemas/ 生成并入库，不依赖本地工具链即可类型检查
 !ui/generated/
 !ui/generated/*.ts

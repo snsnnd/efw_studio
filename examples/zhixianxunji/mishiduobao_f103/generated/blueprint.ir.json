@@ -1,0 +1,1822 @@
+{
+  "bindings": [
+    {
+      "binding": {
+        "args": [],
+        "function": "App_ContextInit",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "context_init",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "RobotUi_EfwInit",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "display_init",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "RobotUi_EfwReady",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "display_ready",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "Encoder_EfwInit",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "encoder_init",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "Encoder_EfwUpdate",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "encoder_sample",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "SensorService_EfwInit",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "imu_init",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "SensorService_EfwUpdate",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "imu_sample",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "App_HandleInputEvents",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "input_command",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "RobotInput_EfwInit",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "input_init",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "LineController_EfwUpdate",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "line_control",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "MotorControl_EfwInit",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "motor_init",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "MotorControl_EfwUpdate",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "motor_output",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "MotorControl_EfwStop",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "motor_stop",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "Telemetry_EfwProcess",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "telemetry_command",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "Telemetry_EfwInit",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "telemetry_init",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "Telemetry_EfwUpdate",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "telemetry_publish",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "RobotUi_EfwService",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "ui_service",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "RobotUi_EfwUpdate",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "ui_update",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    }
+  ],
+  "contexts": [],
+  "nodes": [
+    {
+      "binding_status": "not_applicable",
+      "id": "boot_task",
+      "inputs": [],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "初始化",
+          "name": "init",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "system",
+      "props": {},
+      "role": "structural",
+      "task_id": "init/system/boot_task",
+      "type": "task.init"
+    },
+    {
+      "binding_status": "valid",
+      "id": "context_init",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "system",
+      "props": {},
+      "role": "adapter",
+      "task_id": "init/system/boot_task",
+      "type": "system.action"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "control",
+      "init_after": [],
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "sample_sub",
+          "name": "subscribe_sample_sub",
+          "required": false,
+          "topic_id": "sensor_topic",
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "sample_sub",
+          "name": "subscribe_sample_sub_payload",
+          "required": false,
+          "topic_id": "sensor_topic",
+          "value_type": "record:sensor_sample"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "motor_pub",
+          "name": "publish_motor_pub",
+          "required": false,
+          "topic_id": "motor_topic",
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "motor_pub",
+          "name": "publish_motor_pub_payload",
+          "required": false,
+          "topic_id": "motor_topic",
+          "value_type": "record:motor_command"
+        },
+        {
+          "channel": "event",
+          "label": "status_pub",
+          "name": "publish_status_pub",
+          "required": false,
+          "topic_id": "status_topic",
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "status_pub",
+          "name": "publish_status_pub_payload",
+          "required": false,
+          "topic_id": "status_topic",
+          "value_type": "record:robot_status"
+        }
+      ],
+      "props": {},
+      "role": "structural",
+      "type": "module"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "control_task",
+      "inputs": [],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "节拍",
+          "name": "tick",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "control",
+      "props": {
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "role": "structural",
+      "task_id": "task/control/control_task",
+      "type": "task.tick"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "display",
+      "init_after": [],
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "status_sub",
+          "name": "subscribe_status_sub",
+          "required": false,
+          "topic_id": "status_topic",
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "status_sub",
+          "name": "subscribe_status_sub_payload",
+          "required": false,
+          "topic_id": "status_topic",
+          "value_type": "record:robot_status"
+        }
+      ],
+      "outputs": [],
+      "props": {},
+      "role": "structural",
+      "type": "module"
+    },
+    {
+      "binding_status": "valid",
+      "id": "display_init",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "system",
+      "props": {},
+      "role": "adapter",
+      "task_id": "init/system/boot_task",
+      "type": "system.action"
+    },
+    {
+      "binding_status": "valid",
+      "id": "display_ready",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "system",
+      "props": {},
+      "role": "adapter",
+      "task_id": "init/system/boot_task",
+      "type": "system.action"
+    },
+    {
+      "binding_status": "valid",
+      "id": "encoder_init",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "system",
+      "props": {},
+      "role": "adapter",
+      "task_id": "init/system/boot_task",
+      "type": "system.action"
+    },
+    {
+      "binding_status": "valid",
+      "id": "encoder_sample",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "sensing",
+      "props": {},
+      "role": "preset",
+      "task_id": "task/sensing/sensing_task",
+      "type": "sensor.encoder"
+    },
+    {
+      "binding_status": "valid",
+      "id": "imu_init",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "system",
+      "props": {},
+      "role": "adapter",
+      "task_id": "init/system/boot_task",
+      "type": "system.action"
+    },
+    {
+      "binding_status": "valid",
+      "id": "imu_sample",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "sensing",
+      "props": {},
+      "role": "preset",
+      "task_id": "task/sensing/sensing_task",
+      "type": "sensor.imu"
+    },
+    {
+      "binding_status": "valid",
+      "id": "input_command",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "control",
+      "props": {},
+      "role": "preset",
+      "task_id": "task/control/control_task",
+      "type": "input.command"
+    },
+    {
+      "binding_status": "valid",
+      "id": "input_init",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "system",
+      "props": {},
+      "role": "adapter",
+      "task_id": "init/system/boot_task",
+      "type": "system.action"
+    },
+    {
+      "binding_status": "valid",
+      "id": "line_control",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "control",
+      "props": {},
+      "role": "preset",
+      "task_id": "task/control/control_task",
+      "type": "control.line"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "motion",
+      "init_after": [],
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "motor_sub",
+          "name": "subscribe_motor_sub",
+          "required": false,
+          "topic_id": "motor_topic",
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "motor_sub",
+          "name": "subscribe_motor_sub_payload",
+          "required": false,
+          "topic_id": "motor_topic",
+          "value_type": "record:motor_command"
+        }
+      ],
+      "outputs": [],
+      "props": {},
+      "role": "structural",
+      "type": "module"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "motion_task",
+      "inputs": [],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "节拍",
+          "name": "tick",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "motion",
+      "props": {
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "role": "structural",
+      "task_id": "task/motion/motion_task",
+      "type": "task.tick"
+    },
+    {
+      "binding_status": "valid",
+      "id": "motor_init",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "system",
+      "props": {},
+      "role": "adapter",
+      "task_id": "init/system/boot_task",
+      "type": "system.action"
+    },
+    {
+      "binding_status": "valid",
+      "id": "motor_output",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "motion",
+      "props": {},
+      "role": "preset",
+      "task_id": "task/motion/motion_task",
+      "type": "actuator.motor"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "motor_pub",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "触发",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "数据载荷",
+          "name": "payload",
+          "required": false,
+          "value_type": "record:motor_command"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "已发布",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "control",
+      "props": {
+        "payload_type": "void",
+        "topic_ref": "motor_topic"
+      },
+      "role": "primitive",
+      "task_id": "task/control/control_task",
+      "type": "event.publisher"
+    },
+    {
+      "binding_status": "valid",
+      "id": "motor_stop",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "system",
+      "props": {},
+      "role": "adapter",
+      "task_id": "init/system/boot_task",
+      "type": "system.action"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "motor_sub",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "轮询",
+          "name": "poll",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "收到消息",
+          "name": "out",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "数据载荷",
+          "name": "payload",
+          "required": true,
+          "slot_id": "slot/motor_sub/payload",
+          "value_type": "record:motor_command"
+        }
+      ],
+      "parent": "motion",
+      "props": {
+        "payload_type": "void",
+        "topic_ref": "motor_topic"
+      },
+      "role": "primitive",
+      "task_id": "task/motion/motion_task",
+      "type": "event.subscriber"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "motor_topic",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "发布事件",
+          "name": "pub",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "发布数据",
+          "name": "payload",
+          "required": true,
+          "value_type": "record:motor_command"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "订阅事件",
+          "name": "sub",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "订阅数据",
+          "name": "payload",
+          "required": true,
+          "value_type": "record:motor_command"
+        }
+      ],
+      "props": {
+        "mode": "latest",
+        "name": "motor_target",
+        "overflow": "drop_newest",
+        "payload_type": "record:motor_command",
+        "queue_depth": 1
+      },
+      "role": "primitive",
+      "type": "event.topic"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "sample_pub",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "触发",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "数据载荷",
+          "name": "payload",
+          "required": false,
+          "value_type": "record:sensor_sample"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "已发布",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "sensing",
+      "props": {
+        "payload_type": "void",
+        "topic_ref": "sensor_topic"
+      },
+      "role": "primitive",
+      "task_id": "task/sensing/sensing_task",
+      "type": "event.publisher"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "sample_sub",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "轮询",
+          "name": "poll",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "收到消息",
+          "name": "out",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "数据载荷",
+          "name": "payload",
+          "required": true,
+          "slot_id": "slot/sample_sub/payload",
+          "value_type": "record:sensor_sample"
+        }
+      ],
+      "parent": "control",
+      "props": {
+        "payload_type": "void",
+        "topic_ref": "sensor_topic"
+      },
+      "role": "primitive",
+      "task_id": "task/control/control_task",
+      "type": "event.subscriber"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "sensing",
+      "init_after": [],
+      "inputs": [],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "sample_pub",
+          "name": "publish_sample_pub",
+          "required": false,
+          "topic_id": "sensor_topic",
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "sample_pub",
+          "name": "publish_sample_pub_payload",
+          "required": false,
+          "topic_id": "sensor_topic",
+          "value_type": "record:sensor_sample"
+        }
+      ],
+      "props": {},
+      "role": "structural",
+      "type": "module"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "sensing_task",
+      "inputs": [],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "节拍",
+          "name": "tick",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "sensing",
+      "props": {
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "role": "structural",
+      "task_id": "task/sensing/sensing_task",
+      "type": "task.tick"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "sensor_topic",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "发布事件",
+          "name": "pub",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "发布数据",
+          "name": "payload",
+          "required": true,
+          "value_type": "record:sensor_sample"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "订阅事件",
+          "name": "sub",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "订阅数据",
+          "name": "payload",
+          "required": true,
+          "value_type": "record:sensor_sample"
+        }
+      ],
+      "props": {
+        "mode": "latest",
+        "name": "sensor_sample",
+        "overflow": "drop_newest",
+        "payload_type": "record:sensor_sample",
+        "queue_depth": 1
+      },
+      "role": "primitive",
+      "type": "event.topic"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "status_pub",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "触发",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "数据载荷",
+          "name": "payload",
+          "required": false,
+          "value_type": "record:robot_status"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "已发布",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "control",
+      "props": {
+        "payload_type": "void",
+        "topic_ref": "status_topic"
+      },
+      "role": "primitive",
+      "task_id": "task/control/control_task",
+      "type": "event.publisher"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "status_sub",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "轮询",
+          "name": "poll",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "收到消息",
+          "name": "out",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "数据载荷",
+          "name": "payload",
+          "required": true,
+          "slot_id": "slot/status_sub/payload",
+          "value_type": "record:robot_status"
+        }
+      ],
+      "parent": "display",
+      "props": {
+        "payload_type": "void",
+        "topic_ref": "status_topic"
+      },
+      "role": "primitive",
+      "task_id": "task/display/ui_task",
+      "type": "event.subscriber"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "status_topic",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "发布事件",
+          "name": "pub",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "发布数据",
+          "name": "payload",
+          "required": true,
+          "value_type": "record:robot_status"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "订阅事件",
+          "name": "sub",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "订阅数据",
+          "name": "payload",
+          "required": true,
+          "value_type": "record:robot_status"
+        }
+      ],
+      "props": {
+        "mode": "latest",
+        "name": "robot_status",
+        "overflow": "drop_newest",
+        "payload_type": "record:robot_status",
+        "queue_depth": 1
+      },
+      "role": "primitive",
+      "type": "event.topic"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "system",
+      "init_after": [],
+      "inputs": [],
+      "outputs": [],
+      "props": {},
+      "role": "structural",
+      "type": "module"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "telemetry",
+      "init_after": [],
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "telemetry_sub",
+          "name": "subscribe_telemetry_sub",
+          "required": false,
+          "topic_id": "status_topic",
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "telemetry_sub",
+          "name": "subscribe_telemetry_sub_payload",
+          "required": false,
+          "topic_id": "status_topic",
+          "value_type": "record:robot_status"
+        }
+      ],
+      "outputs": [],
+      "props": {},
+      "role": "structural",
+      "type": "module"
+    },
+    {
+      "binding_status": "valid",
+      "id": "telemetry_command",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "telemetry",
+      "props": {},
+      "role": "preset",
+      "task_id": "task/telemetry/telemetry_task",
+      "type": "telemetry.command"
+    },
+    {
+      "binding_status": "valid",
+      "id": "telemetry_init",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "system",
+      "props": {},
+      "role": "adapter",
+      "task_id": "init/system/boot_task",
+      "type": "system.action"
+    },
+    {
+      "binding_status": "valid",
+      "id": "telemetry_publish",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "telemetry",
+      "props": {},
+      "role": "preset",
+      "task_id": "task/telemetry/telemetry_task",
+      "type": "telemetry.publish"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "telemetry_sub",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "轮询",
+          "name": "poll",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "收到消息",
+          "name": "out",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "数据载荷",
+          "name": "payload",
+          "required": true,
+          "slot_id": "slot/telemetry_sub/payload",
+          "value_type": "record:robot_status"
+        }
+      ],
+      "parent": "telemetry",
+      "props": {
+        "payload_type": "void",
+        "topic_ref": "status_topic"
+      },
+      "role": "primitive",
+      "task_id": "task/telemetry/telemetry_task",
+      "type": "event.subscriber"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "telemetry_task",
+      "inputs": [],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "节拍",
+          "name": "tick",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "telemetry",
+      "props": {
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "overrun_policy": "record",
+        "period_ms": 1
+      },
+      "role": "structural",
+      "task_id": "task/telemetry/telemetry_task",
+      "type": "task.tick"
+    },
+    {
+      "binding_status": "valid",
+      "id": "ui_service",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "display",
+      "props": {},
+      "role": "preset",
+      "task_id": "task/display/ui_task",
+      "type": "ui.service"
+    },
+    {
+      "binding_status": "not_applicable",
+      "id": "ui_task",
+      "inputs": [],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "节拍",
+          "name": "tick",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "display",
+      "props": {
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "overrun_policy": "record",
+        "period_ms": 1
+      },
+      "role": "structural",
+      "task_id": "task/display/ui_task",
+      "type": "task.tick"
+    },
+    {
+      "binding_status": "valid",
+      "id": "ui_update",
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "display",
+      "props": {},
+      "role": "preset",
+      "task_id": "task/display/ui_task",
+      "type": "ui.display"
+    }
+  ],
+  "records": [
+    {
+      "c_type": "MotorCommand",
+      "fields": [],
+      "header": "efw_messages.h",
+      "id": "motor_command",
+      "signature_hash": "1f11e047505f5653410f5c6c14dcf6ecf4ed812b99ce553a9f8b5f8bec50bd4e"
+    },
+    {
+      "c_type": "RobotStatus",
+      "fields": [],
+      "header": "efw_messages.h",
+      "id": "robot_status",
+      "signature_hash": "232c60ae84dbc4aa1359d8c1baf4ad735a76a8a512edae84a0b717759a962ae8"
+    },
+    {
+      "c_type": "SensorSample",
+      "fields": [],
+      "header": "efw_messages.h",
+      "id": "sensor_sample",
+      "signature_hash": "e5dd7359f386e2bb8d642e9c945c3d6afabd124cf8fe607ad5381cdd6fb117e2"
+    }
+  ],
+  "slots": [
+    {
+      "consumers": [],
+      "id": "slot/motor_sub/payload",
+      "initial": null,
+      "module": "motion",
+      "name": "payload",
+      "observable": true,
+      "owner": {
+        "node": "motor_sub",
+        "port": "payload"
+      },
+      "storage": "static",
+      "value_type": "record:motor_command",
+      "writable": false
+    },
+    {
+      "consumers": [],
+      "id": "slot/sample_sub/payload",
+      "initial": null,
+      "module": "control",
+      "name": "payload",
+      "observable": true,
+      "owner": {
+        "node": "sample_sub",
+        "port": "payload"
+      },
+      "storage": "static",
+      "value_type": "record:sensor_sample",
+      "writable": false
+    },
+    {
+      "consumers": [],
+      "id": "slot/status_sub/payload",
+      "initial": null,
+      "module": "display",
+      "name": "payload",
+      "observable": true,
+      "owner": {
+        "node": "status_sub",
+        "port": "payload"
+      },
+      "storage": "static",
+      "value_type": "record:robot_status",
+      "writable": false
+    },
+    {
+      "consumers": [],
+      "id": "slot/telemetry_sub/payload",
+      "initial": null,
+      "module": "telemetry",
+      "name": "payload",
+      "observable": true,
+      "owner": {
+        "node": "telemetry_sub",
+        "port": "payload"
+      },
+      "storage": "static",
+      "value_type": "record:robot_status",
+      "writable": false
+    }
+  ],
+  "tasks": [
+    {
+      "config": {
+        "budget_us": 10000,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 10,
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "id": "task/control/control_task",
+      "module": "control",
+      "owned_nodes": [
+        "control_task",
+        "input_command",
+        "line_control",
+        "motor_pub",
+        "sample_sub",
+        "status_pub"
+      ]
+    },
+    {
+      "config": {
+        "budget_us": 1000,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 1,
+        "overrun_policy": "record",
+        "period_ms": 1
+      },
+      "id": "task/display/ui_task",
+      "module": "display",
+      "owned_nodes": [
+        "status_sub",
+        "ui_service",
+        "ui_task",
+        "ui_update"
+      ]
+    },
+    {
+      "config": {
+        "budget_us": 10000,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 10,
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "id": "task/motion/motion_task",
+      "module": "motion",
+      "owned_nodes": [
+        "motion_task",
+        "motor_output",
+        "motor_sub"
+      ]
+    },
+    {
+      "config": {
+        "budget_us": 10000,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 10,
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "id": "task/sensing/sensing_task",
+      "module": "sensing",
+      "owned_nodes": [
+        "encoder_sample",
+        "imu_sample",
+        "sample_pub",
+        "sensing_task"
+      ]
+    },
+    {
+      "config": {
+        "budget_us": 1000,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 1,
+        "overrun_policy": "record",
+        "period_ms": 1
+      },
+      "id": "task/telemetry/telemetry_task",
+      "module": "telemetry",
+      "owned_nodes": [
+        "telemetry_command",
+        "telemetry_publish",
+        "telemetry_sub",
+        "telemetry_task"
+      ]
+    }
+  ],
+  "topics": [
+    {
+      "capacity": 1,
+      "hooks": {
+        "context": {
+          "accessor": "RobotContext_Global",
+          "c_type": "RobotContext",
+          "header": "Core/Inc/robot_context.h",
+          "signature_hash": "7a9a52d4403b5435eff0273d1cf6b853df78b66d6b7030962fdeae20e1b64b6e"
+        },
+        "publish": {
+          "function": "Efw_MotorCommand_FromContext",
+          "signature": {
+            "params": [
+              "MotorCommand*",
+              "const RobotContext*"
+            ],
+            "return_type": "void"
+          },
+          "signature_hash": "39d2453f395cd6ed1bfedf3cdf9a7f741769bef16ca54800b61527a8954e6a69"
+        },
+        "subscribe": {
+          "function": "Efw_MotorCommand_ToContext",
+          "signature": {
+            "params": [
+              "const MotorCommand*",
+              "RobotContext*"
+            ],
+            "return_type": "void"
+          },
+          "signature_hash": "2c801c4e33bc9e77cf008614985b0c32c52d491af0919823ff4e4fff56184ef7"
+        }
+      },
+      "id": "motor_topic",
+      "mode": "latest",
+      "name": "motor_target",
+      "overflow": null,
+      "payload_type": "record:motor_command",
+      "publisher": "control",
+      "subscribers": [
+        "motion"
+      ]
+    },
+    {
+      "capacity": 1,
+      "hooks": {
+        "context": {
+          "accessor": "RobotContext_Global",
+          "c_type": "RobotContext",
+          "header": "Core/Inc/robot_context.h",
+          "signature_hash": "7a9a52d4403b5435eff0273d1cf6b853df78b66d6b7030962fdeae20e1b64b6e"
+        },
+        "publish": {
+          "function": "Efw_SensorSample_FromContext",
+          "signature": {
+            "params": [
+              "SensorSample*",
+              "const RobotContext*"
+            ],
+            "return_type": "void"
+          },
+          "signature_hash": "857948be43523f22f3fd3cd2f1731a3fbed0cb60c01c3bbd7ce802e491f359e8"
+        },
+        "subscribe": {
+          "function": "Efw_SensorSample_ToContext",
+          "signature": {
+            "params": [
+              "const SensorSample*",
+              "RobotContext*"
+            ],
+            "return_type": "void"
+          },
+          "signature_hash": "b514b879e4db3dc75a4baf1eeeb1a8986bdac06067359ae921a84cdb6d1a9e87"
+        }
+      },
+      "id": "sensor_topic",
+      "mode": "latest",
+      "name": "sensor_sample",
+      "overflow": null,
+      "payload_type": "record:sensor_sample",
+      "publisher": "sensing",
+      "subscribers": [
+        "control"
+      ]
+    },
+    {
+      "capacity": 1,
+      "hooks": {
+        "context": {
+          "accessor": "RobotContext_Global",
+          "c_type": "RobotContext",
+          "header": "Core/Inc/robot_context.h",
+          "signature_hash": "7a9a52d4403b5435eff0273d1cf6b853df78b66d6b7030962fdeae20e1b64b6e"
+        },
+        "publish": {
+          "function": "Efw_RobotStatus_FromContext",
+          "signature": {
+            "params": [
+              "RobotStatus*",
+              "const RobotContext*"
+            ],
+            "return_type": "void"
+          },
+          "signature_hash": "1aa433474c412c6cb3d392ad7b10c6df6c3acb32aae28b05edb29cb55ad68a31"
+        },
+        "subscribe": {
+          "function": "Efw_RobotStatus_ToContext",
+          "signature": {
+            "params": [
+              "const RobotStatus*",
+              "RobotContext*"
+            ],
+            "return_type": "void"
+          },
+          "signature_hash": "d66a902e66e99a3606b55f78e91f0eba587361cd82f440d81cef17a7b9d37573"
+        }
+      },
+      "id": "status_topic",
+      "mode": "latest",
+      "name": "robot_status",
+      "overflow": null,
+      "payload_type": "record:robot_status",
+      "publisher": "control",
+      "subscribers": [
+        "display",
+        "telemetry"
+      ]
+    }
+  ],
+  "version": 1
+}

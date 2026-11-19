@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createLatestRequestGate } from './requestGate';
 import { call } from './rpc';
 import type { Opened } from './types';
 
@@ -47,14 +48,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const projectRef = useRef<Opened | null>(null);
+  const gateRef = useRef(createLatestRequestGate());
   projectRef.current = project;
 
-  const guard = useCallback(async (work: () => Promise<void>) => {
+  const guard = useCallback(async (work: (token: number) => Promise<void>) => {
+    const token = gateRef.current.begin();
     setBusy(true);
     setError(null);
-    try { await work(); }
-    catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+    try { await work(token); }
+    catch (e) {
+      if (gateRef.current.isCurrent(token)) setError((e as Error).message);
+    } finally {
+      if (gateRef.current.isCurrent(token)) setBusy(false);
+    }
   }, []);
 
   const remember = useCallback((p: Opened) => {
@@ -67,30 +73,45 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const open = useCallback(
-    (path: string) => guard(async () => { remember(await call<Opened>('project.open', { path })); }),
+    (path: string) => guard(async (token) => {
+      const loaded = await call<Opened>('project.open', { path });
+      if (gateRef.current.isCurrent(token)) remember(loaded);
+    }),
     [guard, remember],
   );
 
   const importProject = useCallback(
-    (path: string) => guard(async () => { remember(await call<Opened>('project.import', { path })); }),
+    (path: string) => guard(async (token) => {
+      const loaded = await call<Opened>('project.import', { path });
+      if (gateRef.current.isCurrent(token)) remember(loaded);
+    }),
     [guard, remember],
   );
 
   const create = useCallback(
-    (path: string, name: string) => guard(async () => { remember(await call<Opened>('project.create', { path, name })); }),
+    (path: string, name: string) => guard(async (token) => {
+      const loaded = await call<Opened>('project.create', { path, name });
+      if (gateRef.current.isCurrent(token)) remember(loaded);
+    }),
     [guard, remember],
   );
 
-  const reload = useCallback(() => guard(async () => {
+  const reload = useCallback(() => guard(async (token) => {
     const current = projectRef.current;
     if (!current) return;
-    remember(await call<Opened>('project.open', { path: current.path }));
+    const loaded = await call<Opened>('project.open', { path: current.path });
+    // 关闭/切换项目期间返回的旧 reload 不允许把旧工程复活。
+    if (gateRef.current.isCurrent(token) && projectRef.current?.path === current.path) {
+      remember(loaded);
+    }
   }), [guard, remember]);
 
-  /** 回到欢迎页：清 lastProject，免得下次进来又打开它。 */
+  /** 回到欢迎页：清 lastProject，并让所有在途请求失效。 */
   const closeProject = useCallback(() => {
+    gateRef.current.invalidate();
     projectRef.current = null;
     setProject(null);
+    setBusy(false);
     setError(null);
     try { localStorage.removeItem(LAST); } catch { /* 忽略 */ }
   }, []);

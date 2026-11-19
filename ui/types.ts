@@ -115,6 +115,43 @@ export interface V2Diagnostic {
   reason?: string;
   subject?: string;
 }
+export interface BuildCheck {
+  id: string;
+  status: 'ok' | 'warning' | 'error' | 'skipped';
+  severity: 'ok' | 'warning' | 'error' | 'skipped';
+  message: string;
+  hint: string;
+}
+export interface BuildDoctor {
+  ok: boolean;
+  platform: {
+    kind: string;
+    profile?: string | null;
+    backend: string;
+    project_file?: string | null;
+    target?: string | null;
+    compiler?: string | null;
+  };
+  tools: {
+    cmake?: string | null;
+    efw_root?: string;
+    uv4?: string | null;
+    armclang?: string | null;
+    keil_packs?: string | null;
+  };
+  checks: BuildCheck[];
+  diagnostics: BuildDiagnostic[];
+}
+export interface BuildDiagnostic {
+  file: string | null;
+  line: number | null;
+  column: number | null;
+  severity: 'error' | 'warning' | 'info';
+  message: string;
+  code: string | null;
+  source: string;
+  raw: string;
+}
 export interface MigrationPreview {
   project: string;
   source_version: number | null;
@@ -160,9 +197,9 @@ export interface V2Preview {
 export interface V2Commit {
   ok: boolean;
   replayed?: boolean;
-  token: string;
+  token: string | null;
   files: { name: string; sha256: string }[];
-  generated: string[];
+  generated?: string[];
   diagnostics: V2Diagnostic[];
 }
 

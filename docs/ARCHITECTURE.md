@@ -76,6 +76,8 @@
 
 ### 4.2 方法表（当前 Service）
 
+> 方法清单和参数形状由 `efw_studio/protocol.py` 定义，`tools/gen_protocol.py` 生成根目录 `protocol.json`（含 `methods` 与 `signatures`）；Service 调度表、Electron 白名单和 RPC 参数校验都读取同一份定义，并由门禁校验同步。
+
 | 方法 | 参数 | 结果 |
 | --- | --- | --- |
 | `project.create` | `path`（绝对路径）, `name` | 在空目录建 `efw.json`（`{"version":1,"name":...}`）+ 空 `src/`、`board/`；返回 `project.open` 同构结果 |
@@ -91,7 +93,8 @@
 | `blueprint.connection.check` | `path`, `from_node`, `from_port`, `to_node`, `to_port`, `channel?`, `model?`, `id?` | 仅 v2：候选连线经编译器解析；返回 `{ok, channel, link, from, to, diagnostics}`，只含相对基线新增诊断，不写盘 |
 | `generate.v2.preview` | `path` | v2 编译预览：`{ok, token, files:[{name,sha256,content}], diagnostics}`；失败零文件零 token |
 | `generate.v2.commit` | `path`, `token`, `operation_id` | 重新编译并校验 token 后原子写入 `generated/`；`.efw/generations/` 幂等记录，失败恢复旧字节 |
-| `build.run` | `path` | `{session}` 立即返回；cmake 配置+构建子进程，日志经事件流实时推送：`build.start` / `build.log` / `build.done{ok,code}`；已有构建进行中 → `CONFLICT`；无 generated/CMakeLists.txt → `NOT_FOUND`；缺工具链 → `TOOLING` |
+| `build.run` | `path` | `{session}` 立即返回；仅 Host v2；cmake 配置+构建子进程，日志经事件流实时推送：`build.start{path,session,backend,stage}` / `build.log{path,session,text}` / `build.stage{path,session,stage}` / `build.diagnostics{path,session,backend,diagnostics,summary}` / `build.done{path,session,ok,code,backend,diagnostics,summary,duration_ms}`；编译器/CMake/链接器输出解析为项目相对路径的结构化诊断；`efw.lock` 存在且指纹过期 → `STALE_GENERATED`；v1 → `NEEDS_MIGRATION`；已有构建进行中 → `CONFLICT`；无 `generated/CMakeLists.txt` → `NOT_FOUND`；缺工具链 → `TOOLING`；STM32/Keil → `UNSUPPORTED` |
+| `build.doctor` | `path` | 不写盘的构建体检：模型版本、backend、cmake/编译器、EFW 源码、`efw.lock`/生成物指纹，以及 STM32 的 UV4、armclang/AC6、Target、DFP、Keil 源文件与 include 接入；返回 `{ok, platform{project_file,target,compiler}, tools{uv4,armclang,keil_packs}, checks, diagnostics}` |
 | `file.read` | `path`, `name` | `{name, content, revision}`；`revision = sha256(content)[:12]` |
 | `file.write` | `path`, `name`, `content`, `rev` | 三态：目标不存在且 `rev==''` → 创建；`rev` 匹配磁盘 → 原子覆盖；否则 `CONFLICT`。返回同 `file.read` |
 
@@ -123,6 +126,9 @@ efw_studio/
                 atomic_write、canonical_hash
   project.py    项目业务：create_project / open_project / search /
                 ensure_directory / read_file / write_file / 源码索引
+  project_session.py 项目只读快照：源码/工具链事实 → ProjectSnapshot
+  protocol.py   Service 方法清单（protocol.json 的唯一来源）
+  build.py      Host 构建体检与 cmake/gcc/msvc/linker 诊断解析
   compiler/     v2 蓝图编译：schema → resolve → schedule → codegen
   migration/    v1 → v2 dry-run / apply
   source/       源码快照、C 声明索引与工具链上下文
@@ -131,7 +137,7 @@ efw_studio/
   server.py     stdio 行循环：解析 → dispatch → 发响应；stdout 只出协议行
 ```
 
-依赖方向单向：`server → service → project → fsutil`，`fsutil` 不依赖任何人。
+依赖方向单向：`server → service → project_session / compiler / studio → source → fsutil`；`project.py` 负责文件与项目状态，`project_session.py` 负责编译快照，`fsutil` 不依赖任何人。
 
 各模块职责边界：
 
@@ -229,7 +235,7 @@ efw_studio/
 
 - **`components[]`**：`{id, type, label?, parent?, x, y, source_dir?, props?}`——语义组件实例；`type` 必须在**唯一组件注册表**（`component_registry.json`）中，类别照 Qt 方案：系统结构 / 输入设备（hal.gpio_in、sensor.custom、sensor.imu、sensor.encoder、input.command）/ 处理逻辑（processor.custom、control.line、task.init、task.tick、logic.if）/ 输出设备（actuator.custom、actuator.motor、ui.display、ui.service）/ 通信（event.publisher、event.subscriber、event.topic、telemetry.command、telemetry.publish）/ 状态机（state.state、state.branch）。`parent` 指向 module 时组件属于该模块子蓝图；初始化入口和周期任务应放在拥有其执行链的 module 内，模块卡片只通过派生 event 槽位与上层连接；状态节点的 `machine` 属性标识所属状态组，状态节点仍在所属画布同层显示；module 的 `source_dir` 默认是 `src/<module_id>/`，创建模块时同步创建该目录；导入工程也可使用 `platform.scan_roots` 下的源码目录，例如 `Core/Src`；`x/y` 是画布坐标（模型数据，随 efw.json 保存）。源码函数通过语义组件自己的 `run_fn`，或通用组件的 `read_fn/run_fn/write_fn` 绑定到端口；函数实现上方的 `@efw.function`、`@efw.property` 注释声明源码属性，当前值只从函数体读取。
 - **源码索引**：`project.open` 优先使用 `.efw/index/` 中的分片缓存；源码保存或外部变化后只标记受影响文件，后台增量刷新并通过 `index.start`、`index.updated`、`index.error` 事件通知 UI。缓存属于工具数据，不写入 `efw.json`。
-- **STM32 工程导入**：`project.import` 接受工程目录、`.ioc` 或 `MDK-ARM/*.uvprojx`，在原目录新增 `efw.json`。`platform` 保存 CubeMX/Keil 元数据、源码根目录和头文件搜索路径；导入不复制或重写原工程文件。STM32 生成结果是 `generated/efw_runtime.c/.h`，避免覆盖 CubeMX 的 `main.c`。
+- **STM32 工程导入**：`project.import` 接受工程目录、`.ioc` 或 `MDK-ARM/*.uvprojx`，在原目录新增 `efw.json`。`platform` 保存 CubeMX/Keil 元数据、源码根目录和头文件搜索路径；导入不复制或重写原工程文件。v2 生成结果是 `generated/efw_app.c`、`efw_slots.c`、`efw_generated.h`、`efw_slots.h`，不会覆盖 CubeMX 的 `main.c`；`efw_runtime.c/.h` 仅存在于未迁移的 F103 历史工程。
 - **执行控制**：`task.init.init` 和 `task.tick.tick` 都是 `event/void` 调度输出；`sensor.custom`、`processor.custom`、`actuator.custom` 统一使用 `run/done` 控制端口；同步函数的数据连线同时形成执行依赖，`sensor.value -> processor.in -> actuator.in` 会自动按顺序调用。`run/done` 保留给调度、异步、手动或显式控制场景。
 - **通信边界**：`event.publisher`/`event.subscriber` 同时提供事件端口和数据载荷端口；subscriber 另有 `poll` 事件端口，由所属模块的 `task.tick` 显式驱动。它们放在模块子蓝图中，模块卡片会自动派生事件槽位与 `*_payload` 数据槽位。上层蓝图用 `event.topic` 路由模块事件；话题名与载荷类型必须一致，模块槽位不能直接互连。生成的 STM32 runtime 为每个 topic 建立单槽 latest-value mailbox 和序号，publisher 只发布快照，subscriber 在自己的调度周期消费，不把 OLED、UART 等慢设备串进 publisher 的调用栈；支持一个发布端到多个订阅端。`payload_type=record` 时，topic 通过 `payload_c_type`、`payload_c_header`、`payload_publish_fn`、`payload_subscribe_fn` 声明真实 C 消息；示例使用 `SensorSample`、`MotorCommand`、`RobotStatus`，各 topic 只复制自己的字段，不再传递整份 `RobotContext`。
 - **实时性边界**：当前目标平台使用单线程 cooperative scheduler，不引入 RTOS 线程栈和上下文切换；`SysTick_Handler` 只维护 HAL tick，USART ISR 只收发环形缓冲和完成标志。遥测发送使用 `HAL_UART_Transmit_IT`，OLED 刷新拆成小块由后台 service 推进。MPU6050 的同步 I2C 读取仍是剩余的最坏延迟来源；如果要达到硬实时 deadline，下一步应把 MPU I2C 改成异步状态机，不能仅靠加 RTOS 解决。
@@ -287,6 +293,10 @@ ui/
   template.ts               模板标记解析（与后端同一套规则）
   monaco.ts                 Monaco 本地打包：worker、c/json 语言注册
   components/SourceEditor.tsx  Monaco 封装：模板锁定、只读拦截、深浅色
+  components/V2PlanPanel.tsx   v2 检查/预览/提交 + 画布容器
+  components/V2Canvas.tsx      v2 画布：节点/连线/检查器交互
+  components/v2BlueprintController.ts  新增/删除/布局清理等纯函数
+  hooks/useV2Blueprint.ts      串行保存、双 revision、50 步撤销/重做
   pages/Welcome.tsx         打开 / 新建 / 最近项目
   pages/Editor.tsx          工作台：Tab、资源管理器、Problems、输出、状态栏
   styles/tokens.css         唯一颜色来源

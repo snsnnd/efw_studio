@@ -581,6 +581,9 @@ input { font: inherit; color: var(--input-fg); }
   border: 1px solid var(--bp-border); border-radius: 7px; background: var(--bp-panel);
 }
 .v2-canvas-state { margin-left: auto; font-size: 10px; color: var(--bp-muted); }
+.v2-add-group { display: flex; align-items: center; gap: 6px; }
+.v2-add-group .bp-select { max-width: 170px; }
+.v2-add-group .btn { padding: 3px 8px; font-size: 11px; }
 .v2-inspector-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 10px; color: var(--bp-muted); }
 .v2-inspector-meta .is-error { color: #ff8c8c; }
 .v2-inspector-section {

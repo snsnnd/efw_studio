@@ -22,7 +22,6 @@ from efw_studio.compiler.api import (
 from efw_studio.compiler.canonical import sha256_hex, sources_hash
 
 MAX_FILE_BYTES = 1_048_576
-SOURCE_FILE = "source"
 
 Confidence = Literal["verified", "discovery", "ambiguous"]
 CONFIDENCE_LEVELS = frozenset({"verified", "discovery", "ambiguous"})
@@ -147,7 +146,7 @@ def _diagnostic(message: str, hint: str, reason: str, path: str, subject: str, l
         phase="resolve",
         message=message,
         hint=hint,
-        location=DiagnosticLocation(file=f"{SOURCE_FILE}/{path}", json_pointer=None, line=line),
+        location=DiagnosticLocation(file=path, json_pointer=None, line=line),
         subject=subject,
         reason=reason,
     )
@@ -264,7 +263,7 @@ def build_index(
                     message=f"记录 {name} 的字段在不同头文件中矛盾",
                     hint="移除条件编译歧义或同名 struct；索引不接受任选一个定义",
                     location=DiagnosticLocation(
-                        file=f"{SOURCE_FILE}/{items[0].path}",
+                        file=items[0].path,
                         line=items[0].line,
                     ),
                     subject=f"record:{name}",
@@ -286,7 +285,7 @@ def build_index(
                     message=f"函数 {name} 在不同 TU 中签名矛盾",
                     hint="移除条件编译歧义或同名 static；索引不接受任选一个签名",
                     location=DiagnosticLocation(
-                        file=f"{SOURCE_FILE}/{items[0].path}",
+                        file=items[0].path,
                         line=items[0].line,
                     ),
                     subject=f"function:{name}",
@@ -307,7 +306,7 @@ def build_index(
                     message=f"函数 {name} 有多个定义",
                     hint="删除重复实现；声明与定义必须相容且唯一",
                     location=DiagnosticLocation(
-                        file=f"{SOURCE_FILE}/{definitions[0].path}",
+                        file=definitions[0].path,
                         line=definitions[0].line,
                     ),
                     subject=f"function:{name}",
@@ -345,12 +344,12 @@ def build_index(
 def _record_related(record: RecordFact) -> RelatedDiagnostic:
     return RelatedDiagnostic(
         message=f"{record.path}:{record.line} {record.kind} {record.name}",
-        location=DiagnosticLocation(file=f"{SOURCE_FILE}/{record.path}", line=record.line),
+        location=DiagnosticLocation(file=record.path, line=record.line),
     )
 
 
 def _related(fact: FunctionFact) -> RelatedDiagnostic:
     return RelatedDiagnostic(
         message=f"{fact.path}:{fact.line} {'定义' if fact.definition else '声明'} {fact.return_type}",
-        location=DiagnosticLocation(file=f"{SOURCE_FILE}/{fact.path}", line=fact.line),
+        location=DiagnosticLocation(file=fact.path, line=fact.line),
     )

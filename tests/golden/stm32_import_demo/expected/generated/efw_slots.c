@@ -1,2 +1,2 @@
-/* 由 efw-studio/compiler 生成，请勿手改。input_fingerprint=b31d2a591d9dbf29353371834ee8a3c879edeafd71ae52da3d2c9b535bcdacef */
+/* 由 efw-studio/compiler 生成，请勿手改。input_fingerprint=d21868648ffa610151975ebaab1839bbee16e76ed7beb6489f868821a1b1cf57 */
 #include "efw_slots.h"

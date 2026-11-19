@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import json
+import re
+from pathlib import PurePosixPath
 from typing import Mapping
 
 from efw_studio.compiler.api import (
@@ -15,6 +17,7 @@ from efw_studio.compiler.api import (
     EFW0301,
     EFW0340,
     Artifact,
+    BuildInputs,
     Diagnostic,
     DiagnosticLocation,
     sort_diagnostics,
@@ -540,15 +543,18 @@ class _Codegen:
             "#ifndef EFW_GENERATED_H",
             "#define EFW_GENERATED_H",
             "",
-            '#include "efw/core/common.h"',
+            '#include "efw/app/runtime.h"',
+            '#include "efw/core/task.h"',
             '#include "efw_slots.h"',
             "",
             "#ifdef __cplusplus",
             'extern "C" {',
             "#endif",
             "",
-            "efw_status_t efw_generated_prepare(void);",
+            "efw_status_t efw_generated_prepare(efw_app_step_fn_t platform_init);",
             "efw_status_t efw_generated_configure(void);",
+            "efw_status_t efw_generated_start(void);",
+            "efw_status_t efw_generated_step(void);",
             "efw_status_t efw_generated_shutdown(void);",
             "const char *efw_generated_input_fingerprint(void);",
         ]
@@ -595,9 +601,7 @@ class _Codegen:
             '#include "efw/core/channel.h"',
             '#include "efw/core/lifecycle.h"',
             '#include "efw/core/mailbox.h"',
-            '#include "efw/module/module.h"',
             '#include "efw/platform/platform.h"',
-            '#include "internal/scheduler.h"',
             "",
         ]
         hook_headers = self._hook_headers()
@@ -1120,7 +1124,7 @@ class _Codegen:
             task_name = task["id"].replace("init/", "init::")
             lines.extend(
                 [
-                    f"static const efw_scheduler_task_descriptor_t g_desc_{name} = {{",
+                    f"static const efw_task_descriptor_t g_desc_{name} = {{",
                     f'    "{task_name}",',
                     f"    {name},",
                     "    NULL,",
@@ -1193,8 +1197,8 @@ class _Codegen:
         for index in range(min(count, len(tasks)) - 1, -1, -1):
             lines.append(f"    if (efw_task_registered_{index})")
             lines.append("    {")
-            lines.append(f'        current = efw_scheduler_unregister("{tasks[index]}");')
-            lines.append("        efw_task_registered_" + str(index) + " = 0u;")
+            lines.append(f'        current = efw_app_remove_task(&efw_generated_app, "{tasks[index]}");')
+            lines.append("        if (current == EFW_OK) efw_task_registered_" + str(index) + " = 0u;")
             lines.append("        if (current != EFW_OK && status == EFW_OK) status = current;")
             lines.append("    }")
         return lines
@@ -1210,6 +1214,7 @@ class _Codegen:
             lines.append(f"static uint8_t efw_task_registered_{index};")
         lines.extend(
             [
+                "static efw_app_t efw_generated_app;",
                 "static uint8_t efw_configure_done;",
                 "static uint8_t efw_configure_failed;",
                 "static uint8_t efw_shutdown_done;",
@@ -1218,11 +1223,41 @@ class _Codegen:
             ]
         )
 
-        lines.extend(["efw_status_t efw_generated_prepare(void)", "{"])
+        lines.extend(["static efw_status_t efw_generated_channels_prepare(void)", "{"])
         if prepare:
             lines.append("    efw_status_t status;")
             lines.extend(prepare)
         lines.extend(["    return EFW_OK;", "}", ""])
+
+        lines.extend(
+            [
+                "efw_status_t efw_generated_prepare(efw_app_step_fn_t platform_init)",
+                "{",
+                "    efw_status_t status;",
+                "    if (!platform_init) return EFW_ERR_INVALID;",
+                "    status = efw_app_prepare(&efw_generated_app, platform_init);",
+                "    if (status != EFW_OK) return status;",
+                "    efw_configure_done = 0u;",
+                "    efw_configure_failed = 0u;",
+                "    efw_shutdown_done = 0u;",
+                "    efw_shutdown_status = EFW_OK;",
+            ]
+        )
+        for index in range(len(tasks)):
+            lines.append(f"    efw_task_registered_{index} = 0u;")
+        lines.extend(
+            [
+                "    status = efw_generated_channels_prepare();",
+                "    if (status != EFW_OK)",
+                "    {",
+                "        (void)efw_app_stop(&efw_generated_app);",
+                "        return status;",
+                "    }",
+                "    return EFW_OK;",
+                "}",
+                "",
+            ]
+        )
 
         stops = [entry for entry in lifecycle if entry["stop"] is not None]
         lines.extend(["static efw_status_t efw_generated_cleanup(void)", "{"])
@@ -1296,7 +1331,7 @@ class _Codegen:
             root = task_id.split("/")[2]
             module = task_id.split("/")[1]
             lines.append(
-                f"    status = efw_scheduler_register_descriptor(&g_desc_efw_task_{module}_{root});"
+                f"    status = efw_app_add_task(&efw_generated_app, &g_desc_efw_task_{module}_{root});"
             )
             lines.append("    if (status != EFW_OK)")
             lines.append("    {")
@@ -1310,24 +1345,50 @@ class _Codegen:
         lines.append("    efw_configure_done = 1u;")
         lines.extend(["    return EFW_OK;", "}", ""])
 
+        lines.extend(
+            [
+                "efw_status_t efw_generated_start(void)",
+                "{",
+                "    if (efw_lifecycle_get_state() == EFW_LIFECYCLE_RUNNING) return EFW_OK;",
+                "    if (!efw_configure_done || efw_configure_failed) return EFW_ERR_INVALID_STATE;",
+                "    if (efw_lifecycle_get_state() != EFW_LIFECYCLE_CONFIGURING) return EFW_ERR_INVALID_STATE;",
+                "    return efw_app_start(&efw_generated_app);",
+                "}",
+                "",
+                "efw_status_t efw_generated_step(void)",
+                "{",
+                "    return efw_app_step(&efw_generated_app);",
+                "}",
+                "",
+            ]
+        )
+
         lines.extend(["efw_status_t efw_generated_shutdown(void)", "{"])
+        lines.append("    efw_status_t status = EFW_OK;")
+        lines.append("    efw_status_t cleanup_status;")
+        lines.append("    efw_status_t app_status;")
         if tasks:
-            lines.append("    efw_status_t status = EFW_OK;")
             lines.append("    efw_status_t current;")
-            lines.append("    efw_status_t cleanup_status;")
         lines.append("    if (efw_shutdown_done) return efw_shutdown_status;")
+        lines.append(
+            "    if (efw_lifecycle_get_state() != EFW_LIFECYCLE_CONFIGURING &&"
+            " efw_lifecycle_get_state() != EFW_LIFECYCLE_MAINTENANCE &&"
+            " efw_lifecycle_get_state() != EFW_LIFECYCLE_SAFE_STOP)"
+        )
+        lines.append("    {")
+        lines.append("        return EFW_ERR_INVALID_STATE;")
+        lines.append("    }")
         if tasks:
             lines.extend(self._unregister_lines(len(tasks)))
-            lines.append("    cleanup_status = efw_generated_cleanup();")
-            lines.append("    if (status == EFW_OK) status = cleanup_status;")
-            lines.append("    efw_shutdown_done = 1u;")
-            lines.append("    efw_shutdown_status = status;")
-            lines.append("    return status;")
-        else:
-            lines.append("    efw_generated_cleanup();")
-            lines.append("    efw_shutdown_done = 1u;")
-            lines.append("    efw_shutdown_status = EFW_OK;")
-            lines.append("    return EFW_OK;")
+            lines.append("    if (status != EFW_OK) return status;")
+        lines.append("    cleanup_status = efw_generated_cleanup();")
+        lines.append("    if (status == EFW_OK) status = cleanup_status;")
+        lines.append("    app_status = efw_app_stop(&efw_generated_app);")
+        lines.append("    if (status == EFW_OK) status = app_status;")
+        lines.append("    if (app_status != EFW_OK) return status;")
+        lines.append("    efw_shutdown_done = 1u;")
+        lines.append("    efw_shutdown_status = status;")
+        lines.append("    return status;")
         lines.extend(["}", ""])
         lines.extend(
             [
@@ -1345,10 +1406,184 @@ class _Codegen:
         return Artifact(name=name, content=text, sha256=sha256_hex(text.encode("utf-8")))
 
 
+def _safe_relative(value: str) -> bool:
+    path = PurePosixPath(value)
+    if not value or "\\" in value or path.is_absolute() or ".." in path.parts:
+        return False
+    # 这些字符会改变 CMake 参数/变量解析，不能只靠引号转义。
+    return re.search(r'[";:$\r\n\x00]', value) is None
+
+
+def _cmake_quote(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _host_main(tick_ms: int) -> str:
+    return f"""#include <stdint.h>
+
+#include "efw/core/lifecycle.h"
+#include "efw/platform/host.h"
+#include "efw_generated.h"
+
+#ifndef EFW_HOST_TICKS
+#define EFW_HOST_TICKS 100u
+#endif
+#ifndef EFW_HOST_TICK_MS
+#define EFW_HOST_TICK_MS {tick_ms}u
+#endif
+
+int main(void)
+{{
+    if (efw_generated_prepare(efw_platform_host_init) != EFW_OK) return 1;
+    if (efw_generated_configure() != EFW_OK) return 2;
+    if (efw_generated_start() != EFW_OK) return 3;
+    for (uint32_t i = 0u; i < EFW_HOST_TICKS; ++i) {{
+        efw_platform_host_advance_time(EFW_HOST_TICK_MS, EFW_HOST_TICK_MS * 1000u);
+        if (efw_generated_step() != EFW_OK) return 4;
+    }}
+    if (efw_lifecycle_transition(EFW_LIFECYCLE_MAINTENANCE) != EFW_OK) return 5;
+    if (efw_generated_shutdown() != EFW_OK) return 6;
+    return 0;
+}}
+"""
+
+
+def _host_build_artifacts(
+    inputs: BuildInputs,
+) -> tuple[tuple[Artifact, ...], tuple[Diagnostic, ...]]:
+    """为 host_cmake 生成 CMakeLists 与可选通用 main；不写任何绝对路径。"""
+    if inputs.platform_kind != "host" or inputs.backend != "host_cmake":
+        return (), ()
+    diagnostics: list[Diagnostic] = []
+    for value in (*inputs.user_sources, *inputs.include_roots):
+        if not _safe_relative(value):
+            diagnostics.append(
+                Diagnostic(
+                    code=EFW0340,
+                    level="error",
+                    phase="generate",
+                    message=f"构建路径必须是项目内相对 POSIX 路径：{value!r}",
+                    hint="移除绝对路径、反斜杠或 .. 段",
+                    location=DiagnosticLocation(file=MODEL_FILE, json_pointer="/platform"),
+                    subject="build:path",
+                    reason="invalid-build-path",
+                )
+            )
+    for name, value in inputs.defines:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+            diagnostics.append(
+                Diagnostic(
+                    code=EFW0340,
+                    level="error",
+                    phase="generate",
+                    message=f"构建宏名非法：{name!r}",
+                    hint="宏名必须匹配 [A-Za-z_][A-Za-z0-9_]*",
+                    location=DiagnosticLocation(file=MODEL_FILE, json_pointer="/build/defines"),
+                    subject="build:define",
+                    reason="invalid-build-define",
+                )
+            )
+        elif re.search(r'[";$\r\n\x00]', value):
+            diagnostics.append(
+                Diagnostic(
+                    code=EFW0340,
+                    level="error",
+                    phase="generate",
+                    message=f"构建宏 {name!r} 的值包含非法字符",
+                    hint='值不能包含引号、分号、$ 或换行',
+                    location=DiagnosticLocation(file=MODEL_FILE, json_pointer="/build/defines"),
+                    subject="build:define",
+                    reason="invalid-build-define",
+                )
+            )
+    if diagnostics:
+        return (), tuple(sort_diagnostics(diagnostics))
+
+    target = re.sub(r"[^A-Za-z0-9_]", "_", inputs.project_name)
+    if not target or target[0].isdigit():
+        target = f"efw_{target or 'app'}"
+    project_root = "${CMAKE_CURRENT_SOURCE_DIR}/.."
+    lines = [
+        "cmake_minimum_required(VERSION 3.16)",
+        f"project({target} LANGUAGES C)",
+        "",
+        'set(EFW_ROOT "" CACHE PATH "EFW runtime root")',
+        "if(NOT EFW_ROOT)",
+        "  foreach(candidate",
+        '      "${CMAKE_CURRENT_SOURCE_DIR}/../efw"',
+        '      "${CMAKE_CURRENT_SOURCE_DIR}/../../efw"',
+        '      "$ENV{EFW_ROOT}")',
+        '    if(EXISTS "${candidate}/include/efw/efw.h")',
+        '      set(EFW_ROOT "${candidate}")',
+        "      break()",
+        "    endif()",
+        "  endforeach()",
+        "endif()",
+        'if(NOT EXISTS "${EFW_ROOT}/include/efw/efw.h")',
+        '  message(FATAL_ERROR "找不到 EFW_ROOT；请通过 -DEFW_ROOT=<path> 指定 efw 目录")',
+        "endif()",
+        "",
+        f'set(PROJECT_ROOT "{project_root}")',
+        f"add_executable({target}",
+        '  "${CMAKE_CURRENT_SOURCE_DIR}/efw_app.c"',
+        '  "${CMAKE_CURRENT_SOURCE_DIR}/efw_slots.c"',
+    ]
+    if not inputs.has_user_main:
+        lines.append('  "${CMAKE_CURRENT_SOURCE_DIR}/efw_host_main.c"')
+    lines.extend(
+        [
+            '  "${EFW_ROOT}/src/efw_all.c"',
+            '  "${EFW_ROOT}/src/platform/host.c"',
+            *[f'  "${{PROJECT_ROOT}}/{source}"' for source in inputs.user_sources],
+            ")",
+            f"target_include_directories({target} PRIVATE",
+            '  "${CMAKE_CURRENT_SOURCE_DIR}"',
+            '  "${PROJECT_ROOT}"',
+            '  "${EFW_ROOT}/include"',
+            '  "${EFW_ROOT}/src"',
+            *[f'  "${{PROJECT_ROOT}}/{root}"' for root in inputs.include_roots],
+            ")",
+            f"target_compile_features({target} PRIVATE c_std_11)",
+            f"target_compile_definitions({target} PRIVATE EFW_HOST_TICK_MS={inputs.tick_ms}u)",
+        ]
+    )
+    if inputs.defines:
+        defines = " ".join(
+            f'{name}="{_cmake_quote(value)}"' for name, value in inputs.defines
+        )
+        lines.append(f"target_compile_definitions({target} PRIVATE {defines})")
+    lines.extend(
+        [
+            f"target_link_libraries({target} PRIVATE m)",
+            f'set_target_properties({target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${{CMAKE_BINARY_DIR}}/bin")',
+            "",
+        ]
+    )
+    artifacts: list[Artifact] = []
+    if not inputs.has_user_main:
+        artifacts.append(_artifact("generated/efw_host_main.c", _host_main(inputs.tick_ms)))
+    artifacts.append(_artifact("generated/CMakeLists.txt", "\n".join(lines)))
+    return tuple(artifacts), ()
+
+
+def _artifact(name: str, content: str) -> Artifact:
+    return Artifact(name=name, content=content, sha256=sha256_hex(content.encode("utf-8")))
+
+
 def generate_artifacts(
-    graph: ResolvedGraph, plan: Mapping[str, object], input_fingerprint: str
+    graph: ResolvedGraph,
+    plan: Mapping[str, object],
+    input_fingerprint: str,
+    *,
+    build_inputs: BuildInputs | None = None,
 ) -> tuple[tuple[Artifact, ...], tuple[Diagnostic, ...]]:
     """返回 (artifacts, diagnostics)；有 error 时 artifacts 为空。"""
     codegen = _Codegen(graph, plan, input_fingerprint)
     artifacts = codegen.generate()
-    return artifacts, tuple(sort_diagnostics(codegen.diagnostics))
+    diagnostics = list(codegen.diagnostics)
+    if not diagnostics and build_inputs is not None:
+        extra, extra_diagnostics = _host_build_artifacts(build_inputs)
+        diagnostics.extend(extra_diagnostics)
+        if not extra_diagnostics:
+            artifacts = (*artifacts, *extra)
+    return artifacts if not diagnostics else (), tuple(sort_diagnostics(diagnostics))

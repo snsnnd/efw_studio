@@ -10,7 +10,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from efw_studio.cli import load_snapshot, main
+from efw_studio.cli import main
+from efw_studio.project_session import load_snapshot
 from efw_studio.compiler.pipeline import check_project, compile_project
 from efw_studio.migration import apply as apply_module
 from efw_studio.migration.apply import apply_migration
@@ -308,7 +309,8 @@ class RealSampleApplyTest(unittest.TestCase):
         }
         report = plan_migration(root, context=context)
         self.assertTrue(report.ready, msg="\n".join(item.message for item in report.diagnostics))
-        self.assertTrue(report.check_ok)
+        self.assertEqual(report.source_version, 2)
+        self.assertFalse(report.changed)
         applied = apply_migration(root, token=report.token, operation_id="sample-tracker", context=context)
-        self.assertEqual(applied.status, "applied", msg=[item.message for item in applied.diagnostics])
+        self.assertEqual(applied.status, "noop", msg=[item.message for item in applied.diagnostics])
         self.assertTrue(check_project(load_snapshot(root)).ok)

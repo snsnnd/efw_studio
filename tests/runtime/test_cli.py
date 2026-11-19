@@ -40,12 +40,12 @@ class CliTest(unittest.TestCase):
         self.assertEqual(payload["task_order"], ["task/sensing/sample_tick"])
         self.assertEqual(payload["diagnostics"], [])
 
-    def test_generate_reports_six_artifacts(self) -> None:
+    def test_generate_reports_eight_artifacts(self) -> None:
         result = run_cli("generate", str(PROJECT))
         self.assertEqual(result.returncode, 0, msg=result.stderr)
         lines = result.stdout.strip().splitlines()
-        self.assertEqual(lines[0], "OK artifacts=6")
-        self.assertEqual(len(lines[1:]), 6)
+        self.assertEqual(lines[0], "OK artifacts=8")
+        self.assertEqual(len(lines[1:]), 8)
         self.assertFalse((PROJECT / "generated").exists(), "M2 预览不得写盘")
 
     def test_schema_error_exits_one(self) -> None:

@@ -5,7 +5,6 @@
 """
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import Iterable
 
@@ -13,10 +12,6 @@ from efw_studio.c_parser import scan_source
 from efw_studio.compiler.api import EFW0212, Diagnostic, DiagnosticLocation, sort_diagnostics
 from efw_studio.source.snapshot import FunctionFact
 from efw_studio.source.toolchain import BuildContext, Toolchain, index_header_unit, index_unit
-
-_CONDITIONAL = re.compile(r"^[ \t]*#[ \t]*(if|ifdef|ifndef|elif|else|endif)\b", re.M)
-_SOURCE_FILE = "source"
-
 
 def collect_facts(
     files: tuple[object, ...],
@@ -95,7 +90,8 @@ def _legacy_facts(source: object) -> list[FunctionFact]:
     scanned = scan_source(content)
     if not isinstance(scanned, dict):
         return []
-    confidence = "discovery" if _CONDITIONAL.search(content) else "verified"
+    # pycparser/regex 回退不是工具链证明；无论文件是否含条件编译都只能是 discovery。
+    confidence = "discovery"
     facts = [_fact(item, path, confidence, definition=False) for item in scanned.get("decls", ())]
     facts.extend(_fact(item, path, confidence, definition=True) for item in scanned.get("defs", ()))
     return facts
@@ -110,7 +106,7 @@ def _warning(message: str, reason: str, path: str, detail: str) -> Diagnostic:
         phase="resolve",
         message=message,
         hint="补齐工具链/头文件后重新索引；未 verified 的函数不会生成",
-        location=DiagnosticLocation(file=f"{_SOURCE_FILE}/{path}" if path else _SOURCE_FILE, json_pointer=None),
+        location=DiagnosticLocation(file=path, json_pointer=None),
         subject=f"source:{path}" if path else "source",
         reason=reason,
     )

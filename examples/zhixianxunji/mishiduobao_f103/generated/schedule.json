@@ -1,0 +1,829 @@
+{
+  "channels": [
+    {
+      "capacity": 1,
+      "id": "motor_topic",
+      "mode": "latest",
+      "name": "motor_target",
+      "overflow": null,
+      "payload_type": "record:motor_command",
+      "publisher": "control",
+      "subscribers": [
+        "motion"
+      ]
+    },
+    {
+      "capacity": 1,
+      "id": "sensor_topic",
+      "mode": "latest",
+      "name": "sensor_sample",
+      "overflow": null,
+      "payload_type": "record:sensor_sample",
+      "publisher": "sensing",
+      "subscribers": [
+        "control"
+      ]
+    },
+    {
+      "capacity": 1,
+      "id": "status_topic",
+      "mode": "latest",
+      "name": "robot_status",
+      "overflow": null,
+      "payload_type": "record:robot_status",
+      "publisher": "control",
+      "subscribers": [
+        "display",
+        "telemetry"
+      ]
+    }
+  ],
+  "initialization": {
+    "module_order": [
+      "control",
+      "display",
+      "motion",
+      "sensing",
+      "system",
+      "telemetry"
+    ],
+    "modules": [
+      {
+        "binding_order": [
+          "input_command",
+          "line_control"
+        ],
+        "module": "control",
+        "task_init": null
+      },
+      {
+        "binding_order": [
+          "ui_service",
+          "ui_update"
+        ],
+        "module": "display",
+        "task_init": null
+      },
+      {
+        "binding_order": [
+          "motor_output"
+        ],
+        "module": "motion",
+        "task_init": null
+      },
+      {
+        "binding_order": [
+          "encoder_sample",
+          "imu_sample"
+        ],
+        "module": "sensing",
+        "task_init": null
+      },
+      {
+        "binding_order": [
+          "context_init",
+          "display_init",
+          "display_ready",
+          "encoder_init",
+          "imu_init",
+          "input_init",
+          "motor_init",
+          "motor_stop",
+          "telemetry_init"
+        ],
+        "module": "system",
+        "task_init": {
+          "entry": {
+            "node": "boot_task",
+            "port": "init"
+          },
+          "id": "init/system/boot_task",
+          "previous_captures": [],
+          "steps": [
+            {
+              "gate": {
+                "kind": "event",
+                "source": {
+                  "node": "boot_task",
+                  "port": "init"
+                }
+              },
+              "id": "step/context_init",
+              "inputs": [],
+              "node_id": "context_init",
+              "op": {
+                "binding_phase": "run",
+                "kind": "call"
+              },
+              "outputs": [],
+              "success_event": {
+                "node": "context_init",
+                "port": "done"
+              }
+            },
+            {
+              "gate": {
+                "kind": "event",
+                "source": {
+                  "node": "context_init",
+                  "port": "done"
+                }
+              },
+              "id": "step/input_init",
+              "inputs": [],
+              "node_id": "input_init",
+              "op": {
+                "binding_phase": "run",
+                "kind": "call"
+              },
+              "outputs": [],
+              "success_event": {
+                "node": "input_init",
+                "port": "done"
+              }
+            },
+            {
+              "gate": {
+                "kind": "event",
+                "source": {
+                  "node": "input_init",
+                  "port": "done"
+                }
+              },
+              "id": "step/motor_init",
+              "inputs": [],
+              "node_id": "motor_init",
+              "op": {
+                "binding_phase": "run",
+                "kind": "call"
+              },
+              "outputs": [],
+              "success_event": {
+                "node": "motor_init",
+                "port": "done"
+              }
+            },
+            {
+              "gate": {
+                "kind": "event",
+                "source": {
+                  "node": "motor_init",
+                  "port": "done"
+                }
+              },
+              "id": "step/motor_stop",
+              "inputs": [],
+              "node_id": "motor_stop",
+              "op": {
+                "binding_phase": "run",
+                "kind": "call"
+              },
+              "outputs": [],
+              "success_event": {
+                "node": "motor_stop",
+                "port": "done"
+              }
+            },
+            {
+              "gate": {
+                "kind": "event",
+                "source": {
+                  "node": "motor_stop",
+                  "port": "done"
+                }
+              },
+              "id": "step/encoder_init",
+              "inputs": [],
+              "node_id": "encoder_init",
+              "op": {
+                "binding_phase": "run",
+                "kind": "call"
+              },
+              "outputs": [],
+              "success_event": {
+                "node": "encoder_init",
+                "port": "done"
+              }
+            },
+            {
+              "gate": {
+                "kind": "event",
+                "source": {
+                  "node": "encoder_init",
+                  "port": "done"
+                }
+              },
+              "id": "step/imu_init",
+              "inputs": [],
+              "node_id": "imu_init",
+              "op": {
+                "binding_phase": "run",
+                "kind": "call"
+              },
+              "outputs": [],
+              "success_event": {
+                "node": "imu_init",
+                "port": "done"
+              }
+            },
+            {
+              "gate": {
+                "kind": "event",
+                "source": {
+                  "node": "imu_init",
+                  "port": "done"
+                }
+              },
+              "id": "step/display_init",
+              "inputs": [],
+              "node_id": "display_init",
+              "op": {
+                "binding_phase": "run",
+                "kind": "call"
+              },
+              "outputs": [],
+              "success_event": {
+                "node": "display_init",
+                "port": "done"
+              }
+            },
+            {
+              "gate": {
+                "kind": "event",
+                "source": {
+                  "node": "display_init",
+                  "port": "done"
+                }
+              },
+              "id": "step/display_ready",
+              "inputs": [],
+              "node_id": "display_ready",
+              "op": {
+                "binding_phase": "run",
+                "kind": "call"
+              },
+              "outputs": [],
+              "success_event": {
+                "node": "display_ready",
+                "port": "done"
+              }
+            },
+            {
+              "gate": {
+                "kind": "event",
+                "source": {
+                  "node": "display_ready",
+                  "port": "done"
+                }
+              },
+              "id": "step/telemetry_init",
+              "inputs": [],
+              "node_id": "telemetry_init",
+              "op": {
+                "binding_phase": "run",
+                "kind": "call"
+              },
+              "outputs": [],
+              "success_event": {
+                "node": "telemetry_init",
+                "port": "done"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "binding_order": [
+          "telemetry_command",
+          "telemetry_publish"
+        ],
+        "module": "telemetry",
+        "task_init": null
+      }
+    ]
+  },
+  "input_fingerprint": "f54c12def76ee365b4972e27bba5f341f7c5704a5416c4d41e6516520be5b4c7",
+  "resources": {
+    "channel_count": 3,
+    "context_count": 0,
+    "known_payload_bytes": 0,
+    "slot_count": 4,
+    "task_count": 5,
+    "unknown_items": [
+      "motor_topic",
+      "sensor_topic",
+      "slot/motor_sub/payload",
+      "slot/sample_sub/payload",
+      "slot/status_sub/payload",
+      "slot/telemetry_sub/payload",
+      "status_topic"
+    ]
+  },
+  "shutdown": [
+    "telemetry/telemetry_publish",
+    "telemetry/telemetry_command",
+    "system/telemetry_init",
+    "system/motor_stop",
+    "system/motor_init",
+    "system/input_init",
+    "system/imu_init",
+    "system/encoder_init",
+    "system/display_ready",
+    "system/display_init",
+    "system/context_init",
+    "sensing/imu_sample",
+    "sensing/encoder_sample",
+    "motion/motor_output",
+    "display/ui_update",
+    "display/ui_service",
+    "control/line_control",
+    "control/input_command"
+  ],
+  "task_order": [
+    "task/control/control_task",
+    "task/display/ui_task",
+    "task/motion/motion_task",
+    "task/sensing/sensing_task",
+    "task/telemetry/telemetry_task"
+  ],
+  "tasks": [
+    {
+      "config": {
+        "budget_us": 10000,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 10,
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "entry": {
+        "node": "control_task",
+        "port": "tick"
+      },
+      "id": "task/control/control_task",
+      "inboxes": [
+        {
+          "id": "inbox/sample_sub",
+          "subscriber_id": "sample_sub",
+          "topic_id": "sensor_topic"
+        }
+      ],
+      "module": "control",
+      "previous_captures": [],
+      "state_regions": [],
+      "steps": [
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "control_task",
+              "port": "tick"
+            }
+          },
+          "id": "step/input_command",
+          "inputs": [],
+          "node_id": "input_command",
+          "op": {
+            "binding_phase": "run",
+            "kind": "call"
+          },
+          "outputs": [],
+          "success_event": {
+            "node": "input_command",
+            "port": "done"
+          }
+        },
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "control_task",
+              "port": "tick"
+            }
+          },
+          "id": "step/sample_sub",
+          "inputs": [],
+          "node_id": "sample_sub",
+          "op": {
+            "inbox_id": "inbox/sample_sub",
+            "kind": "poll",
+            "topic_id": "sensor_topic"
+          },
+          "outputs": [
+            "slot/sample_sub/payload"
+          ],
+          "success_event": {
+            "node": "sample_sub",
+            "port": "out"
+          }
+        },
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "sample_sub",
+              "port": "out"
+            }
+          },
+          "id": "step/line_control",
+          "inputs": [],
+          "node_id": "line_control",
+          "op": {
+            "binding_phase": "run",
+            "kind": "call"
+          },
+          "outputs": [],
+          "success_event": {
+            "node": "line_control",
+            "port": "done"
+          }
+        },
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "line_control",
+              "port": "done"
+            }
+          },
+          "id": "step/motor_pub",
+          "inputs": [],
+          "node_id": "motor_pub",
+          "op": {
+            "kind": "publish",
+            "topic_id": "motor_topic"
+          },
+          "outputs": [],
+          "success_event": {
+            "node": "motor_pub",
+            "port": "done"
+          }
+        },
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "line_control",
+              "port": "done"
+            }
+          },
+          "id": "step/status_pub",
+          "inputs": [],
+          "node_id": "status_pub",
+          "op": {
+            "kind": "publish",
+            "topic_id": "status_topic"
+          },
+          "outputs": [],
+          "success_event": {
+            "node": "status_pub",
+            "port": "done"
+          }
+        }
+      ]
+    },
+    {
+      "config": {
+        "budget_us": 1000,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 1,
+        "overrun_policy": "record",
+        "period_ms": 1
+      },
+      "entry": {
+        "node": "ui_task",
+        "port": "tick"
+      },
+      "id": "task/display/ui_task",
+      "inboxes": [
+        {
+          "id": "inbox/status_sub",
+          "subscriber_id": "status_sub",
+          "topic_id": "status_topic"
+        }
+      ],
+      "module": "display",
+      "previous_captures": [],
+      "state_regions": [],
+      "steps": [
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "ui_task",
+              "port": "tick"
+            }
+          },
+          "id": "step/status_sub",
+          "inputs": [],
+          "node_id": "status_sub",
+          "op": {
+            "inbox_id": "inbox/status_sub",
+            "kind": "poll",
+            "topic_id": "status_topic"
+          },
+          "outputs": [
+            "slot/status_sub/payload"
+          ],
+          "success_event": {
+            "node": "status_sub",
+            "port": "out"
+          }
+        },
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "ui_task",
+              "port": "tick"
+            }
+          },
+          "id": "step/ui_service",
+          "inputs": [],
+          "node_id": "ui_service",
+          "op": {
+            "binding_phase": "run",
+            "kind": "call"
+          },
+          "outputs": [],
+          "success_event": {
+            "node": "ui_service",
+            "port": "done"
+          }
+        },
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "status_sub",
+              "port": "out"
+            }
+          },
+          "id": "step/ui_update",
+          "inputs": [],
+          "node_id": "ui_update",
+          "op": {
+            "binding_phase": "run",
+            "kind": "call"
+          },
+          "outputs": [],
+          "success_event": {
+            "node": "ui_update",
+            "port": "done"
+          }
+        }
+      ]
+    },
+    {
+      "config": {
+        "budget_us": 10000,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 10,
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "entry": {
+        "node": "motion_task",
+        "port": "tick"
+      },
+      "id": "task/motion/motion_task",
+      "inboxes": [
+        {
+          "id": "inbox/motor_sub",
+          "subscriber_id": "motor_sub",
+          "topic_id": "motor_topic"
+        }
+      ],
+      "module": "motion",
+      "previous_captures": [],
+      "state_regions": [],
+      "steps": [
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "motion_task",
+              "port": "tick"
+            }
+          },
+          "id": "step/motor_sub",
+          "inputs": [],
+          "node_id": "motor_sub",
+          "op": {
+            "inbox_id": "inbox/motor_sub",
+            "kind": "poll",
+            "topic_id": "motor_topic"
+          },
+          "outputs": [
+            "slot/motor_sub/payload"
+          ],
+          "success_event": {
+            "node": "motor_sub",
+            "port": "out"
+          }
+        },
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "motor_sub",
+              "port": "out"
+            }
+          },
+          "id": "step/motor_output",
+          "inputs": [],
+          "node_id": "motor_output",
+          "op": {
+            "binding_phase": "run",
+            "kind": "call"
+          },
+          "outputs": [],
+          "success_event": {
+            "node": "motor_output",
+            "port": "done"
+          }
+        }
+      ]
+    },
+    {
+      "config": {
+        "budget_us": 10000,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 10,
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "entry": {
+        "node": "sensing_task",
+        "port": "tick"
+      },
+      "id": "task/sensing/sensing_task",
+      "inboxes": [],
+      "module": "sensing",
+      "previous_captures": [],
+      "state_regions": [],
+      "steps": [
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "sensing_task",
+              "port": "tick"
+            }
+          },
+          "id": "step/imu_sample",
+          "inputs": [],
+          "node_id": "imu_sample",
+          "op": {
+            "binding_phase": "run",
+            "kind": "call"
+          },
+          "outputs": [],
+          "success_event": {
+            "node": "imu_sample",
+            "port": "done"
+          }
+        },
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "imu_sample",
+              "port": "done"
+            }
+          },
+          "id": "step/encoder_sample",
+          "inputs": [],
+          "node_id": "encoder_sample",
+          "op": {
+            "binding_phase": "run",
+            "kind": "call"
+          },
+          "outputs": [],
+          "success_event": {
+            "node": "encoder_sample",
+            "port": "done"
+          }
+        },
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "encoder_sample",
+              "port": "done"
+            }
+          },
+          "id": "step/sample_pub",
+          "inputs": [],
+          "node_id": "sample_pub",
+          "op": {
+            "kind": "publish",
+            "topic_id": "sensor_topic"
+          },
+          "outputs": [],
+          "success_event": {
+            "node": "sample_pub",
+            "port": "done"
+          }
+        }
+      ]
+    },
+    {
+      "config": {
+        "budget_us": 1000,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 1,
+        "overrun_policy": "record",
+        "period_ms": 1
+      },
+      "entry": {
+        "node": "telemetry_task",
+        "port": "tick"
+      },
+      "id": "task/telemetry/telemetry_task",
+      "inboxes": [
+        {
+          "id": "inbox/telemetry_sub",
+          "subscriber_id": "telemetry_sub",
+          "topic_id": "status_topic"
+        }
+      ],
+      "module": "telemetry",
+      "previous_captures": [],
+      "state_regions": [],
+      "steps": [
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "telemetry_task",
+              "port": "tick"
+            }
+          },
+          "id": "step/telemetry_command",
+          "inputs": [],
+          "node_id": "telemetry_command",
+          "op": {
+            "binding_phase": "run",
+            "kind": "call"
+          },
+          "outputs": [],
+          "success_event": {
+            "node": "telemetry_command",
+            "port": "done"
+          }
+        },
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "telemetry_task",
+              "port": "tick"
+            }
+          },
+          "id": "step/telemetry_sub",
+          "inputs": [],
+          "node_id": "telemetry_sub",
+          "op": {
+            "inbox_id": "inbox/telemetry_sub",
+            "kind": "poll",
+            "topic_id": "status_topic"
+          },
+          "outputs": [
+            "slot/telemetry_sub/payload"
+          ],
+          "success_event": {
+            "node": "telemetry_sub",
+            "port": "out"
+          }
+        },
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "telemetry_sub",
+              "port": "out"
+            }
+          },
+          "id": "step/telemetry_publish",
+          "inputs": [],
+          "node_id": "telemetry_publish",
+          "op": {
+            "binding_phase": "run",
+            "kind": "call"
+          },
+          "outputs": [],
+          "success_event": {
+            "node": "telemetry_publish",
+            "port": "done"
+          }
+        }
+      ]
+    }
+  ],
+  "version": 1
+}

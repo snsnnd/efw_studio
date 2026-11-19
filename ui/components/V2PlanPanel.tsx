@@ -37,21 +37,29 @@ export function V2PlanPanel({
   const [commit, setCommit] = useState<V2Commit | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const requestSeqRef = useRef(0);
+  const onDiagnosticsRef = useRef(onDiagnostics);
+  useEffect(() => {
+    onDiagnosticsRef.current = onDiagnostics;
+  }, [onDiagnostics]);
 
   const refresh = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
     setBusy(true);
     setMessage('');
     setPreview(null);
     setCommit(null);
     try {
       const result = await call<V2Check>('blueprint.check', { path });
+      if (seq !== requestSeqRef.current) return;
       setChecked(result);
       setMessage(result.ok ? '检查通过。' : '检查未通过，请修复诊断后重试。');
     } catch (error) {
+      if (seq !== requestSeqRef.current) return;
       setChecked(null);
       setMessage((error as RpcError).message ?? String(error));
     } finally {
-      setBusy(false);
+      if (seq === requestSeqRef.current) setBusy(false);
     }
   }, [path]);
 
@@ -66,26 +74,30 @@ export function V2PlanPanel({
   }, [refresh, refreshToken]);
 
   useEffect(() => {
-    onDiagnostics?.(checked?.diagnostics ?? []);
-  }, [checked, onDiagnostics]);
+    onDiagnosticsRef.current?.(checked?.diagnostics ?? []);
+  }, [checked]);
 
   const runPreview = async () => {
+    const seq = ++requestSeqRef.current;
     setBusy(true);
     setMessage('');
     try {
       const result = await call<V2Preview>('generate.v2.preview', { path });
+      if (seq !== requestSeqRef.current) return;
       setPreview(result);
       setMessage(result.ok ? '预览已生成，请确认文件后提交。' : '生成检查未通过。');
     } catch (error) {
+      if (seq !== requestSeqRef.current) return;
       setPreview(null);
       setMessage((error as RpcError).message ?? String(error));
     } finally {
-      setBusy(false);
+      if (seq === requestSeqRef.current) setBusy(false);
     }
   };
 
   const runCommit = async () => {
     if (!preview?.ok || !preview.token) return;
+    const seq = ++requestSeqRef.current;
     setBusy(true);
     setMessage('');
     try {
@@ -94,13 +106,23 @@ export function V2PlanPanel({
         token: preview.token,
         operation_id: operationId(),
       });
+      if (seq !== requestSeqRef.current) return;
       setCommit(result);
+      if (!result.ok) {
+        setMessage(result.diagnostics[0]?.message ?? '生成提交失败。');
+        return;
+      }
+      if (!result.generated) {
+        setMessage('生成提交未返回文件列表。');
+        return;
+      }
       onGenerated(result.generated);
       setMessage(result.replayed ? '该 operation-id 已提交过，返回历史结果。' : '生成物已提交。');
     } catch (error) {
+      if (seq !== requestSeqRef.current) return;
       setMessage((error as RpcError).message ?? String(error));
     } finally {
-      setBusy(false);
+      if (seq === requestSeqRef.current) setBusy(false);
     }
   };
 
@@ -121,6 +143,11 @@ export function V2PlanPanel({
         diagnostics={checked?.diagnostics ?? []}
         functions={functions}
         onSaved={(next) => {
+          // 模型已变化：作废在途检查/预览，避免旧 token 在保存后仍可提交。
+          requestSeqRef.current += 1;
+          setBusy(false);
+          setPreview(null);
+          setCommit(null);
           // 保存后的分析可能因 schema 错误没有 resolved；保留上一份端口图，避免画布突然失去端口。
           setChecked((current) => {
             if (!next.analysis) return current;
@@ -133,7 +160,8 @@ export function V2PlanPanel({
       <div className="v2-card">
         <h3>蓝图 v2 执行计划</h3>
         <p className="v2-hint">
-          只读视图：端口、任务顺序与诊断全部来自编译器。生成采用“预览 → 显式提交”，提交前不会写入 generated/。
+          画布可新增/删除节点、连线、编辑属性与绑定；端口、任务顺序与诊断仍由编译器解释。
+          生成采用“预览 → 显式提交”，提交前不会写入 generated/。
         </p>
         <div className="v2-actions">
           <button className="btn" data-id="v2-check" disabled={busy} onClick={() => void refresh()}>重新检查</button>

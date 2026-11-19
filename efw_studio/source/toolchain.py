@@ -40,6 +40,7 @@ class BuildContext:
     compiler_id: str = ""
     defines: tuple[tuple[str, str], ...] = ()
     include_roots: tuple[str, ...] = ()
+    target_args: tuple[str, ...] = ()
     language: str = "c11"
 
     def as_dict(self) -> dict[str, object]:
@@ -47,6 +48,7 @@ class BuildContext:
             "compiler_id": self.compiler_id,
             "defines": [f"{name}={value}" for name, value in self.defines],
             "include_roots": list(self.include_roots),
+            "target_args": list(self.target_args),
             "language": self.language,
         }
 
@@ -139,11 +141,33 @@ def read_keil_build(project_root: Path, project_file: str) -> BuildContext | Non
         _find_text(node, ".//Cads/VariousControls/IncludePath"),
         target.parent,
     )
+    cpu = _find_text(node, ".//AdsCpuType").strip().strip('"')
+    if not cpu:
+        match = re.search(r'CPUTYPE\("([^"]+)"\)', _find_text(node, ".//Cpu"))
+        cpu = match.group(1) if match else ""
     return BuildContext(
         compiler_id="keil",
         defines=defines,
         include_roots=includes,
+        target_args=_target_args(cpu),
     )
+
+
+_CPU_ARGS = {
+    "cortex-m0": ("-mcpu=cortex-m0", "-mthumb"),
+    "cortex-m0+": ("-mcpu=cortex-m0plus", "-mthumb"),
+    "cortex-m0plus": ("-mcpu=cortex-m0plus", "-mthumb"),
+    "cortex-m1": ("-mcpu=cortex-m1", "-mthumb"),
+    "cortex-m3": ("-mcpu=cortex-m3", "-mthumb"),
+    "cortex-m4": ("-mcpu=cortex-m4", "-mthumb"),
+    "cortex-m7": ("-mcpu=cortex-m7", "-mthumb"),
+    "cortex-m23": ("-mcpu=cortex-m23", "-mthumb"),
+    "cortex-m33": ("-mcpu=cortex-m33", "-mthumb"),
+}
+
+
+def _target_args(cpu: str) -> tuple[str, ...]:
+    return _CPU_ARGS.get(cpu.strip().lower(), ())
 
 
 def _find_text(node: ET.Element, path: str) -> str:
@@ -216,6 +240,7 @@ def build_context(
         compiler_id=compiler_id,
         defines=tuple(defines.items()),
         include_roots=tuple(dict.fromkeys(roots)),
+        target_args=keil.target_args if keil is not None else (),
     )
 
 
@@ -280,6 +305,7 @@ def _run_aux(
 ) -> UnitIndex:
     argv = list(toolchain.argv)
     argv.append(f"-std={context.language or 'c11'}")
+    argv.extend(context.target_args)
     argv.extend(context.define_args())
     argv.extend(_toolchain_includes(context, toolchain))
     descriptor, aux_path = tempfile.mkstemp(prefix="efw_aux_", suffix=".txt")
@@ -536,6 +562,7 @@ def _scan_preprocessed_header(
 ) -> dict | None:
     argv = list(toolchain.argv)
     argv.append(f"-std={context.language or 'c11'}")
+    argv.extend(context.target_args)
     argv.extend(context.define_args())
     argv.extend(_toolchain_includes(context, toolchain))
     argv.extend(["-E", "-P", relative])

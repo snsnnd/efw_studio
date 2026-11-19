@@ -1,0 +1,202 @@
+{
+  "api_version": 2,
+  "methods": [
+    "project.create",
+    "project.import",
+    "project.open",
+    "project.ensure_dir",
+    "project.search",
+    "file.read",
+    "file.write",
+    "build.run",
+    "service.capabilities",
+    "build.doctor",
+    "project.migrate.preview",
+    "project.migrate.commit",
+    "blueprint.check",
+    "blueprint.save",
+    "blueprint.connection.check",
+    "generate.v2.preview",
+    "generate.v2.commit"
+  ],
+  "signatures": {
+    "project.create": {
+      "params": {
+        "path": "string",
+        "name": "string"
+      },
+      "required": [
+        "path",
+        "name"
+      ]
+    },
+    "project.import": {
+      "params": {
+        "path": "string"
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "project.open": {
+      "params": {
+        "path": "string"
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "project.ensure_dir": {
+      "params": {
+        "path": "string",
+        "name": "string"
+      },
+      "required": [
+        "path",
+        "name"
+      ]
+    },
+    "project.search": {
+      "params": {
+        "path": "string",
+        "query": "string",
+        "regex": "boolean",
+        "case_sensitive": "boolean"
+      },
+      "required": [
+        "path",
+        "query"
+      ]
+    },
+    "file.read": {
+      "params": {
+        "path": "string",
+        "name": "string"
+      },
+      "required": [
+        "path",
+        "name"
+      ]
+    },
+    "file.write": {
+      "params": {
+        "path": "string",
+        "name": "string",
+        "content": "string",
+        "rev": "string"
+      },
+      "required": [
+        "path",
+        "name",
+        "content",
+        "rev"
+      ]
+    },
+    "build.run": {
+      "params": {
+        "path": "string"
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "service.capabilities": {
+      "params": {},
+      "required": []
+    },
+    "build.doctor": {
+      "params": {
+        "path": "string"
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "project.migrate.preview": {
+      "params": {
+        "path": "string",
+        "context": "object",
+        "defines": "object|array"
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "project.migrate.commit": {
+      "params": {
+        "path": "string",
+        "token": "string",
+        "operation_id": "string",
+        "context": "object",
+        "defines": "object|array"
+      },
+      "required": [
+        "path",
+        "token",
+        "operation_id"
+      ]
+    },
+    "blueprint.check": {
+      "params": {
+        "path": "string"
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "blueprint.save": {
+      "params": {
+        "path": "string",
+        "operation_id": "string",
+        "model": "object",
+        "revisions": "object",
+        "layout": "object"
+      },
+      "required": [
+        "path",
+        "operation_id",
+        "model",
+        "revisions"
+      ]
+    },
+    "blueprint.connection.check": {
+      "params": {
+        "path": "string",
+        "from_node": "string",
+        "from_port": "string",
+        "to_node": "string",
+        "to_port": "string",
+        "channel": "string",
+        "model": "object",
+        "id": "string"
+      },
+      "required": [
+        "path",
+        "from_node",
+        "from_port",
+        "to_node",
+        "to_port"
+      ]
+    },
+    "generate.v2.preview": {
+      "params": {
+        "path": "string"
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "generate.v2.commit": {
+      "params": {
+        "path": "string",
+        "token": "string",
+        "operation_id": "string"
+      },
+      "required": [
+        "path",
+        "token",
+        "operation_id"
+      ]
+    }
+  }
+}

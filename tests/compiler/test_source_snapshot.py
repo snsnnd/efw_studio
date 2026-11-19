@@ -60,6 +60,16 @@ class ReadSourceFilesTest(unittest.TestCase):
                 ["source-missing", "source-not-utf8"],
             )
 
+    def test_diagnostics_use_project_relative_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "latin1.c").write_bytes(b"int x;\n\xff\xfe\n")
+            _, diagnostics = read(root, ["latin1.c", "missing.c"])
+            self.assertEqual(
+                sorted(item.location.file for item in diagnostics),
+                ["latin1.c", "missing.c"],
+            )
+
     def test_rejects_oversized_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

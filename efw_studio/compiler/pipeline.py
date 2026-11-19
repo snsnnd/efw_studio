@@ -5,9 +5,12 @@
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
+from dataclasses import asdict
 
 from efw_studio.compiler.api import (
+    BuildInputs,
     CheckResult,
     CompileOptions,
     CompileResult,
@@ -44,7 +47,13 @@ def _registry(snapshot: ProjectSnapshot):
     return snapshot.registry, ()
 
 
-def _fingerprint(snapshot: ProjectSnapshot, semantic: str, registry, options: CompileOptions) -> str:
+def _fingerprint(
+    snapshot: ProjectSnapshot,
+    semantic: str,
+    registry,
+    options: CompileOptions,
+    build_inputs: BuildInputs | None,
+) -> str:
     index = snapshot.source_index
     return input_fingerprint(
         semantic,
@@ -53,7 +62,55 @@ def _fingerprint(snapshot: ProjectSnapshot, semantic: str, registry, options: Co
         profile_hash=_profile_hash(snapshot.profile),
         runtime_source_hash=snapshot.runtime_source_hash,
         effective_build_hash=str(getattr(index, "effective_build_hash", "")),
+        build_hash=digest(asdict(build_inputs)) if build_inputs is not None else "",
         options=options,
+    )
+
+
+def build_inputs_for(snapshot: ProjectSnapshot) -> BuildInputs | None:
+    """从模型/源码派生构建入口所需的项目信息；不写绝对路径。"""
+    if snapshot.build_inputs is not None:
+        return snapshot.build_inputs
+    model = snapshot.model
+    if model.get("version") != 2:
+        return None
+    platform = model.get("platform") if isinstance(model.get("platform"), Mapping) else {}
+    build = model.get("build") if isinstance(model.get("build"), Mapping) else {}
+    kind = str(platform.get("kind") or "host")
+    backend = str(build.get("backend") or ("keil" if kind == "stm32" else "host_cmake"))
+    include_roots: list[str] = []
+    for source in (platform.get("include_roots"), build.get("extra_include_roots")):
+        if isinstance(source, list):
+            include_roots.extend(str(item) for item in source if isinstance(item, str))
+    defines: list[tuple[str, str]] = []
+    raw_defines = build.get("defines")
+    if isinstance(raw_defines, Mapping):
+        defines = [(str(key), str(value)) for key, value in raw_defines.items()]
+    user_sources = tuple(
+        sorted(
+            source.path
+            for source in snapshot.sources
+            if source.path.endswith(".c") and not source.path.startswith("generated/")
+        )
+    )
+    index = snapshot.source_index
+    has_main = any(
+        getattr(fact, "name", "") == "main" and getattr(fact, "definition", False)
+        for fact in (getattr(index, "functions", ()) or ())
+    )
+    if not has_main:
+        has_main = any(re.search(r"\b(?:int|void)\s+main\s*\(", source.content) for source in snapshot.sources)
+    tick = model.get("tick_ms", 1)
+    return BuildInputs(
+        project_name=str(model.get("name") or "efw_app"),
+        platform_kind=kind,
+        backend=backend,
+        configuration=str(build.get("configuration") or "Release"),
+        tick_ms=tick if isinstance(tick, int) and not isinstance(tick, bool) and tick > 0 else 1,
+        user_sources=user_sources,
+        include_roots=tuple(include_roots),
+        defines=tuple(defines),
+        has_user_main=has_main,
     )
 
 
@@ -82,7 +139,7 @@ def check_project(
     if graph is not None:
         diagnostics.extend(validate_resolved_graph(graph.as_dict()))
 
-    fingerprint = _fingerprint(snapshot, semantic, registry, chosen)
+    fingerprint = _fingerprint(snapshot, semantic, registry, chosen, build_inputs_for(snapshot))
     plan = None
     if not has_error(tuple(diagnostics)):
         plan, plan_diagnostics = build_plan(graph, fingerprint)
@@ -107,20 +164,29 @@ def compile_project(
 ) -> CompileResult:
     checked = check_project(snapshot, options)
     if not checked.ok or checked.plan is None:
-        return CompileResult(ok=False, diagnostics=checked.diagnostics)
+        return CompileResult(
+            ok=False,
+            diagnostics=checked.diagnostics,
+            input_fingerprint=checked.input_fingerprint,
+        )
 
     artifacts, diagnostics = generate_artifacts(
-        checked.graph, checked.plan, checked.input_fingerprint or ""
+        checked.graph,
+        checked.plan,
+        checked.input_fingerprint or "",
+        build_inputs=build_inputs_for(snapshot),
     )
     if has_error(diagnostics) or not artifacts:
         return CompileResult(
             ok=False,
             diagnostics=tuple(sort_diagnostics(list(checked.diagnostics) + list(diagnostics))),
             plan=checked.plan,
+            input_fingerprint=checked.input_fingerprint,
         )
     return CompileResult(
         ok=True,
         diagnostics=tuple(sort_diagnostics(list(checked.diagnostics) + list(diagnostics))),
         plan=checked.plan,
         artifacts=artifacts,
+        input_fingerprint=checked.input_fingerprint,
     )

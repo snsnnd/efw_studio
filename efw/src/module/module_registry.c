@@ -1209,12 +1209,7 @@ static efw_status_t module_register_scheduler_task(
     task->name = module->name;
     task->fn = module_scheduler_poll;
     task->ctx = binding;
-    task->config.period_ms = policy->period_ms;
-    task->config.deadline_ms = policy->deadline_ms;
-    task->config.budget_us = policy->budget_us;
-    task->config.criticality = policy->criticality;
-    task->config.overrun_policy = policy->overrun_policy;
-    task->config.callback_failure_policy = policy->callback_failure_policy;
+    task->config = *policy;
 
     s = efw_scheduler_register_descriptor_paused(task);
     if (s != EFW_OK) {
