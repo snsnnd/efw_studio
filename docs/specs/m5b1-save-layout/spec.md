@@ -1,6 +1,7 @@
 # M5-b1 规格：布局分离与蓝图保存事务
 
 日期：2026-11-17
+> 2026-11-19 更新：迁移功能已删除；本文件仅保留历史设计记录。
 范围：`schemas/layout.schema.json`、`efw_studio/studio`、`efw_studio/project.py`、`efw_studio/service.py`、`desktop/main.mjs`、`ui` 的布局读取与警告展示、测试与文档。
 不包含：v2 画布编辑、拖拽自动保存、默认入口全局切换（M5-b2）。
 

@@ -1,7 +1,7 @@
 """服务层 unittest：直接调 dispatch，不起进程（真实 stdio 往返见 tests/bridge.test.mjs）。
 
 M5 最终切换后只覆盖现役接口：项目生命周期、文件 revision、模板、搜索、索引卡片、
-v1 版本门禁与迁移、v2 检查/连线校验。
+v1 拒绝与 v2 检查/连线校验。
 """
 from __future__ import annotations
 
@@ -13,7 +13,14 @@ from pathlib import Path
 from efw_studio.fsutil import ServiceError
 from efw_studio.service import dispatch, wait_for_index
 
-VALID_MODEL = {"version": 1, "name": "blink_demo"}
+VALID_MODEL = {
+    "version": 2,
+    "name": "blink_demo",
+    "tick_ms": 1,
+    "platform": {"kind": "host", "profile": "host_default"},
+    "components": [],
+    "links": [],
+}
 
 TEMPLATE_C = """#include "app.h"
 
@@ -86,7 +93,6 @@ class CoreTest(unittest.TestCase):
         opened = call("project.create", path=self.path, name="blink_demo")
         self.assertEqual(opened["name"], "blink_demo")
         self.assertEqual(opened["model"], VALID_MODEL)
-        self.assertEqual(opened["mode"], "legacy")
         self.assertEqual(len(opened["revision"]), 12)
         self.assertEqual(opened["files"], [])
         self.assertEqual(opened["directories"], ["board", "src"])
@@ -248,41 +254,25 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(result["total"], 2)
         expect_error(self, "project.search", "BAD_PARAMS", path=self.path, query="(", regex=True)
 
-    # ---- v1 → v2 门禁与迁移 ----
+    # ---- v1 拒绝 ----
 
-    def test_v1_rejects_v2_check_and_migrates(self):
+    def test_v1_project_is_unsupported(self):
         call("project.create", path=self.path, name="blink_demo")
-        call(
-            "file.write",
-            path=self.path,
-            name="efw.json",
-            content=json.dumps(
-                {
-                    **VALID_MODEL,
-                    "components": [
-                        {"id": "m", "type": "module", "source_dir": "src"},
-                        {"id": "tick", "type": "task.tick", "parent": "m"},
-                    ],
-                    "links": [],
-                }
-            ),
-            rev=call("project.open", path=self.path)["revision"],
-        )
-        expect_error(self, "blueprint.check", "NEEDS_MIGRATION", path=self.path)
-        preview = call("project.migrate.preview", path=self.path)
-        self.assertTrue(preview["ready"], preview["diagnostics"])
-        applied = call(
-            "project.migrate.commit",
-            path=self.path,
-            token=preview["token"],
-            operation_id="core-migrate-1",
-        )
-        self.assertEqual(applied["status"], "applied")
-        opened = call("project.open", path=self.path)
-        self.assertEqual(opened["mode"], "v2")
-        self.assertEqual(opened["model"]["version"], 2)
-        self.assertTrue(opened["layout_revision"])
-        self.assertTrue(call("blueprint.check", path=self.path)["ok"])
+        created = call("project.open", path=self.path)
+        model = {
+            "version": 1,
+            "name": "blink_demo",
+            "tick_ms": 1,
+            "platform": {"kind": "host"},
+            "components": [
+                {"id": "m", "type": "module", "source_dir": "src"},
+                {"id": "tick", "type": "task.tick", "parent": "m"},
+            ],
+            "links": [],
+        }
+        call("file.write", path=self.path, name="efw.json", content=json.dumps(model), rev=created["revision"])
+        expect_error(self, "project.open", "UNSUPPORTED", path=self.path)
+        expect_error(self, "blueprint.check", "UNSUPPORTED", path=self.path)
 
     def test_v2_connection_check_and_save(self):
         call("project.create", path=self.path, name="blink_demo")

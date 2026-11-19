@@ -174,7 +174,7 @@ class ConnectionCheckTest(unittest.TestCase):
         self.write({"version": 1, "name": "v1", "components": [], "links": []})
         with self.assertRaises(ServiceError) as raised:
             self.check()
-        self.assertEqual(raised.exception.code, "NEEDS_MIGRATION")
+        self.assertEqual(raised.exception.code, "UNSUPPORTED")
 
     def test_invalid_parameters_are_rejected(self) -> None:
         with self.assertRaises(ServiceError) as raised:

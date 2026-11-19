@@ -153,7 +153,7 @@ class V2GenerateTest(unittest.TestCase):
         )
         with self.assertRaises(ServiceError) as raised:
             v2_generate.preview(str(self.root))
-        self.assertEqual(raised.exception.code, "NEEDS_MIGRATION")
+        self.assertEqual(raised.exception.code, "UNSUPPORTED")
 
 
 if __name__ == "__main__":

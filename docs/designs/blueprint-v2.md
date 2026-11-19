@@ -2,7 +2,7 @@
 
 - 状态：首版设计基线已确定（rev.4；实现尚未切换，扩展门禁见 §24）
 - 修订日期：2026-11-15
-- 范围：蓝图契约、源码绑定、编译器分层、执行时序、生成物、迁移、CLI/RPC 与前端接入
+- 范围：蓝图契约、源码绑定、编译器分层、执行时序、生成物、CLI/RPC 与前端接入
 - 归属：EFW Studio 蓝图子系统
 - 前置阅读：`docs/EFW_FOUNDATION.md`、`docs/EFW_LONG_TARGET.md`、`docs/ARCHITECTURE.md`
 
@@ -15,7 +15,7 @@
 - **后续能力**：不属于最小闭环；不得仅凭本文出现接口就声称已经支持。
 - 文中的 JSON 完整示例必须是合法 JSON；TypeScript/Python/C 代码块是目标接口说明，不表示这些定义已经存在。
 - “单一事实来源”分三层：JSON Schema 定义结构；注册表定义组件契约；Python 编译器定义解析、校验与执行计划。Schema 生成类型，**不会自动生成图语义**。
-- 本次只修订设计，不切换运行代码、不迁移用户工程、不修改现有公共 C ABI。
+- 本次只修订设计，不修改现有公共 C ABI；旧版工程不提供转换。
 
 ### 0.1 与其他文档的关系
 
@@ -24,7 +24,7 @@
 | `docs/EFW_FOUNDATION.md` | 生命周期、所有权、实时路径与通道约束 | 必须遵守，不另建 Scheduler/并发模型 |
 | `docs/EFW_LONG_TARGET.md` | 框架、目标平台与硬件证据 | 保留；蓝图验收不能替代其 HIL 门禁 |
 | `docs/ARCHITECTURE.md` | 当前 Studio 与已有 RPC/文件安全约定 | 保留当前行为描述；对应实现切换时同步修订 |
-| `docs/PORT_PROTOCOL.md` | v1 端口与执行约定 | 迁移期间明确为 v1；v2 生效后更新或归档 |
+| `docs/PORT_PROTOCOL.md` | v1 端口与执行约定 | 已被 v2 契约取代，待归档 |
 | `docs/archive/2026-10-14-studio-refactor-plan.md` | 最小编辑器的历史建设方案 | 已归档，不再作为 v2 的开工清单 |
 
 不把文档冲突留给实现者猜测：rev.3 已关闭的选择记录在 §23，剩余扩展与验证门禁记录在 §24。后续改变已确定选择必须更新决策、schema 与测试，不能由实现者自行分叉。保留现有 Electron/浏览器宿主；不把切换 VS Code 插件作为本次重构前提。
@@ -33,7 +33,7 @@
 
 - §1–§4：问题、目标、决策、组件角色。
 - §5–§10：连线、槽位、执行、文件模型、函数绑定、注册表。
-- §11–§16：生成与运行时、迁移、验证、风险、评审项、实施阶段。
+- §11–§16：生成与运行时、旧版本策略、验证、风险、评审项、实施阶段。
 - §17–§22：Python 编译接口、RPC、CLI、前端契约、诊断、代码落点。
 - §23：本轮确定的适配件、C 索引、启动依赖、IR、profile 与提交语义。
 - §24：复查结果、明确延期项和实现前后需取得的证据。
@@ -42,7 +42,7 @@
 
 ## 1. 要解决的问题
 
-蓝图已经是这个产品的核心差异点，但当前实现（v1）有五个结构性问题，且都不是“加个功能”能修的。
+蓝图已经是这个产品的核心差异点。旧版实现的结构性问题已通过 v2 统一解决。
 
 | # | 问题 | 现状证据 |
 |---|---|---|
@@ -54,7 +54,7 @@
 
 此外还有三个一致性问题：
 
-- **两代模型并存**：`ui/types.ts` 的 `EfwModel` 里 `signals / events / flows / machines` 标注为 legacy read-only，现役是 `components / links`。
+- **单一模型**：Studio 只读写 `components / links`；旧 `signals / events / flows / machines` 字段与读取路径已删除。
 - **分类维度混用**：`task.tick`（调度锚点）与 `processor.custom`（业务绑定）同属“处理逻辑”；`control.line`（领域预设）与 `sensor.custom`（通用适配）平级。
 - **布局与语义同文件**：节点 `x/y` 写在 `efw.json` 里，拖动节点即产生业务 diff。
 
@@ -101,7 +101,7 @@
 
 | 编号 | 决策 | 说明 |
 |---|---|---|
-| **D1** | **目标硬切，过程可回退** | v2 完成迁移验收后仅支持 v2；迁移器单独读取 v1。先保护原工程，再删除旧读取/生成路径，不在新编译器中长期双轨运行。 |
+| **D1** | **只支持 v2** | Studio 只接受蓝图 v2；旧版工程 `UNSUPPORTED`，不提供迁移器或双轨读取。 |
 | **D2** | **声明与内置实现分工固定** | 预设通过 `extends` 继承；新增执行语义必须由内置实现处理。禁止项目组件包注入 Python/JS 代码。 |
 | **D3** | **槽位归输出端口** | 一个 data 输出只有一个逻辑槽位，fan-out 共用；连线不拥有独立存储。默认保留、只读可观测。 |
 | **D4** | **L2 优先复用运行时** | 生成参数、状态和调用胶水，优先调用 `efw/` 现有算法，不复制第二套 PID/滤波实现。 |
@@ -390,7 +390,7 @@ static efw_status_t task_control(void *ctx) {
 - `condition` 必须满足声明的 current/previous 新鲜度；每次激活只选择一个出口。
 - 分支必须在执行计划中保留为带 guard 的控制 region，不能把两条路径排成无条件调用列表。
 - 一次 release 内两个不同条件的执行不能共享一份错误作用域的局部变量；必要时输出使用持久槽位和新鲜度位。
-- 首版不做隐式普通 event 汇合；不同分支要回到普通节点时，需等待明确的 merge 节点实现。迁移器不得擅自复制有副作用节点。
+- 首版不做隐式普通 event 汇合；不同分支要回到普通节点时，需等待明确的 merge 节点实现。不得为了连图复制有副作用节点。
 - 增减 `period_ms` 只能改变调度参数，不能改变 region、分支互斥或绑定解析。
 
 ### 7.3 状态机 region
@@ -627,7 +627,7 @@ Host 行为 fixture 使用确定性假的 read_sensor（每次返回 3.5）与�
 
 `efw.lock` 顶层字段：`version: 1`、`schema_version: 2`、`compiler_version`、`runtime_abi`、`runtime_source_hash`、`effective_build_hash`、`input_fingerprint`、`registry_hash`、`profile_hash`、`sources`、`bindings`、`artifacts`。摘要统一完整 SHA-256；`sources/artifacts` 为项目相对路径到内容摘要的映射；绑定摘要记录规范化 C 签名，不序列化运行时指针/handle/epoch。artifacts 不包含 lock 自己，避免摘要自引用；lock_revision 是提交接口返回的文件 revision。锁文件不是第二份模型，过期时必须重新生成。
 
-闭合 schema 对未知执行字段报 `EFW0102`；未知字段仍可随草稿保存，检查/生成失败。`extensions` 按 `组织.用途` 命名空间保留且不影响执行；不得把未知执行字段自动塞入 extensions。保存不得静默删除旧字段；旧模型迁移见 §12。
+闭合 schema 对未知执行字段报 `EFW0102`；未知字段仍可随草稿保存，检查/生成失败。`extensions` 按 `组织.用途` 命名空间保留且不影响执行；不得把未知执行字段自动塞入 extensions。保存不得静默删除未知字段；旧模型见 §12。
 
 ### 8.5 内置组件的首版属性与端口
 
@@ -649,7 +649,7 @@ Host 行为 fixture 使用确定性假的 read_sensor（每次返回 3.5）与�
 | `state.state` | machine、initial（默认 false） | enter/run，仅用于 transition | 无 |
 | `state.branch` | machine、true_event?、false_event? | in/true/false，仅用于 transition | 无 |
 
-publisher 完成时，模块投影 `publish_<id>` 表示一次发布请求，subscriber 的投影表示对应 topic 路由身份；这些投影不是额外的本地函数节点。v1 的 publisher.in/out 名称在迁移时显式转换为 v2 run/done，不让 UI 同时支持两套名字。
+publisher 完成时，模块投影 `publish_<id>` 表示一次发布请求，subscriber 的投影表示对应 topic 路由身份；这些投影不是额外的本地函数节点。publisher/subscriber 统一使用 v2 run/done 端口名。
 
 topic 的 `mode` 必填为 latest/queue，`payload_type` 为 void 或 DataType；`name` 非空且全项目唯一。publisher/subscriber 的载荷类型由 topic_ref 唯一解析，禁止重复配置 payload_type。subscriber.poll 必须直接连接所属 task.tick.tick，保证快照阶段可确定；不允许挂在条件分支中再回头读取已变化的 mailbox。
 
@@ -711,7 +711,7 @@ adapter 的 run 是否必需连接取决于 §7.1 的显式 event/隐式数据�
 
 context 为每实例独立静态对象，在 CONFIGURING 零初始化并应用 `context.initial` 的已验证标量字段。指针字段、任意初始化表达式和共享 context 注入不在首版范围。`init` 成功后持久到 stop；实例不可保存调用栈临时地址。`context.initial` 的字段存在性、标量类型与整数范围由工具链 verified 的 struct 字段事实校验；缺少字段事实时报 EFW0211，不按变量名猜测。
 
-原有 `source.property.set` 是显式修改用户源码的功能，不等同于蓝图运行参数；本次不把源码字面量自动搬到 props 或在线调参，迁移必须检查其所有权。
+原有 `source.property.set` 是显式修改用户源码的功能，不等同于蓝图运行参数；本次不把源码字面量自动搬到 props 或在线调参，所有权检查保持显式。
 
 ### 9.4 校验时机
 
@@ -788,7 +788,7 @@ component_registry/
 }
 ```
 
-最小 fixture 使用默认 f32 端口；通用适配件支持显式多标量/记录端口，受实现能力门禁控制。不再直接把 C 参数名变成持久端口 ID，也不能把 v1 非 f32 类型强制转为 f32。
+最小 fixture 使用默认 f32 端口；通用适配件支持显式多标量/记录端口，受实现能力门禁控制。不再直接把 C 参数名变成持久端口 ID，也不能把非 f32 类型强制转为 f32。
 
 ---
 
@@ -848,7 +848,7 @@ Core/                     # 导入 STM32 工程时仍归用户/CubeMX
 
 C 文件首行 `/* AUTO-GENERATED. DO NOT EDIT. */`；JSON 不加非法注释，其生成身份与摘要由锁文件记录。不在自动生成文件中放 `EFW USER` 可编辑块，用户扩展放用户目录。
 
-过期文件只能从上一份 lock 的 artifact 清单识别；删除前确认路径安全、文件仍等于旧摘要。未知文件、手改且不匹配旧摘要的文件报冲突，不清空整个 generated 目录。检查现有 main/runtime 包装入口后再迁移，不自动重写用户 `main.c` 或工程源文件列表。
+过期文件只能从上一份 lock 的 artifact 清单识别；删除前确认路径安全、文件仍等于旧摘要。未知文件、手改且不匹配旧摘要的文件报冲突，不清空整个 generated 目录。接入生成物时不自动重写用户 `main.c` 或工程源文件列表。
 
 ### 11.4 当前已有的 C 接口
 
@@ -942,61 +942,13 @@ efw_status_t efw_generated_state_post(uint16_t machine_index, uint16_t event_ind
 
 ---
 
-## 12. 迁移（v1 → v2）
+## 12. 旧版本策略
 
-迁移是一次显式、有报告、可恢复的操作，不是 `open_project()` 的副作用。
+Studio 只支持蓝图 v2。`project.open`、`blueprint.check`、`generate.v2.*`、`build.run` 遇到 `version != 2` 一律返回 `UNSUPPORTED`：
 
-### 12.1 两阶段迁移
-
-```text
-efw migrate <project> --dry-run --json
-  -> 读取原模型/源码快照
-  -> 生成候选 efw.json、layout.json、待办与调度差异
-  -> 不改任何项目文件
-
-efw migrate <project> --apply --token <dry-run-token> --operation-id <id>
-  -> 比对原快照
-  -> 创建原文件备份与恢复记录
-  -> 提交候选模型和布局
-  -> 返回检查结果，不自动生成/构建/烧录
-```
-
-token 覆盖原模型、绑定所需源码与注册表；与生成 token 是不同操作域，不能互换。apply 不支持绕过 blocker 的 `--force`。迁移后的 `efw check` 无 error 才能宣称迁移成功；失败原工程保持原样。
-
-### 12.2 转换规则
-
-| v1 数据 | v2 操作 | 禁止事项 |
-|---|---|---|
-| `x/y` | 移到 layout.nodes，以组件 ID 关联 | 不改变负坐标，不凭空丢弃布局 |
-| 字符串端点 `a.b` | 解析为对象；按规范化端点/边种类生成稳定 link ID | 不使用数组下标/随机 UUID 作迁移 ID |
-| `read_fn/run_fn/write_fn` | 生成 `bindings.run`，按真实 C 参数位置映射 | 不假设旧端口一定等于 C 参数名 |
-| context 参数 | 解析为独立 context 描述并校验初值 | 不复制任意全局指针或用户 C 表达式 |
-| 动态 C 端口 | 生成显式 data ports 与参数位置映射，或选固定 preset | 不改变类型；有歧义时阻止迁移 |
-| 根图 task/函数 | 在不改变时序的前提下包装为一个 module，保留原组件 ID | 包装会产生跨模块引用时不静默修补 |
-| 模块嵌套 | 给出人工拆分建议，作为 blocker | 不直接 flatten 后声称行为等价 |
-| topic 名与重复载荷字段 | 映射为单一 event.topic、types 与 topic_ref | 记录契约矛盾或转换函数有业务副作用时不删掉 |
-| state 节点路径 | 转为 transition 边和明确优先级 | 不把正常回环报成普通 DAG 环 |
-| 旧 flows/signals/events/machines | 实际使用的逐项语义转换；无法等价转换则 blocker | **不能直接删除非空旧字段** |
-
-空旧字段可删除；非空旧字段必须在报告中逐项给出转换映射。特别是旧 `machines[]` 仍被现有生成器读取，不能因为 UI 标记 legacy 就当作无效数据。
-
-bindings.init/stop 只在有明确旧生命周期来源时转换，不能凭函数名相似自动绑定。旧初始化模块中的安全调用顺序由显式 event 链保留。
-
-### 12.3 安全与幂等
-
-- 原文件备份放 `.efw/backups/<原始快照摘要>/`，包含原相对路径和完整字节，不覆盖已有不同备份。
-- 新旧模型时序、旧生成入口和目标工程文件列表差异必须输出；涉及用户 main/Keil/CMake 的修改只作建议，不自动提交。
-- 已是合法 v2 时返回 `changed:false`；重复执行不更换 ID，不重复包 module，不重复备份。
-- 迁移不调用生成器修改 checked-in generated 成品；后续生成仍需独立预览确认。
-- 工程清单以实际发现的 `examples/**/efw.json` 加外部指定样本为准，不硬编码“5 个 demo”。无 efw.json 的 G431 命令工程只能作为运行时/HIL 样本，不能伪计为蓝图迁移成功。
-
-**实现状态（2026-11-17）**：`efw_studio/migration/apply.py` 已实现 `--apply --token --operation-id`：
-
-- token 覆盖模型、源码、注册表、context、有效构建上下文与工具链；apply 必须重复相同参数；
-- 原文件与既有 `layout.json` 备份到 `.efw/backups/<original-digest>/`，含 manifest 与原字节；同摘要复用，不同内容拒绝覆盖；
-- 原子写 `efw.json`/`layout.json`，随后重新 `load_snapshot + check_project`；写盘或检查失败时按原字节恢复，原本不存在的 `layout.json` 删除；
-- 完成后写 `.efw/migrations/<operation-id>.json`；相同 token/operation-id 返回 `already-applied`，v2 工程返回 `noop`；token 冲突、operation 冲突、`.efw/migrate.lock` 占用均不写盘；
-- apply 不生成、不构建、不烧录；真实样本副本验收见 `tests/compiler/test_migration_apply.py`。
+- 不读取 v1 字段，不做隐式转换；
+- 不提供迁移命令、RPC 方法或 UI 入口；
+- 旧工程需要在 Studio 之外自行重建为 v2 模型后再打开。
 
 ---
 
@@ -1014,7 +966,7 @@ bindings.init/stop 只在有明确旧生命周期来源时转换，不能凭函�
 | 契约测试 | 端口、类型、绑定、作用域、能力与错误码 | 返回指定 code、定位 ID 和 JSON Pointer |
 | Golden 测试 | `tests/golden/<case>/input/` 与 `expected/` | 全部受管理产物逐字节一致，不只比一段 C |
 | 确定性测试 | 重排集合数组/JSON 键、更换工作路径、不同 Python hash seed | IR、schedule、C、lock 的语义产物摘要不变 |
-| 迁移测试 | 实际工程清单、legacy 非空样本、重复迁移 | 等价样本全绿；不支持样本不写盘且报告 blocker |
+| 旧版本测试 | v1 工程打开/检查/生成 | 一律 `UNSUPPORTED`，不读取、不写盘 |
 | 运行时测试 | Host 编译生成 C，注入时钟/输入/错误 | 调用次数、顺序、分支、槽位和消息与计划一致 |
 | 事务测试 | stale preview、写入失败、进程中断与恢复 | 不误覆盖用户文件，不运行混合代产物 |
 | 实机测试 | 受保护 manifest、烧录、SWD、UART、时序 | 明确当前镜像身份与硬件限制，不用 Host 冒充目标证据 |
@@ -1041,7 +993,7 @@ Golden 更新只是审查手段；行为测试必须独立验证真实执行，�
 
 - 契约文档变更需与 schema 变更同一次提交。
 - 生成器改动必须同时更新 golden 用例。
-- `efw check` 无 error 是生成前置条件，**不是整个重构完成的充分条件**；还必须通过当前里程碑的行为/构建/迁移门禁。
+- `efw check` 无 error 是生成前置条件，**不是整个重构完成的充分条件**；还必须通过当前里程碑的行为与构建门禁。
 - 不接受“先合并再补测试”。
 - 当前阅读基线（2026-11-13）：86 个 Python 测试与 TypeScript 类型检查通过；已发现缺失分支等语义覆盖，基线全绿不能证明 v2 已完成。Python 测试另有子进程流未关闭 ResourceWarning，归入基础设施清理，不混作编译语义已解决。
 
@@ -1051,10 +1003,10 @@ Golden 更新只是审查手段；行为测试必须独立验证真实执行，�
 
 | 风险 | 影响 | 缓解 |
 |---|---|---|
-| 一次性迁移破坏 demo | 迁移后无项目可跑 | 迁移测试覆盖全部 demo，先跑通再删 v1 路径 |
+| 旧版清理破坏示例 | 示例无法打开或构建 | 全部示例先在 v2 检查/生成/构建通过，再删除旧路径 |
 | 槽位默认全量生成，RAM 上升 | 小容量芯片放不下 | 编译器内联策略 + 生成报告显示槽位内存占用 |
 | L2 算法节点语义分歧 | 生成结果与用户预期不符 | 每个算法节点配数值测试（含边界） |
-| 拓扑排序与既有 demo 行为不一致 | 输出时序变化 | 迁移后对比 schedule.json 与运行结果 |
+| 拓扑排序与既有 demo 行为不一致 | 输出时序变化 | 切换后对比 schedule.json 与运行结果 |
 | 两层限制挡住真实需求 | 用户要求三层 | 先观察；如确有需求，用节点类型（状态机）而非加层级 |
 | 默认 current 自动激活与显式 event 规则不清 | 分支跳过或重复执行 | 用 §7 的唯一激活规则和 executable fixture 固定行为 |
 | 旧 void init 无法报告失败 | 启动失败却进入 RUNNING | 生成 status 配置入口，保留旧 ABI，禁止 cast |
@@ -1089,7 +1041,7 @@ Golden 更新只是审查手段；行为测试必须独立验证真实执行，�
 
 ### 15.2 选择已定、尚需取得的实现证据
 
-- component_binding_demo 的 raw/value 端口在迁移时显式声明并保留 ID，绑定使用参数位置；F103 的 void 更新绑定可用零 data 端口表达。两者仍需迁移 fixture 验证。
+- component_binding_demo 的 raw/value 端口在 v2 模型中显式声明并保留 ID，绑定使用参数位置；F103 的 void 更新绑定可用零 data 端口表达。两者仍需 Host fixture 验证。
 - 状态 region 的计划结构、优先级与 pending 规则已定；需要 Host 行为样例证明实现一致，不再由实现者自由选择规则。
 - 源码验证路径已定；STM32/Keil 某一 TU 无法被目标上下文证明时阻止绑定生成，待增加受测试后端，不能由用户勾选“信任 regex”。
 - schema 工具类别与输出格式已定；具体兼容补丁版本需在 M1 安装测试后锁定，见 §24。
@@ -1110,22 +1062,22 @@ Golden 更新只是审查手段；行为测试必须独立验证真实执行，�
 | M1 | schema、类型生成、源码快照、统一 Diagnostic/ResolvedGraph | 结构正反例一致，解析端口可返回给 UI，不引入新生成路径 |
 | M2 | 标量绑定、静态槽位、单 task 执行计划、Host codegen、check/generate CLI | §8.3 从模型到 C 到真实 Host 行为完整通过，非法图零产物 |
 | M3 | guarded 分支、previous、latest/queue、状态机 region、C 生命周期适配 | 逐能力测试后开启；unsupported 不降级；生成任务只有一个执行 owner |
-| M4 | 迁移 dry-run/apply、真实样本与回退 | 工程副本上等价样本全绿；blocker 不写盘；旧默认入口暂不切换 |
+| M4 | 旧版本清理：移除 v1 读取与迁移路径，统一 v2 | v1 在 open/check/generate/build 全部 `UNSUPPORTED`；仓库无旧生成器/迁移器 |
 | M5 | Studio 前端接入、布局分离、统一 preview/commit | 前端消费 resolved 契约，草稿/冲突不丢；无需等待全部算法或 HIL |
 
-**M5 阶段一实现状态（2026-11-17）**：Studio 按 `efw.json` 版本进入 `legacy/v2` 模式。v1 保留现有画布并显示迁移面板；v2 显示只读执行计划与 `generate.v2.preview/commit`，不再调用 legacy analyze/generate。RPC 新增 `service.capabilities`、`project.migrate.preview/commit`、`blueprint.check`、`generate.v2.preview/commit`。v2 画布编辑、`blueprint.save`、旧路径删除与默认示例全局切换列为 M5-b，避免后端硬切后界面不可编辑。
+**M5 实现状态（2026-11-19）**：Studio 只接受蓝图 v2。默认进入可交互画布，检查走 `blueprint.check`，保存走 `blueprint.save`，生成走 `generate.v2.preview/commit`；旧 v1 画布、迁移面板、迁移 RPC 与迁移器均已删除。
 
 **M5-b1 实现状态（2026-11-17）**：`layout.json` 有独立闭合 schema 与读取/警告；`blueprint.save` 已支持双 revision、operation_id 幂等、journal 回滚、`.efw/write.lock` 与 `prepared/committing` 恢复。UI 仅读取布局并展示损坏/过期警告，拖拽与画布编辑仍属于 M5-b2。
 
 **M5-b2 实现状态（2026-11-17）**：v2 页签默认进入可交互画布；节点/端口来自 `blueprint.check.resolved`，坐标与模块视图来自 `layout.json`。拖动节点只写 layout；连线先经 `blueprint.connection.check`，通过后才以 `blueprint.save` 写入 `efw.json`。检查器支持 props 与 adapter/preset 绑定编辑；主蓝图层视图不写 layout。
 
-**M5-b3 实现状态（2026-11-18）**：画布支持按图层新增组件（根层 module/topic，模块内 task/adapter/原语）、删除节点与连线，并级联清理子模块、相关连线、布局条目与 `init_after` 引用；Shift 多选后拖动、Delete 删除，撤销/重做保留最近 50 步（Ctrl+Z / Ctrl+Shift+Z）。编辑状态集中在 `useV2Blueprint`，纯模型操作在 `v2BlueprintController`；保存仍走同一 `blueprint.save` 串行队列。新增适配件默认未绑定，检查会报错，属于允许保存的草稿。状态机迁移编辑与 legacy 画布删除仍不在本阶段。
+**M5-b3 实现状态（2026-11-18）**：画布支持按图层新增组件（根层 module/topic，模块内 task/adapter/原语）、删除节点与连线，并级联清理子模块、相关连线、布局条目与 `init_after` 引用；Shift 多选后拖动、Delete 删除，撤销/重做保留最近 50 步（Ctrl+Z / Ctrl+Shift+Z）。编辑状态集中在 `useV2Blueprint`，纯模型操作在 `v2BlueprintController`；保存仍走同一 `blueprint.save` 串行队列。新增适配件默认未绑定，检查会报错，属于允许保存的草稿。状态机编辑仍不在本阶段。
 | M6 | L2、STM32 构建与资源报告；在线参数仅在独立契约冻结后加入 | 数值、权限、安全周期与目标编译门禁 |
 | M7 | flash/HIL 集成与目标证据 | 受保护 manifest、当前镜像验证；无硬件明确阻塞，不伪造通过 |
 
 “前端后接入”指先稳定模型/编译接口，不是先做完全部算法、烧录和 HIL 才接已有画布。每阶段只发布实际完成的能力。
 
-M5 默认入口切换前，旧路径可作为隔离的迁移对照，现有 UI 继续使用原默认工程；M4 在副本/fixture 上验收，不提前改写默认示例。v2 编译器绝不能在失败时回退到旧路径。正式切换提交同时更新 UI、Service、Electron 白名单、测试、文档和默认示例，并删除旧生成/读取路径；迁移器自己的 v1 reader 除外。避免出现后端已硬切但当前界面完全不能工作的中间状态。
+v2 编译器在失败时不回退到任何旧路径。切换已完成：UI、Service、Electron 白名单、测试、文档和默认示例统一使用 v2，仓库不再保留旧生成/读取实现或迁移器。
 
 ---
 
@@ -1256,7 +1208,7 @@ def compile_project(
 - preview token 是不透明操作凭据，绑定 fingerprint、模型原始 revision、已有受管理文件状态和操作域；token 不写入生成物。
 - **layout 不进入 token**；源码、有效 registry/profile、生成选项、语义模型或生成区被外部改写会使 token 失效。仅重排模型字节也可因 revision 变化使旧 token 失效，但重新生成的语义产物必须相同。
 
-token 采用版本化、自包含编码：`v2.<operation>.<base64url(envelope)>.<sha256(envelope)>`。envelope 只含 operation、input_fingerprint、model_revision、已有 lock revision/受管理文件摘要及经过校验的 options；commit 解码后从请求 path 重新取快照核对，绝不信任 envelope 指定文件路径或 C 内容。operation 区分 generate/migrate。该摘要用于状态匹配，不是身份认证或硬件授权签名；本地 RPC 权限和烧录确认仍需独立控制。自包含 token 使 CLI preview/commit 跨进程可用，不要求 preview 写临时状态文件。
+token 采用版本化、自包含编码：`v2.<operation>.<base64url(envelope)>.<sha256(envelope)>`。envelope 只含 operation、input_fingerprint、model_revision、已有 lock revision/受管理文件摘要及经过校验的 options；commit 解码后从请求 path 重新取快照核对，绝不信任 envelope 指定文件路径或 C 内容。operation 当前只有 generate。该摘要用于状态匹配，不是身份认证或硬件授权签名；本地 RPC 权限和烧录确认仍需独立控制。自包含 token 使 CLI preview/commit 跨进程可用，不要求 preview 写临时状态文件。
 
 ---
 
@@ -1310,8 +1262,6 @@ interface ServiceCapabilities {
 | `blueprint.save` | `{path, model, layout?, revisions, operation_id}` | 可恢复幂等写事务；返回新 revision 与保存后诊断 |
 | `generate.preview` | `{path, options?}` | 检查磁盘已保存模型；成功返回完整文件/token；失败零产物，无写盘 |
 | `generate.commit` | `{path, token, operation_id}` | 重新核对输入快照与旧生成区状态后事务提交；返回生成物/lock revision；幂等规则见 §23.6 |
-| `project.migrate.preview` | `{path}` | 候选文件、变更清单、blocker、时序差异、token，无写盘 |
-| `project.migrate.commit` | `{path, token, operation_id}` | 备份后提交候选模型/布局，无生成/构建/烧录 |
 | `project.operation.get` | `{path, operation_id}` | 查询写操作状态与原始结果，无新的写入；见 §23.6 |
 | `build.run` | `{path}` | 校验当前 input/lock/artifact 后启动现有构建会话，返回 session |
 
@@ -1387,7 +1337,7 @@ interface BlueprintSaveResponse {
 ```
 
 - `revisions.model` 必填，沿用现有 revision 格式；layout 只有请求写入时才要求 revision。目标不存在用空串，已存在必须匹配。
-- 保存的 model 是输入对象，不过滤未知字段、不自动删 legacy、不注入推导端口。
+- 保存的 model 是输入对象，不过滤未知字段、不自动改写已有字段、不注入推导端口。
 - 业务检查失败不撤销保存。若文件已保存但索引暂不可用，返回 `saved:true, analysis:null, analysis_error`；不能让 UI 误认为保存没发生并重复覆盖。
 - 双文件保存先检查两个 revision。若任一冲突，在任何写入前失败，保留全部草稿；不偷偷只保存其中一个。
 - 原 `file.read/write` 保留给文本编辑，并将 `layout.json` 纳入安全白名单；`efw.lock` 和 generated 只读，不能通过通用写文件绕过生成事务。
@@ -1459,8 +1409,6 @@ uv run python -m efw_studio.cli check ./examples/component_binding_demo --json
 | `efw check <project> [--json]` | 相同 snapshot/check_project，返回诊断和可选调度摘要 | 否 |
 | `efw generate <project> --preview [--json]` | 相同 preview，显示文件差异/摘要与 token | 否 |
 | `efw generate <project> --commit --token <token> --operation-id <id> [--json]` | 相同幂等事务提交；与 preview 选项互斥 | 是 |
-| `efw migrate <project> --dry-run [--json]` | 相同 migration preview | 否 |
-| `efw migrate <project> --apply --token <token> --operation-id <id> [--json]` | 相同 migration commit 与备份 | 是 |
 | `efw operation <project> --id <id> [--json]` | 相同 project.operation.get | 否 |
 | `efw build <project> [--json]` | 验证 lock，按受支持 profile 构建；不隐式 regenerate | 构建目录 |
 | `efw flash/hil <project> ...` | M7 才提供；复用受保护镜像/硬件流程 | 必须显式授权 |
@@ -1472,7 +1420,7 @@ uv run python -m efw_studio.cli check ./examples/component_binding_demo --json
 | 退出码 | 含义 |
 |---|---|
 | 0 | 命令按契约完成；check 无 error |
-| 1 | schema/业务诊断失败，或 migration 有 blocker |
+| 1 | schema/业务诊断失败 |
 | 2 | 用法、缺参数、参数类型错误 |
 | 3 | I/O、revision/token 冲突、索引未就绪、过期生成物、缺工具等操作错误 |
 | 4 | 构建子进程失败；JSON 中保留原 process exit_code |
@@ -1480,7 +1428,7 @@ uv run python -m efw_studio.cli check ./examples/component_binding_demo --json
 
 普通模式显示中文可行动摘要；`--json` 下 check/preview/commit 在 stdout 仅输出一个与 RPC 同形的 JSON 结果，日志在 stderr。长构建可先把日志写 stderr，stdout 最后输出 `{session,ok,exit_code}`，不将混合日志伪装成合法单 JSON。
 
-缺硬件/未支持 capability 不是成功：输出明确 blocker/错误并非零退出。CLI 不 import Electron/Vite，不另写一套生成或迁移规则。
+缺硬件/未支持 capability 不是成功：输出明确 blocker/错误并非零退出。CLI 不 import Electron/Vite，不另写一套生成规则。
 
 ---
 
@@ -1530,7 +1478,7 @@ interface DiagnosticV2 {
   id: string;  // code + 稳定 subject ID + 原因键，不依赖中文文案
   code: string;
   level: 'error' | 'warn' | 'info';
-  phase: 'schema' | 'resolve' | 'validate' | 'schedule' | 'generate' | 'migrate' | 'runtime';
+  phase: 'schema' | 'resolve' | 'validate' | 'schedule' | 'generate' | 'runtime';
   message: string;
   hint: string;
   location: {
@@ -1565,7 +1513,7 @@ type ModelEdit =
 
 | code | 含义 | 主要位置/恢复建议 |
 |---|---|---|
-| `EFW0100` | 模型版本不支持 | /version；显式迁移或升级服务 |
+| `EFW0100` | 模型版本不支持 | /version；改用 v2 模型或升级服务 |
 | `EFW0101` | schema 字段/范围/必填错误 | 具体字段，不隐式纠正 |
 | `EFW0102` | 未知执行字段 | 具体字段；保留草稿，人工修正 |
 | `EFW0103` | ID、观测名或继承定义冲突 | 冲突定义及 related |
@@ -1585,7 +1533,6 @@ type ModelEdit =
 | `EFW0330` | 运行时预算/截止期违规的控制面映射 | 关联任务；不是替代 C status 的字符串快路径 |
 | `EFW0340` | 节点、读取模式、通道或目标能力未实现 | 显示缺失 capability，禁止静默降级 |
 | `EFW0500` | 目标资源门禁或容量约束 | profile/资源报告；未知 ABI 大小通常 warn，硬容量超限 error |
-| `EFW0600` | 无法保证等价迁移 | 旧字段和人工待办，拒绝 apply |
 
 运行时只记录固定数字 ID、状态、计数和时间；低优先级控制面按 manifest 转成 `EFW0330` 等 DTO，不能在 ISR/实时任务格式化中文 JSON。
 
@@ -1631,7 +1578,6 @@ efw_studio/
     codegen.py                      # 消费已验证 graph + plan 生成 artifact
   project.py                        # 项目/源码路径、导入与文档 I/O
   artifacts.py                      # preview、token、事务、lock
-  migration.py                      # 独立 v1 reader 与迁移报告
   cli.py                            # 只做参数/输出适配
   registry.py                       # 有效注册表加载，不负责画布逻辑
   service.py                        # RPC 分发、会话与事件
@@ -1644,10 +1590,9 @@ tests/
   compiler/                         # schema、绑定、调度、诊断
   golden/                           # 稳定完整产物
   runtime/                          # 生成 C 的 Host 行为
-  migration/                        # 等价与拒绝写盘样本
 ```
 
-不要为满足目录图创建空模块。先提取能用失败测试验证的职责，再把旧入口变薄；迁移完成后删除不再调用的旧实现，不保留“备用 fallback”。
+不要为满足目录图创建空模块。先提取能用失败测试验证的职责，再删除不再调用的旧实现，不保留“备用 fallback”。
 
 ### 22.2 当前函数到目标职责
 
@@ -1691,14 +1636,14 @@ uv run datamodel-codegen --input schemas/blueprint-v2.schema.json --input-file-t
 
 1. 把 §1.1 的缺分支/静默生成问题固化为独立失败回归，不顺手改用户 demo。
 2. 建立最小 schema 与 §8.3 fixture，生成 TS/Python 类型并验证结构正反例。
-3. 定义 Diagnostic/快照/CheckResult，旧 analyze 暂时通过适配保持接口，v2 能力默认关闭。
+3. 定义 Diagnostic/快照/CheckResult，v2 成为唯一编译入口，旧 analyze 已删除。
 4. 将源码快照/端口解析从 project.py 提取为可测试边界；不要同时重写 UI、C Scheduler 和硬件脚本。
 
 最终完成必须同时满足：
 
 - 单一编译入口，v2 无旧生成器 fallback；所有支持能力有行为测试。
 - 非法图不产生可提交文件，合法图具备可复现 IR/计划/C/lock。
-- 实际迁移清单通过，无法等价迁移的工程不被破坏；用户源码/布局冲突可恢复。
+- 全部现役示例通过 v2 检查与生成；用户源码/布局冲突可恢复。
 - Studio、CLI、浏览器桥与 Electron 返回同样的业务结果与错误码。
 - Host 行为、算法数值、目标构建、资源与 HIL 各有独立证据；未接硬件明确标为未完成。
 - 对应 schema、文档、接口类型和默认示例在切换提交中同步更新；历史文档不再指导开发者继续扩展旧路径。
@@ -1750,7 +1695,7 @@ uv run datamodel-codegen --input schemas/blueprint-v2.schema.json --input-file-t
 
 对应 `float compute_output(float setpoint, float feedback)`。改 C 参数名字不改变图；交换 C 参数位置但类型相同，编译器**无法推断业务意图**。每次签名顺序/来源变化需用户确认映射，不能宣称类型校验能证明同类型参数没有接反。
 
-迁移时保留合法的旧数据端口 ID，并把它写进显式 ports；迁移器依据旧端点与真实参数位置构造映射，不强制将 raw/value 改为 in。旧 topic 的 Context 转换函数不是端口形态问题，有副作用或无法显式表达时仍为迁移 blocker。
+数据端口 ID 必须在 v2 模型中显式声明并保持稳定；绑定按真实 C 参数位置映射，不强制把 raw/value 改成 in 等通用名。topic 的 Context 转换函数不是端口形态问题；有副作用或无法显式表达时必须报错。
 
 ### 23.2 C 索引可信边界与接口
 
@@ -1785,7 +1730,7 @@ class SourceIndexProvider(Protocol):
 - `efw_status_t` 必须从有效头文件确认，不能仅按拼写判定；scalar/record 也不能只按变量名字猜类型。
 - 实际宏/include/目标参数来自 §23.5；缺工具链返回 TOOLING，不伪装成“找不到函数”。解析内容不支持则返回 EFW0212，二者分开。
 - M2 保证 Host C11 子集；复杂 STM32 TU 先禁用其能力，只有预处理与签名 fixture 通过后才发布。将来替换为 Clang provider 不改变上述接口。
-- 2026-11-17 已落地首版 provider（`efw_studio/source/toolchain.py`）：GCC 兼容 `-std=c11 -fsyntax-only -aux-info`，只接受项目内文件；构建上下文来自 v2 `build.defines/extra_include_roots`、`platform.include_roots`，v1 读取 Keil `.uvprojx` 首个 `<Target>`；探测顺序 `EFW_CC` → `arm-none-eabi-gcc` → `gcc`，Windows 下经 WSL 调用。单 TU 编译失败回退 discovery 并 warn，不阻断其他 TU。模型引用的 record 头文件另以 `-x c` + stdin `#include` 作为独立 TU 索引，覆盖未被任何 `.c` 包含的 `static inline` 转换钩子。struct 字段事实用 `-E -P` 预处理头文件后解析，只有预处理与解析都成功才 verified；`context.initial` 仅接受这些字段事实，生成 C99 指定初始化。
+- 2026-11-17 已落地首版 provider（`efw_studio/source/toolchain.py`）：GCC 兼容 `-std=c11 -fsyntax-only -aux-info`，只接受项目内文件；构建上下文来自 v2 `build.defines/extra_include_roots`、`platform.include_roots`；Keil `.uvprojx` 作为导入元数据读取首个 `<Target>`；探测顺序 `EFW_CC` → `arm-none-eabi-gcc` → `gcc`，Windows 下经 WSL 调用。单 TU 编译失败回退 discovery 并 warn，不阻断其他 TU。模型引用的 record 头文件另以 `-x c` + stdin `#include` 作为独立 TU 索引，覆盖未被任何 `.c` 包含的 `static inline` 转换钩子。struct 字段事实用 `-E -P` 预处理头文件后解析，只有预处理与解析都成功才 verified；`context.initial` 仅接受这些字段事实，生成 C99 指定初始化。
 - 绑定事实不证明整个工程链接成功；仍需目标编译/链接，以及对使用类型的 sizeof/对齐约束检查。
 - 索引 deadline 固定默认 120 s，可由调用层选择更短等待；超时不接受旧快照。索引缓存是可重建工具数据，不计入“check 写入业务文件”。
 
@@ -2015,7 +1960,7 @@ M2 golden 必须将 §8.3 的 sensor_demo 实例化为上述完整结构，并�
 **确定选择：** 对所有修改模型/布局/生成区的高层操作使用 operation_id；token 检查快照，operation_id 识别一次写操作，两者不能混用。
 
 - operation_id 为调用方创建的 UUID v4 文本，生成器/编译产物不包含它；RPC request id 也不是 operation_id。
-- 适用 blueprint.save、generate.commit、project.migrate.commit。低层 file.write 沿用 revision 机制，响应丢失后先 file.read 核对；调用方不能盲目重发旧 revision。
+- 适用 blueprint.save、generate.commit。低层 file.write 沿用 revision 机制，响应丢失后先 file.read 核对；调用方不能盲目重发旧 revision。
 - 同一项目、同一 operation_id 绑定唯一 method + 完整业务参数摘要（不含 RPC request id）。相同参数重放；不同 method/参数返回 CONFLICT，不执行写入。
 - 操作记录放 `.efw/operations/<operation_id>.json`，项目路径安全校验与大小上限同样适用；不入库、不混进生成 hash。
 - 状态固定 `prepared/committing/committed/rolled_back/blocked`。prepared 起即有 journal/请求摘要；committed 记录完整原始返回结果。写入前失败无业务文件副作用，可返回原错误。
@@ -2024,7 +1969,7 @@ M2 golden 必须将 §8.3 的 sensor_demo 实例化为上述完整结构，并�
 ```ts
 interface ProjectOperationView {
   operation_id: string;
-  method: 'blueprint.save' | 'generate.commit' | 'project.migrate.commit' | null;
+  method: 'blueprint.save' | 'generate.commit' | null;
   state: 'not_found' | 'prepared' | 'committing' | 'committed' | 'rolled_back' | 'blocked';
   result: Record<string, unknown> | null;
   error: { code: string; message: string } | null;
@@ -2039,7 +1984,7 @@ interface ProjectOperationView {
 - 崩溃恢复默认**向旧状态回滚**：prepared/committing 且没有 committed 标记时，用 journal 逐项核对，只在文件等于记录的 before/after 状态时恢复旧值；包括 lock 已替换但最终标记未完成的情况。
 - 遇到第三方内容不等于 before/after，状态 blocked，返回 TRANSACTION_PENDING，停止自动覆盖。给出受影响相对路径和保留的备份，需人工解决。
 - committed 标记已持久化后不回滚；即使响应丢失也返回原结果。备份清理可以在完成标记之后恢复执行，不改变已提交状态。
-- 恢复记录包含文件创建/删除/替换、旧内容与摘要、新摘要和结果；模型/布局保存、迁移和生成使用同一事务引擎，只是最终提交文件集合不同。
+- 恢复记录包含文件创建/删除/替换、旧内容与摘要、新摘要和结果；模型/布局保存与生成使用同一事务引擎，只是最终提交文件集合不同。
 - 所有项目写入（含 file.write/source.property.set）与 build 使用同一跨进程排他锁。锁放项目共享 `.efw/write.lock`，用排他创建取得，不能只用 Python RLock 或只识别自己的 PID。
 - 锁记录 owner 平台/进程信息；Windows/WSL 或无法证明 owner 已退出时不自动抢锁。过期锁先验证 owner/事务，再由显式恢复流程处理，禁止简单按时间删除。
 - 索引缓存可独立更新，但不能修改已经传给编译器的快照。写操作事务完成前 build/open 的业务文件读取拒绝混合代状态；operation.get 仍可读取持久状态。
@@ -2107,7 +2052,7 @@ interface ProjectOperationView {
 | 编号 | 待取得的证据/具体值 | 如何关闭 |
 |---|---|---|
 | V1 | JSON Schema/TS/Python 类型生成工具的兼容补丁版本 | M1 在 Python 3.10 与现有 Node 环境跑生成/类型正反例后锁入两个 lockfile；本次不凭空编造版本 |
-| V2 | component_binding_demo 与 F103 的真实迁移等价性 | 生成候选/时序差异；Host fixture + 原构建入口验证；Context 转换副作用仍可形成明确 blocker |
+| V2 | component_binding_demo 与 F103 的 v2 行为一致性 | Host fixture 对比调用时序；F103 经原 Keil 入口构建验证；Context 转换副作用必须显式声明 |
 | V3 | F103/G431 profile 的精确 TU 宏、SDK/编译器版本、源文件列表与资源预算 | 从真实 Keil/CubeMX/目标构建读取并记录；未完成的 profile 不出现在 supported capabilities |
 | V4 | 当前 framework 在目标编译配置下满足所用 descriptor/生命周期/sizeof 契约 | Host/C11 和目标编译断言，生成适配器 owner/回滚行为测试；不改 C ABI 掩盖失败 |
 | V5 | 文件事务在 Windows、WSL、挂载盘的崩溃恢复与排他锁行为 | 逐阶段故障注入及跨进程/跨宿主验证；不以单文件 replace 测试代替 |

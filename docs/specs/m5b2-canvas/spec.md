@@ -1,6 +1,8 @@
 # M5-b2 规格：v2 画布、布局持久化与连线校验
 
 日期：2026-11-17
+> 2026-11-19 更新：v1 支持与迁移面板已删除；本文件仅保留历史设计记录。
+
 范围：`efw_studio/studio/v2.py`、`efw_studio/service.py`、`desktop/main.mjs`、`ui` 的 v2 画布与适配层、测试与文档。
 前置：M5-a（版本门禁/迁移/v2 生成）与 M5-b1（layout 契约、`blueprint.save` 事务）已完成。
 不包含：节点新增/删除、状态机编辑、legacy 画布删除、`generate.v2`/`migrate` 迁移到新事务引擎。

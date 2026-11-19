@@ -34,7 +34,6 @@ EFW0322 = "EFW0322"  # task 所有权、周期或执行计划冲突
 EFW0330 = "EFW0330"  # 运行时预算/截止期违规
 EFW0340 = "EFW0340"  # 节点、读取模式、通道或目标能力未实现
 EFW0500 = "EFW0500"  # 目标资源门禁或容量约束
-EFW0600 = "EFW0600"  # 无法保证等价迁移
 
 # §21.3 应用层错误（不是业务诊断）
 INDEX_NOT_READY = "INDEX_NOT_READY"
@@ -43,7 +42,7 @@ TRANSACTION_PENDING = "TRANSACTION_PENDING"
 TOO_LARGE = "TOO_LARGE"
 
 DiagnosticLevel = Literal["error", "warn", "info"]
-DiagnosticPhase = Literal["schema", "resolve", "validate", "schedule", "generate", "migrate", "runtime"]
+DiagnosticPhase = Literal["schema", "resolve", "validate", "schedule", "generate", "runtime"]
 BindingPhase = Literal["init", "run", "stop"]
 
 

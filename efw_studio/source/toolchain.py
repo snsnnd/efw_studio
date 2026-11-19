@@ -111,6 +111,7 @@ def _probe(argv: Sequence[str]) -> bool:
     try:
         result = subprocess.run(
             [*argv, "--version"],
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=10,
@@ -314,16 +315,18 @@ def _run_aux(
     argv.extend(["-fsyntax-only", "-aux-info", aux_target, *source_args])
 
     try:
+        # input=None 不会重定向 stdin，子进程会继承服务自己的 stdin 并可能吞掉 RPC 行。
+        stdin = {"input": input_text} if input_text is not None else {"stdin": subprocess.DEVNULL}
         result = subprocess.run(
             argv,
             cwd=str(project_root),
-            input=input_text,
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             timeout=timeout,
             check=False,
+            **stdin,
         )
     except subprocess.TimeoutExpired:
         return UnitIndex(ok=False, reason="toolchain-timeout", detail=f"编译超时：{label}")
@@ -570,6 +573,7 @@ def _scan_preprocessed_header(
         result = subprocess.run(
             argv,
             cwd=str(project_root),
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",

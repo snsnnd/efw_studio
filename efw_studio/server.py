@@ -3,15 +3,21 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 import traceback
 
 from .fsutil import ServiceError
 from .service import Service
 
+# 索引线程与主循环都会写 stdout；锁住整行写入，避免协议行交错导致响应丢失。
+_EMIT_LOCK = threading.Lock()
+
 
 def emit(obj: dict) -> None:
-    sys.stdout.write(json.dumps(obj, ensure_ascii=False, allow_nan=False) + "\n")
-    sys.stdout.flush()
+    line = json.dumps(obj, ensure_ascii=False, allow_nan=False) + "\n"
+    with _EMIT_LOCK:
+        sys.stdout.write(line)
+        sys.stdout.flush()
 
 
 def _req_id(request: object) -> object:

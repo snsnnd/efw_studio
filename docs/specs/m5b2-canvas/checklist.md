@@ -1,5 +1,7 @@
 # M5-b2 验收清单
 
+> 2026-11-19 更新：v1 支持与迁移面板已删除；本清单仅保留历史记录。
+
 - [x] `blueprint.connection.check` 在 capabilities/调度表/Electron 白名单中可见。
 - [x] 合法连线返回 `ok:true` 与可落盘 link；非法连线返回新增诊断且零写入。
 - [x] v1 或非 v2 草稿被 `NEEDS_MIGRATION`/`BAD_PARAMS` 拒绝。

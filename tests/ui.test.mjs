@@ -123,9 +123,10 @@ test('Ctrl+B 切换侧栏；搜索结果点击跳转', async () => {
   assert.equal(activeTab, 'app.c');
 });
 
-test('v1 项目进入迁移页，不再提供 legacy 画布', async () => {
+test('蓝图 v2：直接进入执行计划，不再提供迁移入口与 legacy 画布', async () => {
   await page.click('[data-id="tab-blueprint"]');
-  await page.waitForSelector('[data-id="migration-panel"]');
+  await page.waitForSelector('[data-id="v2-plan-panel"]');
+  assert.equal(await page.locator('[data-id="migration-panel"]').count(), 0, '迁移面板应已删除');
   assert.equal(await page.locator('[data-id="bp-canvas"]').count(), 0, 'legacy 画布应已删除');
   assert.equal(await page.locator('[data-id="act-blueprint"]').count(), 0, '活动栏不再提供蓝图树入口');
 });

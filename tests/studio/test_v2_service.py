@@ -1,4 +1,4 @@
-"""Studio v2 适配层：能力、迁移预览/提交、只读检查与版本门禁。"""
+"""Studio v2 适配层：能力、只读检查与版本门禁。"""
 from __future__ import annotations
 
 import json
@@ -65,18 +65,16 @@ class StudioV2ServiceTest(unittest.TestCase):
     def test_capabilities_list_v2_methods(self) -> None:
         result = v2.capabilities()
         self.assertEqual(result["api_version"], 2)
-        self.assertIn("project.migrate.preview", result["methods"])
+        self.assertEqual(result["project_versions"], [2])
         self.assertIn("generate.v2.commit", result["methods"])
         self.assertIn("blueprint.connection.check", result["methods"])
+        self.assertNotIn("project.migrate.preview", result["methods"])
 
-    def test_v1_open_reports_legacy_mode(self) -> None:
+    def test_v1_open_is_unsupported(self) -> None:
         write_v1(self.root)
-        opened = open_project(str(self.root))
-        self.assertEqual(opened["model_version"], 1)
-        self.assertEqual(opened["mode"], "legacy")
-        self.assertEqual(opened["layout"], {"version": 1, "nodes": {}, "views": {}})
-        self.assertEqual(opened["layout_revision"], "")
-        self.assertFalse(opened["capabilities"]["layout"])
+        with self.assertRaises(ServiceError) as raised:
+            open_project(str(self.root))
+        self.assertEqual(raised.exception.code, "UNSUPPORTED")
 
     def test_v2_open_returns_layout_and_warnings(self) -> None:
         write_v2(self.root)
@@ -91,7 +89,6 @@ class StudioV2ServiceTest(unittest.TestCase):
             encoding="utf-8",
         )
         opened = open_project(str(self.root))
-        self.assertEqual(opened["mode"], "v2")
         self.assertEqual(opened["layout"]["nodes"], {"tick": {"x": 10.0, "y": 20.0}})
         self.assertEqual(len(opened["layout_revision"]), 12)
         self.assertIsNone(opened["layout_error"])
@@ -110,27 +107,12 @@ class StudioV2ServiceTest(unittest.TestCase):
         write_v1(self.root)
         with self.assertRaises(ServiceError) as raised:
             v2.blueprint_check(str(self.root))
-        self.assertEqual(raised.exception.code, "NEEDS_MIGRATION")
-
-    def test_migration_preview_and_commit(self) -> None:
-        write_v1(self.root)
-        preview = v2.migrate_preview(str(self.root))
-        self.assertTrue(preview["ready"], msg=preview["diagnostics"])
-        self.assertEqual(preview["model_version"], 1)
-        applied = v2.migrate_commit(
-            str(self.root), token=preview["token"], operation_id="studio-op-1"
-        )
-        self.assertEqual(applied["status"], "applied", msg=applied["diagnostics"])
-        self.assertTrue(applied["backup"].startswith(".efw/backups/"))
-        model = json.loads((self.root / "efw.json").read_text(encoding="utf-8"))
-        self.assertEqual(model["version"], 2)
-        self.assertEqual(open_project(str(self.root))["mode"], "v2")
+        self.assertEqual(raised.exception.code, "UNSUPPORTED")
 
     def test_v2_check_returns_resolved_and_plan(self) -> None:
         write_v2(self.root)
         result = v2.blueprint_check(str(self.root))
         self.assertTrue(result["ok"], msg=result["diagnostics"])
-        self.assertEqual(result["model_version"], 2)
         self.assertEqual(result["resolved"]["tasks"][0]["id"], "task/m/tick")
         self.assertEqual(result["plan"]["task_order"], ["task/m/tick"])
         self.assertIn("nodes", result["resolved"])

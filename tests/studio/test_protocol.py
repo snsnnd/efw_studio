@@ -30,7 +30,7 @@ class ProtocolTest(unittest.TestCase):
         self.assertIn("未知参数：bogus", validate_params("file.read", {"path": "/p", "name": "a.c", "bogus": 1}))
         self.assertIn("参数 path 应为 string", validate_params("file.read", {"path": 1, "name": "a.c"}))
         self.assertEqual(
-            validate_params("project.migrate.preview", {"path": "/p", "defines": ["A=1"]}),
+            validate_params("generate.v2.commit", {"path": "/p", "token": "t", "operation_id": "op-1"}),
             [],
         )
 

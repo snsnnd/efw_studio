@@ -1,5 +1,7 @@
 # M5 任务清单
 
+> 2026-11-19 更新：迁移功能、v1 模式与迁移面板已删除；本清单仅保留历史记录。
+
 对应规格：[spec.md](file:///d:/efw_studio/docs/specs/m5-studio-v2/spec.md)
 
 ## T1 Studio v2 适配层

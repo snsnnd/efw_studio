@@ -1,5 +1,5 @@
 // node --test：对真实 stdio 服务做往返——起 Vite 开发桥（桥再 spawn `uv run python -m efw_studio.server`），
-// 走 HTTP /rpc 与 SSE /events 验证协议、冲突保护、v1 迁移与 v2 检查/生成。
+// 走 HTTP /rpc 与 SSE /events 验证协议、冲突保护、v2 检查/生成。
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -69,13 +69,12 @@ async function rpc(method, params = {}) {
   return res.json();
 }
 
-test('project.create → open 往返（v1 进入迁移模式）', async () => {
+test('project.create → open 往返（蓝图 v2）', async () => {
   const created = await rpc('project.create', { path: projectPath, name: 'switch_demo' });
   assert.equal(created.error, undefined);
   assert.equal(created.result.name, 'switch_demo');
-  assert.equal(created.result.mode, 'legacy');
   assert.deepEqual(created.result.files, []);
-  assert.ok(readFileSync(join(projectPath, 'efw.json'), 'utf8').includes('"version": 1'));
+  assert.ok(readFileSync(join(projectPath, 'efw.json'), 'utf8').includes('"version": 2'));
   assert.ok(existsSync(join(projectPath, 'src')));
   assert.ok(existsSync(join(projectPath, 'board')));
 
@@ -109,20 +108,8 @@ test('project.search 全项目搜索（含 efw.json）', async () => {
   assert.ok(res.result.files.some((item) => item.name === 'efw.json'));
 });
 
-test('v1 迁移 → v2，然后 blueprint.check 与 connection.check', async () => {
-  const preview = await rpc('project.migrate.preview', { path: projectPath });
-  assert.equal(preview.error, undefined, JSON.stringify(preview.error));
-  assert.equal(preview.result.ready, true);
-  const committed = await rpc('project.migrate.commit', {
-    path: projectPath,
-    token: preview.result.token,
-    operation_id: 'bridge-migrate-1',
-  });
-  assert.equal(committed.error, undefined, JSON.stringify(committed.error));
-  assert.equal(committed.result.status, 'applied');
-
+test('写入 v2 模型后 blueprint.check 与 connection.check', async () => {
   const opened = await rpc('project.open', { path: projectPath });
-  assert.equal(opened.result.mode, 'v2');
   const written = await rpc('file.write', {
     path: projectPath,
     name: 'efw.json',

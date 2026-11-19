@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MenuBar, type MenuDef } from '../components/MenuBar';
-import { MigrationPanel } from '../components/MigrationPanel';
 import { QuickOpen } from '../components/QuickOpen';
 import { SearchView } from '../components/SearchView';
 import { SourceEditor } from '../components/SourceEditor';
@@ -89,8 +88,6 @@ function buildToEditorDiagnostic(item: BuildDiagnostic): Diagnostic {
 
 export default function Editor({ project }: { project: Opened }) {
   const { closeProject, reload } = useStore();
-  const modelVersion = project.model_version ?? (project.model as { version?: number }).version;
-  const v2Mode = project.mode ? project.mode === 'v2' : modelVersion === 2;
   const [v2Model, setV2Model] = useState<Record<string, unknown>>(project.model);
   const [v2Layout, setV2Layout] = useState<BlueprintLayout>(project.layout ?? { version: 1, nodes: {}, views: {} });
   const [v2Revisions, setV2Revisions] = useState({ model: project.revision, layout: project.layout_revision ?? '' });
@@ -109,9 +106,8 @@ export default function Editor({ project }: { project: Opened }) {
   const [sideView, setSideView] = useState<'explorer' | 'search'>('explorer');
   const [gearOpen, setGearOpen] = useState(false);
   const [quick, setQuick] = useState<'files' | 'goto' | null>(null);
-  const [view, setView] = useState<'blueprint' | 'migration' | 'editor'>(v2Mode ? 'blueprint' : 'migration');
+  const [view, setView] = useState<'blueprint' | 'editor'>('blueprint');
   const showBlueprint = view === 'blueprint';
-  const showMigration = view === 'migration';
   const [functionCards, setFunctionCards] = useState(project.functions);
   const [v2Diagnostics, setV2Diagnostics] = useState<Diagnostic[]>([]);
   const [buildDiagnostics, setBuildDiagnostics] = useState<Diagnostic[]>([]);
@@ -132,23 +128,21 @@ export default function Editor({ project }: { project: Opened }) {
   const jumpTokenRef = useRef(0);
   const problemIdxRef = useRef(0);
   const problems = useMemo(() => [...v2Diagnostics, ...buildDiagnostics], [v2Diagnostics, buildDiagnostics]);
-  const projectModeRef = useRef({ path: project.path, v2: v2Mode });
+  const projectPathRef = useRef(project.path);
   const emitDiagnostics = useCallback((items: V2Diagnostic[]) => {
     setV2Diagnostics(items.map(toEditorDiagnostic));
   }, []);
   useEffect(() => {
-    const previous = projectModeRef.current;
-    const switched = previous.path !== project.path || previous.v2 !== v2Mode;
-    projectModeRef.current = { path: project.path, v2: v2Mode };
-    if (switched) {
-      setView(v2Mode ? 'blueprint' : 'migration');
+    if (projectPathRef.current !== project.path) {
+      projectPathRef.current = project.path;
+      setView('blueprint');
       setV2Diagnostics([]);
       setBuildDiagnostics([]);
     }
     setV2Model(project.model);
     setV2Layout(project.layout ?? { version: 1, nodes: {}, views: {} });
     setV2Revisions({ model: project.revision, layout: project.layout_revision ?? '' });
-  }, [project, v2Mode]);
+  }, [project]);
 
   const log = useCallback((text: string, error = false) => {
     setOutput((lines) => [...lines, { at: Date.now(), text, error }].slice(-200));
@@ -162,7 +156,7 @@ export default function Editor({ project }: { project: Opened }) {
   }, [project]);
   useEffect(() => { if (newing) newInputRef.current?.focus(); }, [newing]);
 
-  // v1 只展示迁移面板；v2 诊断由蓝图页的 blueprint.check 提供。
+  // 诊断由蓝图页的 blueprint.check 提供；索引未就绪时先提示。
   useEffect(() => {
     if (project.index && !project.index.fresh) {
       log(`源码索引构建中：${project.index.pending.length} 个文件待解析。`);
@@ -282,10 +276,10 @@ export default function Editor({ project }: { project: Opened }) {
 
   /** v2 生成走蓝图页的“预览 → 显式提交”；v1 只能先迁移。 */
   const generateNow = useCallback(() => {
-    setView(v2Mode ? 'blueprint' : 'migration');
+    setView('blueprint');
     setPanel(null);
-    log(v2Mode ? '请在“蓝图 v2”中先预览，再显式提交生成。' : '请先迁移到 v2，再生成。');
-  }, [log, v2Mode]);
+    log('请在“蓝图 v2”中先预览，再显式提交生成。');
+  }, [log]);
 
   /** 构建：cmake 子进程，日志经事件流实时进输出面板。 */
   const runBuild = useCallback(async () => {
@@ -369,9 +363,9 @@ export default function Editor({ project }: { project: Opened }) {
   }, [sideView, sidebarOpen]);
 
   const openCanvas = useCallback(() => {
-    setView(v2Mode ? 'blueprint' : 'migration');
+    setView('blueprint');
     setPanel(null);
-  }, [v2Mode]);
+  }, []);
 
   const openSearch = useCallback(() => {
     setSideView('search');
@@ -435,11 +429,10 @@ export default function Editor({ project }: { project: Opened }) {
       : []
   ), [problems, active]);
   const crumbs = useMemo(() => {
-    if (showMigration) return [project.name, '迁移到 v2'];
     if (showBlueprint) return [project.name, '蓝图 v2'];
     return active ? [project.name, ...active.split('/')] : [];
-  }, [active, project.name, showBlueprint, showMigration]);
-  const langLabel = showMigration || showBlueprint ? null : !active ? null : active.endsWith('.json') ? 'JSON' : 'C';
+  }, [active, project.name, showBlueprint]);
+  const langLabel = showBlueprint ? null : !active ? null : active.endsWith('.json') ? 'JSON' : 'C';
 
   // 编辑类命令经 editorBus 下发给活动编辑器；没有打开文件时置灰
   const edRun = (id: string) => () => getActiveEditor()?.trigger('efw-menu', id, null);
@@ -477,7 +470,7 @@ export default function Editor({ project }: { project: Opened }) {
       { label: '移动行向上', kb: 'Alt+↑', run: edRun('editor.action.moveLinesUpAction'), disabled: !active },
     ] },
     { label: '查看', items: [
-      { label: v2Mode ? '蓝图 v2' : '迁移到 v2', run: () => openCanvas() },
+      { label: '蓝图 v2', run: () => openCanvas() },
       { label: '问题', kb: 'Ctrl+Shift+M', run: () => setPanel('problems') },
       { label: '输出', kb: 'Ctrl+Shift+U', run: () => setPanel('output') },
       { label: '搜索', kb: 'Ctrl+Shift+F', run: openSearch },
@@ -546,12 +539,6 @@ export default function Editor({ project }: { project: Opened }) {
           <span className="cc-name">{project.name}</span>
         </div>
         <div className="titlebar-right">
-          {!v2Mode && (
-            <button className="btn" data-id="migrate-open"
-              onClick={() => { setView('migration'); setPanel(null); }}>
-              迁移到 v2
-            </button>
-          )}
           <button className="btn" data-id="switch-project" onClick={() => closeProject()}>切换项目</button>
         </div>
       </header>
@@ -639,10 +626,10 @@ export default function Editor({ project }: { project: Opened }) {
             <div className="tabs" role="tablist">
               <div role="tab" aria-selected={view !== 'editor'}
                 className={`tab pinned ${view !== 'editor' ? 'active' : ''}`}
-                data-id="tab-blueprint" title={v2Mode ? '蓝图 v2（resolved 端口 + layout 坐标）' : '迁移到 v2（legacy 模型不再编辑）'}
+                data-id="tab-blueprint" title="蓝图 v2（resolved 端口 + layout 坐标）"
                  onClick={openCanvas}>
                 <span className="glyph"><DiagramIcon size={14} /></span>
-                <span className="tname">{v2Mode ? '蓝图 v2' : '迁移到 v2'}</span>
+                <span className="tname">蓝图 v2</span>
               </div>
               {tabs.map((t) => (
                 <div key={t} role="tab" aria-selected={view === 'editor' && t === active}
@@ -668,9 +655,7 @@ export default function Editor({ project }: { project: Opened }) {
           </div>
 
           <div className="monaco-wrap">
-            {showMigration ? (
-              <MigrationPanel path={project.path} onMigrated={() => void reload()} />
-            ) : showBlueprint ? (
+            {showBlueprint ? (
               <V2PlanPanel
                 path={project.path}
                 model={v2Model}
@@ -755,7 +740,7 @@ export default function Editor({ project }: { project: Opened }) {
           <WarningIcon size={13} /> {counts.warns}
         </span>
         <span className="right">
-          {view !== 'editor' && <span className="sb-item id" data-id="status-file">{showMigration ? '迁移到 v2' : '蓝图 v2'}</span>}
+          {view !== 'editor' && <span className="sb-item id" data-id="status-file">蓝图 v2</span>}
           {view === 'editor' && active && <span className="sb-item id" data-id="status-file">{drafts[active]?.dirty ? `${active} ●` : active}</span>}
           {view === 'editor' && active && <span className="sb-item">行 {cursor.line}，列 {cursor.col}</span>}
           <span className="sb-item">空格: 4</span>

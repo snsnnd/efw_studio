@@ -371,7 +371,14 @@ def import_stm32_project(path: str) -> dict:
         "scan_roots": scan_roots,
         "include_roots": keil.get("include_roots", []),
     }
-    model = {"version": 1, "name": _import_name(root, ioc_values, keil), "platform": platform}
+    model = {
+        "version": 2,
+        "name": _import_name(root, ioc_values, keil),
+        "tick_ms": 1,
+        "platform": {**platform, "profile": "stm32_default"},
+        "components": [],
+        "links": [],
+    }
     atomic_write(manifest, json_text(model))
     return open_project(str(root))
 
@@ -402,26 +409,17 @@ def open_project(path: str) -> dict:
         raise ServiceError("BAD_MODEL", "efw.json 顶层必须是对象，请修复后重新打开")
     name = model.get("name")
     version = model.get("version")
-    model_version = version if isinstance(version, int) and not isinstance(version, bool) else None
-    mode = "v2" if model_version == 2 else "legacy" if model_version == 1 else "unsupported"
-    from .studio.layout import empty_layout, read_layout
+    if version != 2 or isinstance(version, bool):
+        raise ServiceError("UNSUPPORTED", "仅支持蓝图 v2 工程；旧版 v1 工程已不再支持")
+    from .studio.layout import read_layout
 
-    layout_read = read_layout(root, model) if model_version == 2 else None
-    layout_view = (
-        {
-            "layout": layout_read.data,
-            "layout_revision": layout_read.revision,
-            "layout_error": layout_read.error,
-            "layout_warnings": list(layout_read.warnings),
-        }
-        if layout_read is not None
-        else {
-            "layout": empty_layout(),
-            "layout_revision": "",
-            "layout_error": None,
-            "layout_warnings": [],
-        }
-    )
+    layout_read = read_layout(root, model)
+    layout_view = {
+        "layout": layout_read.data,
+        "layout_revision": layout_read.revision,
+        "layout_error": layout_read.error,
+        "layout_warnings": list(layout_read.warnings),
+    }
     index = _index_snapshot(root, model)
     decls, defs = index["decls"], index["defs"]
     tree = _cached_project_tree(root, model)
@@ -430,10 +428,8 @@ def open_project(path: str) -> dict:
         "path": str(root),
         "name": name if isinstance(name, str) else root.name,
         "model": model,
-        "model_version": model_version,
-        "mode": mode,
         **layout_view,
-        "capabilities": {"blueprint_save": model_version == 2, "layout": model_version == 2},
+        "capabilities": {"blueprint_save": True, "layout": True},
         "revision": revision_of(manifest.read_bytes()),
         "files": files,
         "directories": directories,
@@ -458,7 +454,17 @@ def create_project(path: str, name: str) -> dict:
     if root.exists() and (not root.is_dir() or any(root.iterdir())):
         raise ServiceError("NOT_EMPTY", "请选择一个不存在或为空的目录来创建项目")
     root.mkdir(parents=True, exist_ok=True)
-    atomic_write(root / "efw.json", json_text({"version": 1, "name": name}))
+    atomic_write(
+        root / "efw.json",
+        json_text({
+            "version": 2,
+            "name": name,
+            "tick_ms": 1,
+            "platform": {"kind": "host", "profile": "host_default"},
+            "components": [],
+            "links": [],
+        }),
+    )
     (root / "src").mkdir()
     (root / "board").mkdir()
     return open_project(str(root))

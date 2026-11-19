@@ -1,4 +1,4 @@
-"""Studio v2 适配层：能力、迁移与只读检查；不复制编译器或迁移器逻辑。"""
+"""Studio v2 适配层：能力、只读检查与连线校验；不复制编译器逻辑。"""
 from __future__ import annotations
 
 import copy
@@ -10,8 +10,6 @@ from typing import Mapping
 from efw_studio.compiler.api import Diagnostic
 from efw_studio.compiler.pipeline import check_project
 from efw_studio.fsutil import ServiceError, json_text
-from efw_studio.migration.apply import apply_migration
-from efw_studio.migration.dryrun import plan_migration
 from efw_studio.project import project_root
 from efw_studio.protocol import V2_METHODS
 from efw_studio.studio.layout import validate_for_save
@@ -24,43 +22,10 @@ STUDIO_V2_METHODS = V2_METHODS
 def capabilities() -> dict:
     return {
         "api_version": API_VERSION,
-        "project_versions": [1, 2],
-        "migration": True,
+        "project_versions": [2],
         "v2_generate": True,
         "methods": list(STUDIO_V2_METHODS),
     }
-
-
-def migrate_preview(
-    path: str,
-    context: Mapping[str, object] | None = None,
-    defines: Mapping[str, object] | list[str] | None = None,
-) -> dict:
-    report = plan_migration(_root(path), context=context, defines=_defines(defines))
-    payload = report.as_dict()
-    payload["model_version"] = report.source_version
-    return payload
-
-
-def migrate_commit(
-    path: str,
-    token: str,
-    operation_id: str,
-    context: Mapping[str, object] | None = None,
-    defines: Mapping[str, object] | list[str] | None = None,
-) -> dict:
-    if not isinstance(token, str) or not token:
-        raise ServiceError("BAD_PARAMS", "token 不能为空")
-    if not isinstance(operation_id, str) or not operation_id:
-        raise ServiceError("BAD_PARAMS", "operation_id 不能为空")
-    report = apply_migration(
-        _root(path),
-        token=token,
-        operation_id=operation_id,
-        context=context,
-        defines=_defines(defines),
-    )
-    return report.as_dict()
 
 
 def blueprint_check(path: str) -> dict:
@@ -68,15 +33,11 @@ def blueprint_check(path: str) -> dict:
     model = _model(root)
     version = _version(model)
     if version != 2:
-        raise ServiceError(
-            "NEEDS_MIGRATION",
-            "该工程仍是 v1：请先通过 project.migrate.preview/commit 迁移到 v2",
-        )
+        raise ServiceError("UNSUPPORTED", "仅支持蓝图 v2 工程；旧版 v1 工程已不再支持")
     storage = _load_snapshot(root)
     checked = check_project(storage)
     return {
         "api_version": API_VERSION,
-        "model_version": 2,
         "ok": checked.ok,
         "input_fingerprint": checked.input_fingerprint,
         "semantic_hash": checked.semantic_hash,
@@ -100,7 +61,7 @@ def connection_check(
     """校验候选连线：只返回相对基线新增的诊断，不写盘。"""
     root = _root(path)
     if _version(_model(root)) != 2:
-        raise ServiceError("NEEDS_MIGRATION", "该工程仍是 v1：请先迁移到 v2")
+        raise ServiceError("UNSUPPORTED", "仅支持蓝图 v2 工程；旧版 v1 工程已不再支持")
     for name, value in (
         ("from_node", from_node),
         ("from_port", from_port),
@@ -148,7 +109,6 @@ def connection_check(
     introduced = [item for item in candidate.diagnostics if item.id not in baseline_ids]
     return {
         "api_version": API_VERSION,
-        "model_version": 2,
         "ok": not any(item.level == "error" for item in introduced),
         "channel": chosen,
         "link": link,
@@ -186,7 +146,7 @@ def blueprint_save(
     root = _root(path)
     disk_version = _version(_model(root))
     if disk_version != 2:
-        raise ServiceError("NEEDS_MIGRATION", "该工程仍是 v1：请先迁移到 v2")
+        raise ServiceError("UNSUPPORTED", "仅支持蓝图 v2 工程；旧版 v1 工程已不再支持")
     if not isinstance(model, Mapping):
         raise ServiceError("BAD_PARAMS", "model 必须是 JSON 对象")
     if not isinstance(revisions, Mapping) or not isinstance(revisions.get("model"), str):
@@ -265,24 +225,6 @@ def _version(model: Mapping[str, object]) -> int | str | None:
     return version if isinstance(version, str) else None
 
 
-def _defines(values: Mapping[str, object] | list[str] | None) -> tuple[tuple[str, str], ...]:
-    if values is None:
-        return ()
-    if isinstance(values, Mapping):
-        return tuple((str(name), "" if value is None else str(value)) for name, value in values.items())
-    if isinstance(values, list):
-        result: list[tuple[str, str]] = []
-        for item in values:
-            if not isinstance(item, str) or not item:
-                raise ServiceError("BAD_PARAMS", "defines 必须是 NAME=VALUE 字符串列表")
-            name, _, value = item.partition("=")
-            if not name:
-                raise ServiceError("BAD_PARAMS", f"无效宏定义：{item}")
-            result.append((name, value))
-        return tuple(result)
-    raise ServiceError("BAD_PARAMS", "defines 必须是对象或字符串列表")
-
-
 def _load_snapshot(root: Path):
     from efw_studio.project_session import load_snapshot
 
@@ -305,8 +247,6 @@ def _diagnostic(item: Diagnostic) -> dict:
         "node_id": item.location.node_id,
         "link_id": item.location.link_id,
         "port": item.location.port,
-        "line": item.location.line,
-        "col": item.location.col,
         "line": item.location.line,
         "col": item.location.col,
         "reason": item.reason,

@@ -1,7 +1,9 @@
 # M3.5-d 规格：真实 TU 的 verified 索引与 context.initial
 
 日期：2026-11-17
-范围：`efw_studio/source`、`efw_studio/compiler`、`efw_studio/migration`、`efw_studio/cli.py`、测试与报告。
+> 2026-11-19 更新：`efw_studio/migration` 与迁移盘点已删除；本文件保留为历史设计记录。
+
+范围：`efw_studio/source`、`efw_studio/compiler`、`efw_studio/cli.py`、测试与文档。
 不包含：`migrate --apply`、Keil 构建/链接、Clang、前端、`efw/**`、两个陈旧 demo 的端口清理。
 
 ## 1. 现状证据

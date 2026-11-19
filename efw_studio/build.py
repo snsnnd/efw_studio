@@ -167,7 +167,7 @@ def _first_file(candidates: list[Path]) -> Path | None:
 def _tool_version(executable: Path) -> str | None:
     try:
         result = subprocess.run(
-            [str(executable), "--version"], capture_output=True, text=True,
+            [str(executable), "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
             timeout=10, check=False, encoding="utf-8", errors="replace",
         )
     except (OSError, subprocess.SubprocessError):

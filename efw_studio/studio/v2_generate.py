@@ -153,7 +153,7 @@ def _root(path: str) -> Path:
         raise ServiceError("BAD_MODEL", f"efw.json 无法读取：{error}") from error
     version = model.get("version") if isinstance(model, dict) else None
     if version != 2 or isinstance(version, bool):
-        raise ServiceError("NEEDS_MIGRATION", "该工程不是 v2：请先完成迁移")
+        raise ServiceError("UNSUPPORTED", "仅支持蓝图 v2 工程；旧版 v1 工程已不再支持")
     return root
 
 

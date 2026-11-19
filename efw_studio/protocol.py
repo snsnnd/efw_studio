@@ -48,8 +48,6 @@ PROJECT_SPECS = (
 V2_SPECS = (
     _spec("service.capabilities", {}),
     _spec("build.doctor", {"path": "string"}, "path"),
-    _spec("project.migrate.preview", {"path": "string", "context": "object", "defines": "object|array"}, "path"),
-    _spec("project.migrate.commit", {"path": "string", "token": "string", "operation_id": "string", "context": "object", "defines": "object|array"}, "path", "token", "operation_id"),
     _spec("blueprint.check", {"path": "string"}, "path"),
     _spec("blueprint.save", {"path": "string", "operation_id": "string", "model": "object", "revisions": "object", "layout": "object"}, "path", "operation_id", "model", "revisions"),
     _spec("blueprint.connection.check", {"path": "string", "from_node": "string", "from_port": "string", "to_node": "string", "to_port": "string", "channel": "string", "model": "object", "id": "string"}, "path", "from_node", "from_port", "to_node", "to_port"),

@@ -1,4 +1,4 @@
-// v2 Studio e2e：v1 迁移入口、迁移后 v2 计划/生成、v2 失败不触发 legacy。
+// v2 Studio e2e：只读执行计划、生成预览/提交、失败不触发 legacy。
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { mkdtempSync, rmSync, cpSync, writeFileSync } from 'node:fs';
@@ -36,20 +36,6 @@ async function createProject(name, model) {
   });
   assert.equal(written.error, undefined, JSON.stringify(written.error));
   return path;
-}
-
-function v1Model() {
-  return {
-    version: 1,
-    name: 'v1_flow',
-    tick_ms: 1,
-    platform: { kind: 'host' },
-    components: [
-      { id: 'm', type: 'module', source_dir: 'src' },
-      { id: 'tick', type: 'task.tick', parent: 'm', props: { period_ms: 10 } },
-    ],
-    links: [],
-  };
 }
 
 function v2Model(name, links = []) {
@@ -92,19 +78,15 @@ after(async () => {
   rmSync(work, { recursive: true, force: true });
 });
 
-test('v1 迁移面板 → 提交 → v2 执行计划 → 生成预览/提交', async () => {
-  const path = await createProject('ui_v1', v1Model());
+test('v2 执行计划 → 生成预览/提交', async () => {
+  const path = await createProject('ui_v2_gen', v2Model('ui_v2_gen'));
   const page = await browser.newPage();
   page.setDefaultTimeout(60000);
   await openProject(page, path);
 
-  await page.click('[data-id="migrate-open"]');
-  await page.waitForSelector('[data-id="migration-panel"]');
-  await page.click('[data-id="migrate-preview"]');
-  await page.waitForFunction(() => document.querySelector('[data-id="migrate-message"]')?.textContent?.includes('预检通过'));
-  await page.click('[data-id="migrate-commit"]');
   await page.waitForSelector('[data-id="v2-plan-panel"]', { timeout: 60000 });
   await page.waitForFunction(() => document.querySelector('[data-id="v2-stats"]')?.textContent?.includes('tasks 1'));
+  assert.equal(await page.locator('[data-id="migration-panel"]').count(), 0, '迁移面板应已删除');
 
   await page.click('[data-id="v2-preview"]');
   await page.waitForSelector('[data-id="v2-files"]');
@@ -115,7 +97,7 @@ test('v1 迁移面板 → 提交 → v2 执行计划 → 生成预览/提交', a
   await page.close();
 });
 
-test('component_binding_demo 已迁移：直接进入 v2 画布', async () => {
+test('component_binding_demo：直接进入 v2 画布', async () => {
   const path = join(work, 'component_demo');
   cpSync('examples/component_binding_demo', path, {
     recursive: true,
@@ -126,7 +108,7 @@ test('component_binding_demo 已迁移：直接进入 v2 画布', async () => {
   await openProject(page, path);
   await page.waitForSelector('[data-id="v2-plan-panel"]');
   await page.waitForFunction(() => document.querySelector('[data-id="v2-stats"]')?.textContent?.includes('tasks 1'));
-  assert.equal(await page.locator('[data-id="migrate-open"]').count(), 0, 'v2 工程不应显示迁移入口');
+  assert.equal(await page.locator('[data-id="migration-panel"]').count(), 0, '不应显示迁移面板');
   await page.close();
 });
 

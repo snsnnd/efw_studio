@@ -71,8 +71,6 @@ export interface Opened {
   path: string;
   name: string;
   model: Record<string, unknown>;
-  model_version?: number | null;
-  mode?: 'legacy' | 'v2' | 'unsupported';
   layout?: BlueprintLayout;
   layout_revision?: string;
   layout_error?: { code: string; message: string } | null;
@@ -97,7 +95,7 @@ export interface BlueprintLayout {
 export interface LayoutWarning { code: string; message: string; node_id?: string }
 export interface FileData { name: string; content: string; revision: string }
 
-// ---- 蓝图 v2：迁移、检查与生成 DTO ----
+// ---- 蓝图 v2：检查与生成 DTO ----
 export interface V2Diagnostic {
   id: string;
   code: string;
@@ -152,33 +150,8 @@ export interface BuildDiagnostic {
   source: string;
   raw: string;
 }
-export interface MigrationPreview {
-  project: string;
-  source_version: number | null;
-  model_version?: number | null;
-  changed: boolean;
-  ready: boolean;
-  token: string;
-  counts: { components_in: number; components_out: number; links_in: number; links_out: number; types: number };
-  check_ok: boolean | null;
-  candidate: Record<string, unknown> | null;
-  layout: Record<string, unknown> | null;
-  diagnostics: V2Diagnostic[];
-}
-export interface MigrationCommit {
-  project: string;
-  mode: 'apply';
-  status: 'applied' | 'already-applied' | 'noop' | 'blocked' | 'invalid';
-  operation_id: string | null;
-  token: string;
-  backup: string | null;
-  files: { path: string; sha256: string }[];
-  check_ok: boolean | null;
-  diagnostics: V2Diagnostic[];
-}
 export interface V2Check {
   api_version: number;
-  model_version: number;
   ok: boolean;
   input_fingerprint: string | null;
   semantic_hash: string | null;

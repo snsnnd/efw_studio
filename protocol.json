@@ -11,8 +11,6 @@
     "build.run",
     "service.capabilities",
     "build.doctor",
-    "project.migrate.preview",
-    "project.migrate.commit",
     "blueprint.check",
     "blueprint.save",
     "blueprint.connection.check",
@@ -110,30 +108,6 @@
       },
       "required": [
         "path"
-      ]
-    },
-    "project.migrate.preview": {
-      "params": {
-        "path": "string",
-        "context": "object",
-        "defines": "object|array"
-      },
-      "required": [
-        "path"
-      ]
-    },
-    "project.migrate.commit": {
-      "params": {
-        "path": "string",
-        "token": "string",
-        "operation_id": "string",
-        "context": "object",
-        "defines": "object|array"
-      },
-      "required": [
-        "path",
-        "token",
-        "operation_id"
       ]
     },
     "blueprint.check": {

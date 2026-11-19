@@ -1,6 +1,8 @@
 # M5 规格：Studio v2 接入（阶段一）
 
 日期：2026-11-17
+> 2026-11-19 更新：迁移功能、v1 模式与迁移面板已删除，Studio 只接受蓝图 v2。本文件保留为历史设计记录。
+
 范围：`efw_studio/studio`、`efw_studio/service.py`、`efw_studio/server.py`、`desktop/main.mjs`、`ui/**`、测试与文档。
 不包含：v2 画布编辑/蓝图保存事务、旧路径删除、打包默认示例全局切换、构建/烧录（M6/M7）。
 

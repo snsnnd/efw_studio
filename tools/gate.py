@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""仓库门禁：回归测试 + 生成类型幂等 + legacy 产物 golden 对比。
+"""仓库门禁：回归测试 + 生成类型幂等 + v2 产物 golden 对比。
 
 用法（在仓库根目录执行）：
     python tools/gate.py            # 跑门禁

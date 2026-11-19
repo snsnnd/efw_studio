@@ -44,8 +44,6 @@ class Service:
             "file.read": project.read_file,
             "file.write": self.file_write,
             "service.capabilities": studio_v2.capabilities,
-            "project.migrate.preview": studio_v2.migrate_preview,
-            "project.migrate.commit": studio_v2.migrate_commit,
             "blueprint.check": studio_v2.blueprint_check,
             "blueprint.save": studio_v2.blueprint_save,
             "blueprint.connection.check": studio_v2.connection_check,
@@ -131,7 +129,7 @@ class Service:
         kind = str(platform.get("kind") or "host")
         backend = str(build.get("backend") or ("keil" if kind == "stm32" else "host_cmake"))
         if version != 2:
-            raise ServiceError("NEEDS_MIGRATION", "v1 工程不能再用当前生成器构建；请先迁移到 v2")
+            raise ServiceError("UNSUPPORTED", "仅支持蓝图 v2 工程；旧版 v1 工程已不再支持")
         if kind == "stm32" or backend == "keil":
             raise ServiceError("UNSUPPORTED", "STM32/Keil 工程请在 Keil 中构建；Studio 不调用 Keil 工具链")
         if backend != "host_cmake":
@@ -192,7 +190,7 @@ class Service:
             kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
         encoding = locale.getpreferredencoding(False) or "utf-8"
         return subprocess.Popen(
-            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding=encoding, errors="replace", **kwargs,
         )
 

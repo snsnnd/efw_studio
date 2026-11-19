@@ -1,5 +1,7 @@
 # M3.5-d 任务清单
 
+> 2026-11-19 更新：迁移器与迁移盘点文件已删除；T5/T6 中的迁移部分仅保留历史记录。
+
 对应规格：[spec.md](file:///d:/efw_studio/docs/specs/m35d-source-index/spec.md)
 
 ## T1 工具链索引模块

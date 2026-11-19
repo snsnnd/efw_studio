@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from efw_studio.migration.dryrun import _source_paths
+from efw_studio.project import list_files
 from efw_studio.source.c_provider import collect_facts, collect_header_facts
 from efw_studio.source.snapshot import read_source_files
 from efw_studio.source.toolchain import (
@@ -102,7 +102,7 @@ class ComponentDemoIndexTest(unittest.TestCase):
     def setUp(self) -> None:
         self.root = DEMO
         self.model = json.loads((self.root / "efw.json").read_text(encoding="utf-8"))
-        self.files, diagnostics = read_source_files(self.root, _source_paths(self.root, self.model))
+        self.files, diagnostics = read_source_files(self.root, list_files(self.root, self.model, scan=True))
         self.assertEqual(diagnostics, ())
         self.context = build_context(self.model, self.root)
 
@@ -172,7 +172,7 @@ class LegacyFallbackTest(unittest.TestCase):
 class TrackerHeaderTest(unittest.TestCase):
     def test_hook_functions_are_verified_from_payload_header(self) -> None:
         model = json.loads((TRACKER / "efw.json").read_text(encoding="utf-8"))
-        files, diagnostics = read_source_files(TRACKER, _source_paths(TRACKER, model))
+        files, diagnostics = read_source_files(TRACKER, list_files(TRACKER, model, scan=True))
         self.assertEqual(diagnostics, ())
         headers = referenced_record_headers(model, files)
         self.assertIn("Core/Inc/efw_messages.h", [path for path, _ in headers])
