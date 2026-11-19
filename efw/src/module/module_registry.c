@@ -1050,6 +1050,7 @@ efw_status_t efw_module_stop_handle(efw_module_handle_t handle)
     return module_execution_end(false, s);
 }
 
+#if EFW_ENABLE_MODULE_MANUAL_POLL
 efw_status_t efw_module_poll(const char *name)
 {
     const efw_module_ops_t *ops;
@@ -1073,6 +1074,7 @@ efw_status_t efw_module_poll_handle(efw_module_handle_t handle)
     s = module_index_for_ops(ops, &index);
     return s == EFW_OK ? module_poll_at(index, false, false) : s;
 }
+#endif
 
 /* ====== 批量操作（稳定拓扑序，priority 作为独立节点的 tie-breaker） ====== */
 
@@ -1118,6 +1120,7 @@ efw_status_t efw_module_start_all(void) {
     return module_execution_end(false, first_err);
 }
 
+#if EFW_ENABLE_MODULE_MANUAL_POLL
 efw_status_t efw_module_poll_all(void) {
     efw_status_t lifecycle_status = module_require_runtime(false);
     efw_status_t first_err = EFW_OK;
@@ -1156,6 +1159,7 @@ efw_status_t efw_module_poll_all(void) {
     }
     return module_execution_end(true, first_err);
 }
+#endif
 
 #if EFW_ENABLE_SCHEDULER
 /* Roll back a partially configured bridge.  A concurrent tick can make the

@@ -273,6 +273,12 @@ plus a Scheduler-bridged Module run for 100,000 ticks, followed by repeated
 prepare/start/stop epochs. This proves stable task ownership and stop/restart on
 Host; it is not target long-run or HIL evidence.
 
+Manual Module pump symbols (`efw_module_poll`, `efw_module_poll_handle`,
+`efw_module_poll_all`) are test/benchmark compatibility only. They are guarded by
+`EFW_ENABLE_MODULE_MANUAL_POLL` (default 0) and the Host test build sets it to 1;
+production and generated builds contain none of these symbols. Scheduler bridge
+remains the only Module poll owner in the production/generated path.
+
 ### 4.4 I/O
 
 Synchronous I/O is allowed during initialization and non-real-time maintenance.

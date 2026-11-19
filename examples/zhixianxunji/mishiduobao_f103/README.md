@@ -74,11 +74,11 @@ descriptor，不再包含 `internal/scheduler.h`。
 迁移前的 `generated/efw_runtime.c/.h` 已删除，Keil 工程中也不再保留对应文件项；
 仓库只保留当前 v2 生成器输出（`efw_app.c`、`efw_slots.c`、`efw_generated.h`、
 `efw_slots.h` 及 IR/schedule 元数据）。最近的 AC6 回归构建为 0 Error(s)，
-Program Size 为 Code=56368、RO-data=1372、RW-data=96、ZI-data=10768，在
+Program Size 为 Code=56268、RO-data=1364、RW-data=96、ZI-data=10768，在
 F103C8 的 64 KiB Flash / 20 KiB RAM 范围内。该结果是编译/链接证据，不是实机
 烧录或运行时证据。
 
 尺寸说明：在同一台 Keil/AC6 上重新构建迁移前的 HEAD 源码，得到
 Code=58996、RO-data=1092、RW-data=96、ZI-data=10504；因此仓库里旧的
 `native-keil-ac6-build.log` 中 34514/846/20/6516 是更早源码/工具链的历史记录，
-不是当前基线。v2 迁移把 Code 降低了约 2.6 KiB，RO-data 和 ZI-data 略增。
+不是当前基线。v2 迁移把 Code 降低了约 2.7 KiB，RO-data 和 ZI-data 略增。

@@ -86,6 +86,10 @@ if(EFW_BUILD_CORE)
         src/module/module_registry.c
     )
     efw_apply_layer_defaults(efw_core)
+    if(EFW_BUILD_TESTS OR EFW_BUILD_BENCHMARKS)
+        # 手工 Module pump 只存在于测试/基准构建；生产/生成路径默认不编译。
+        target_compile_definitions(efw_core PUBLIC EFW_ENABLE_MODULE_MANUAL_POLL=1)
+    endif()
     if(NOT MSVC)
         target_link_libraries(efw_core PUBLIC m)
     endif()

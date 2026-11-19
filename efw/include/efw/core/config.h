@@ -94,6 +94,10 @@
 #define EFW_ENABLE_MODULE 1         /**< Module 模块生命周期开关 */
 #endif
 
+#ifndef EFW_ENABLE_MODULE_MANUAL_POLL
+#define EFW_ENABLE_MODULE_MANUAL_POLL 0 /**< 仅测试/旧式手工 pump；生产/生成路径为 0 */
+#endif
+
 #ifndef EFW_ENABLE_SENSOR
 #define EFW_ENABLE_SENSOR 1         /**< Sensor 传感器设备开关 (依赖 HAL/COMM) */
 #endif
