@@ -16,9 +16,11 @@ FROZEN_IDS = (
     "actuator.custom",
     "actuator.motor",
     "control.line",
+    "control.pid",
     "event.publisher",
     "event.subscriber",
     "event.topic",
+    "filter.moving_average",
     "hal.gpio_in",
     "input.command",
     "logic.if",
@@ -39,7 +41,6 @@ FROZEN_IDS = (
 )
 
 PRESET_IDS = (
-    "actuator.motor",
     "control.line",
     "input.command",
     "sensor.encoder",
@@ -106,6 +107,26 @@ class BuiltInRegistryTest(unittest.TestCase):
             self.assertIsNotNone(preset.binding_contract)
             self.assertFalse(preset.binding_contract.context_allowed)
         self.assertEqual(registry.get("system.action").outputs[0].name, "done")
+
+    def test_motor_exposes_signed_target_and_lifecycle_bindings(self) -> None:
+        registry, _ = load_registry()
+        motor = registry.get("actuator.motor")
+        assert motor is not None
+        self.assertEqual(motor.role, "adapter")
+        self.assertEqual(
+            [(port.name, port.channel, port.value_type, port.required) for port in motor.inputs],
+            [
+                ("run", "event", "void", False),
+                ("target", "data", "f32", False),
+            ],
+        )
+        self.assertEqual(
+            [(port.name, port.channel, port.value_type) for port in motor.outputs],
+            [("done", "event", "void")],
+        )
+        self.assertEqual(motor.binding_contract.run_returns, ("void", "status"))
+        self.assertTrue(motor.binding_contract.init_optional)
+        self.assertTrue(motor.binding_contract.stop_optional)
 
 
 class InheritanceTest(unittest.TestCase):

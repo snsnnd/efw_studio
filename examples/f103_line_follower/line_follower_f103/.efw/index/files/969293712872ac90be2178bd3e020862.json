@@ -1,0 +1,34 @@
+{
+  "decls": [],
+  "defs": [
+    {
+      "name": "ControlContext_Init",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 5,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Src/control/control_context.c",
+      "scope": "Core/Src/control",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "ControlContext_Global",
+      "ret": "ControlContext*",
+      "value_type": "unknown",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 12,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Src/control/control_context.c",
+      "scope": "Core/Src/control",
+      "preprocessor_branch": []
+    }
+  ],
+  "types": []
+}

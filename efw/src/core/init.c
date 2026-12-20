@@ -1,8 +1,8 @@
 #include "efw/efw.h"
 
-#include "internal/scheduler.h"
-#include "internal/app_runtime.h"
-#include "internal/module_registry.h"
+#include "../internal/scheduler.h"
+#include "../internal/app_runtime.h"
+#include "../internal/module_registry.h"
 
 /**
  * @brief 初始化核心框架（core 层）。

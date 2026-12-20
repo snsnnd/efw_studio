@@ -1,0 +1,150 @@
+{
+  "decls": [],
+  "defs": [
+    {
+      "name": "NMI_Handler",
+      "ret": "__NO_RETURN void",
+      "value_type": "unknown",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 70,
+      "file": "Core/Src/stm32f1xx_it.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "HardFault_Handler",
+      "ret": "__NO_RETURN void",
+      "value_type": "unknown",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 85,
+      "file": "Core/Src/stm32f1xx_it.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "MemManage_Handler",
+      "ret": "__NO_RETURN void",
+      "value_type": "unknown",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 100,
+      "file": "Core/Src/stm32f1xx_it.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "BusFault_Handler",
+      "ret": "__NO_RETURN void",
+      "value_type": "unknown",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 115,
+      "file": "Core/Src/stm32f1xx_it.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "UsageFault_Handler",
+      "ret": "__NO_RETURN void",
+      "value_type": "unknown",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 130,
+      "file": "Core/Src/stm32f1xx_it.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "SVC_Handler",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 145,
+      "file": "Core/Src/stm32f1xx_it.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "DebugMon_Handler",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 158,
+      "file": "Core/Src/stm32f1xx_it.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "PendSV_Handler",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 171,
+      "file": "Core/Src/stm32f1xx_it.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "SysTick_Handler",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 184,
+      "file": "Core/Src/stm32f1xx_it.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "DMA1_Channel2_IRQHandler",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 204,
+      "file": "Core/Src/stm32f1xx_it.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "DMA1_Channel3_IRQHandler",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 209,
+      "file": "Core/Src/stm32f1xx_it.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "USART3_IRQHandler",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 214,
+      "file": "Core/Src/stm32f1xx_it.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    }
+  ],
+  "types": []
+}

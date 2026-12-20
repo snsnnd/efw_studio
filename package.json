@@ -14,8 +14,16 @@
     "test:backend": "uv run python -m unittest discover -s tests -p 'test_*.py'",
     "test:bridge": "node --test tests/bridge.test.mjs",
     "test:ui": "node --test tests/ui.test.mjs",
+    "test:ui-v2": "node --test tests/ui-v2.test.mjs",
+    "test:ui-v2-canvas": "node --test tests/ui-v2-canvas.test.mjs",
+    "test:ui-layout": "node --test tests/ui-v2-layout.test.mjs",
+    "test:ui-navigation": "node --test tests/ui-v2-navigation.test.mjs",
     "test:ui-controller": "node --test tests/ui-v2-controller.test.mjs",
-    "test:ui-state": "node --test tests/ui-state.test.mjs"
+    "test:ui-state": "node --test tests/ui-state.test.mjs",
+    "test:ui-registry": "node --test tests/ui-registry.test.mjs",
+    "test:ui-logic": "node --test tests/ui-rpc.test.mjs tests/ui-v2-controller.test.mjs tests/ui-v2-canvas-model.test.mjs tests/ui-v2-session.test.mjs tests/ui-sessions.test.mjs tests/ui-state.test.mjs tests/ui-registry.test.mjs tests/ui-canvas-selection.test.mjs tests/ui-generated-diff.test.mjs",
+    "test:ui-all": "npm run test:ui && npm run test:ui-v2 && npm run test:ui-v2-canvas && npm run test:ui-layout && npm run test:ui-navigation && npm run test:ui-logic",
+    "test:all": "npm run typecheck && npm run test:bridge && npm run test:ui-all"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

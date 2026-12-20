@@ -1,0 +1,294 @@
+{
+  "channels": [
+    {
+      "capacity": 1,
+      "id": "line_topic",
+      "mode": "latest",
+      "name": "line_state",
+      "overflow": null,
+      "payload_type": "u8",
+      "publisher": "sensing",
+      "subscribers": [
+        "control"
+      ]
+    }
+  ],
+  "initialization": {
+    "module_order": [
+      "sensing",
+      "control"
+    ],
+    "modules": [
+      {
+        "binding_order": [
+          "line_sensor",
+          "sense_init"
+        ],
+        "module": "sensing",
+        "task_init": {
+          "entry": {
+            "node": "sense_boot",
+            "port": "init"
+          },
+          "id": "init/sensing/sense_boot",
+          "previous_captures": [],
+          "steps": [
+            {
+              "gate": {
+                "kind": "event",
+                "source": {
+                  "node": "sense_boot",
+                  "port": "init"
+                }
+              },
+              "id": "step/sense_init",
+              "inputs": [],
+              "node_id": "sense_init",
+              "op": {
+                "binding_phase": "run",
+                "kind": "call"
+              },
+              "outputs": [],
+              "success_event": {
+                "node": "sense_init",
+                "port": "done"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "binding_order": [
+          "car_init",
+          "line_control",
+          "motor"
+        ],
+        "module": "control",
+        "task_init": {
+          "entry": {
+            "node": "boot",
+            "port": "init"
+          },
+          "id": "init/control/boot",
+          "previous_captures": [],
+          "steps": [
+            {
+              "gate": {
+                "kind": "event",
+                "source": {
+                  "node": "boot",
+                  "port": "init"
+                }
+              },
+              "id": "step/car_init",
+              "inputs": [],
+              "node_id": "car_init",
+              "op": {
+                "binding_phase": "run",
+                "kind": "call"
+              },
+              "outputs": [],
+              "success_event": {
+                "node": "car_init",
+                "port": "done"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "input_fingerprint": "06f851e35427a7261c0d0df1a36bd05d5f1c65d191cce9eb565ae82ff5e58afa",
+  "resources": {
+    "channel_count": 1,
+    "context_count": 0,
+    "known_payload_bytes": 3,
+    "slot_count": 2,
+    "task_count": 2,
+    "unknown_items": []
+  },
+  "shutdown": [
+    "control/motor",
+    "control/line_control",
+    "control/car_init",
+    "sensing/sense_init",
+    "sensing/line_sensor"
+  ],
+  "task_order": [
+    "task/sensing/sense_tick",
+    "task/control/control_tick"
+  ],
+  "tasks": [
+    {
+      "config": {
+        "budget_us": 500,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 10,
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "entry": {
+        "node": "sense_tick",
+        "port": "tick"
+      },
+      "id": "task/sensing/sense_tick",
+      "inboxes": [],
+      "module": "sensing",
+      "previous_captures": [],
+      "state_regions": [],
+      "steps": [
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "sense_tick",
+              "port": "tick"
+            }
+          },
+          "id": "step/line_sensor",
+          "inputs": [],
+          "node_id": "line_sensor",
+          "op": {
+            "binding_phase": "run",
+            "kind": "call"
+          },
+          "outputs": [
+            "slot/line_sensor/mask"
+          ],
+          "success_event": {
+            "node": "line_sensor",
+            "port": "done"
+          }
+        },
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "line_sensor",
+              "port": "done"
+            }
+          },
+          "id": "step/publish_line",
+          "inputs": [
+            {
+              "port": "payload",
+              "read": "current",
+              "slot_id": "slot/line_sensor/mask"
+            }
+          ],
+          "node_id": "publish_line",
+          "op": {
+            "kind": "publish",
+            "topic_id": "line_topic"
+          },
+          "outputs": [],
+          "success_event": {
+            "node": "publish_line",
+            "port": "done"
+          }
+        }
+      ]
+    },
+    {
+      "config": {
+        "budget_us": 1000,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 10,
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "entry": {
+        "node": "control_tick",
+        "port": "tick"
+      },
+      "id": "task/control/control_tick",
+      "inboxes": [
+        {
+          "id": "inbox/subscribe_line",
+          "subscriber_id": "subscribe_line",
+          "topic_id": "line_topic"
+        }
+      ],
+      "module": "control",
+      "previous_captures": [],
+      "state_regions": [],
+      "steps": [
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "control_tick",
+              "port": "tick"
+            }
+          },
+          "id": "step/subscribe_line",
+          "inputs": [],
+          "node_id": "subscribe_line",
+          "op": {
+            "inbox_id": "inbox/subscribe_line",
+            "kind": "poll",
+            "topic_id": "line_topic"
+          },
+          "outputs": [
+            "slot/subscribe_line/payload"
+          ],
+          "success_event": {
+            "node": "subscribe_line",
+            "port": "out"
+          }
+        },
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "subscribe_line",
+              "port": "out"
+            }
+          },
+          "id": "step/line_control",
+          "inputs": [
+            {
+              "port": "mask",
+              "read": "current",
+              "slot_id": "slot/subscribe_line/payload"
+            }
+          ],
+          "node_id": "line_control",
+          "op": {
+            "binding_phase": "run",
+            "kind": "call"
+          },
+          "outputs": [],
+          "success_event": {
+            "node": "line_control",
+            "port": "done"
+          }
+        },
+        {
+          "gate": {
+            "kind": "event",
+            "source": {
+              "node": "line_control",
+              "port": "done"
+            }
+          },
+          "id": "step/motor",
+          "inputs": [],
+          "node_id": "motor",
+          "op": {
+            "binding_phase": "run",
+            "kind": "call"
+          },
+          "outputs": [],
+          "success_event": {
+            "node": "motor",
+            "port": "done"
+          }
+        }
+      ]
+    }
+  ],
+  "version": 1
+}

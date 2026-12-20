@@ -12,7 +12,7 @@
 #include "efw/logic.h"
 #include "efw/platform/platform.h"
 #if EFW_ENABLE_SCHEDULER
-#include "internal/scheduler.h"
+#include "../internal/scheduler.h"
 #endif
 #include <string.h>
 #include <stdio.h>

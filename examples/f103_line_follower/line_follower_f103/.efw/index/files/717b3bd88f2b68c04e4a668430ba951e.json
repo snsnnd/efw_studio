@@ -1,0 +1,86 @@
+{
+  "decls": [
+    {
+      "name": "LineFollower_EfwInit",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "decl",
+      "line": 5,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Inc/line_follower.h",
+      "scope": "Core/Inc",
+      "preprocessor_branch": [
+        0
+      ]
+    },
+    {
+      "name": "LineFollower_EfwUpdate",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "decl",
+      "line": 6,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Inc/line_follower.h",
+      "scope": "Core/Inc",
+      "preprocessor_branch": [
+        0
+      ]
+    },
+    {
+      "name": "LineFollower_EfwStop",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "decl",
+      "line": 7,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Inc/line_follower.h",
+      "scope": "Core/Inc",
+      "preprocessor_branch": [
+        0
+      ]
+    },
+    {
+      "name": "Motor_EfwApply",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "decl",
+      "line": 10,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Inc/line_follower.h",
+      "scope": "Core/Inc",
+      "preprocessor_branch": [
+        0
+      ]
+    },
+    {
+      "name": "Motor_EfwStop",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "decl",
+      "line": 11,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Inc/line_follower.h",
+      "scope": "Core/Inc",
+      "preprocessor_branch": [
+        0
+      ]
+    }
+  ],
+  "defs": [],
+  "types": []
+}

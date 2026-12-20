@@ -55,6 +55,17 @@ export interface ResolvedNode {
   id: Id;
   type: string;
   role: "structural" | "primitive" | "adapter" | "preset" | "native" | "algorithm";
+  execution_kind?:
+    "project_c" | "project_binding" | "runtime_algorithm" | "runtime_native" | "runtime_primitive" | "contract_only";
+  description?: string;
+  implementation?: string;
+  native?: string;
+  resource_binding?: {
+    capability: string;
+    abi: "efw.hal.v1";
+    activation: "tick" | "event";
+    resource_kind: "gpio_input" | "gpio_output" | "gpio_interrupt";
+  };
   parent?: Id;
   task_id?: string;
   init_after?: Id[];
@@ -68,6 +79,7 @@ export interface ResolvedNode {
 export interface ResolvedPort {
   name: Id;
   label: string;
+  description?: string;
   channel: "event" | "data";
   value_type: DataType | "void";
   required: boolean;

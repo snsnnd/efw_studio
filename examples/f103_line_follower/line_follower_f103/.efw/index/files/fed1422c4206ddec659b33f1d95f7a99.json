@@ -1,0 +1,142 @@
+{
+  "decls": [],
+  "defs": [
+    {
+      "name": "MX_TIM2_Init",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 32,
+      "file": "Core/Src/tim.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "MX_TIM3_Init",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 76,
+      "file": "Core/Src/tim.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "MX_TIM4_Init",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 124,
+      "file": "Core/Src/tim.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "HAL_TIM_Encoder_MspInit",
+      "ret": "void",
+      "value_type": "void",
+      "params": [
+        "TIM_HandleTypeDef*"
+      ],
+      "param_specs": [
+        {
+          "name": "arg0",
+          "type": "TIM_HandleTypeDef*",
+          "value_type": "unknown"
+        }
+      ],
+      "kind": "def",
+      "line": 168,
+      "file": "Core/Src/tim.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "HAL_TIM_PWM_MspInit",
+      "ret": "void",
+      "value_type": "void",
+      "params": [
+        "TIM_HandleTypeDef*"
+      ],
+      "param_specs": [
+        {
+          "name": "arg0",
+          "type": "TIM_HandleTypeDef*",
+          "value_type": "unknown"
+        }
+      ],
+      "kind": "def",
+      "line": 218,
+      "file": "Core/Src/tim.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "HAL_TIM_MspPostInit",
+      "ret": "void",
+      "value_type": "void",
+      "params": [
+        "TIM_HandleTypeDef*"
+      ],
+      "param_specs": [
+        {
+          "name": "arg0",
+          "type": "TIM_HandleTypeDef*",
+          "value_type": "unknown"
+        }
+      ],
+      "kind": "def",
+      "line": 233,
+      "file": "Core/Src/tim.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "HAL_TIM_Encoder_MspDeInit",
+      "ret": "void",
+      "value_type": "void",
+      "params": [
+        "TIM_HandleTypeDef*"
+      ],
+      "param_specs": [
+        {
+          "name": "arg0",
+          "type": "TIM_HandleTypeDef*",
+          "value_type": "unknown"
+        }
+      ],
+      "kind": "def",
+      "line": 260,
+      "file": "Core/Src/tim.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "HAL_TIM_PWM_MspDeInit",
+      "ret": "void",
+      "value_type": "void",
+      "params": [
+        "TIM_HandleTypeDef*"
+      ],
+      "param_specs": [
+        {
+          "name": "arg0",
+          "type": "TIM_HandleTypeDef*",
+          "value_type": "unknown"
+        }
+      ],
+      "kind": "def",
+      "line": 301,
+      "file": "Core/Src/tim.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    }
+  ],
+  "types": []
+}

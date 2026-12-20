@@ -1,0 +1,85 @@
+{
+  "decls": [],
+  "defs": [
+    {
+      "name": "LineError",
+      "ret": "int16_t",
+      "value_type": "i16",
+      "params": [
+        "uint8_t"
+      ],
+      "param_specs": [
+        {
+          "name": "mask",
+          "type": "uint8_t",
+          "value_type": "u8"
+        }
+      ],
+      "kind": "def",
+      "line": 6,
+      "variadic": false,
+      "storage": [
+        "static"
+      ],
+      "file": "Core/Src/control/line_control.c",
+      "scope": "Core/Src/control",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "ClampPwm",
+      "ret": "int16_t",
+      "value_type": "i16",
+      "params": [
+        "int32_t"
+      ],
+      "param_specs": [
+        {
+          "name": "value",
+          "type": "int32_t",
+          "value_type": "i32"
+        }
+      ],
+      "kind": "def",
+      "line": 22,
+      "variadic": false,
+      "storage": [
+        "static"
+      ],
+      "file": "Core/Src/control/line_control.c",
+      "scope": "Core/Src/control",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "LineControl_EfwUpdate",
+      "ret": "void",
+      "value_type": "void",
+      "params": [
+        "uint8_t"
+      ],
+      "param_specs": [
+        {
+          "name": "mask",
+          "type": "uint8_t",
+          "value_type": "u8"
+        }
+      ],
+      "kind": "def",
+      "line": 30,
+      "variadic": false,
+      "storage": [],
+      "efw": {
+        "function": {
+          "type": "car.line_control",
+          "label": "根据循迹掩码计算差速"
+        },
+        "properties": [],
+        "exposed": true,
+        "line": 29
+      },
+      "file": "Core/Src/control/line_control.c",
+      "scope": "Core/Src/control",
+      "preprocessor_branch": []
+    }
+  ],
+  "types": []
+}

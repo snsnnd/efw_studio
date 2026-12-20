@@ -8,14 +8,26 @@
     "project.search",
     "file.read",
     "file.write",
+    "component.list",
+    "component.check",
+    "component.save",
+    "component.delete",
     "build.run",
     "service.capabilities",
     "build.doctor",
     "blueprint.check",
+    "blueprint.resolve",
     "blueprint.save",
+    "blueprint.apply",
     "blueprint.connection.check",
     "generate.v2.preview",
-    "generate.v2.commit"
+    "generate.v2.commit",
+    "target.profiles",
+    "target.capabilities",
+    "target.inspect",
+    "target.flash.plan",
+    "target.flash",
+    "target.debug.plan"
   ],
   "signatures": {
     "project.create": {
@@ -90,6 +102,46 @@
         "rev"
       ]
     },
+    "component.list": {
+      "params": {
+        "path": "string"
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "component.check": {
+      "params": {
+        "path": "string",
+        "descriptor": "object"
+      },
+      "required": [
+        "path",
+        "descriptor"
+      ]
+    },
+    "component.save": {
+      "params": {
+        "path": "string",
+        "descriptor": "object",
+        "revision": "string"
+      },
+      "required": [
+        "path",
+        "descriptor"
+      ]
+    },
+    "component.delete": {
+      "params": {
+        "path": "string",
+        "id": "string",
+        "revision": "string"
+      },
+      "required": [
+        "path",
+        "id"
+      ]
+    },
     "build.run": {
       "params": {
         "path": "string"
@@ -118,6 +170,16 @@
         "path"
       ]
     },
+    "blueprint.resolve": {
+      "params": {
+        "path": "string",
+        "model": "object"
+      },
+      "required": [
+        "path",
+        "model"
+      ]
+    },
     "blueprint.save": {
       "params": {
         "path": "string",
@@ -130,6 +192,20 @@
         "path",
         "operation_id",
         "model",
+        "revisions"
+      ]
+    },
+    "blueprint.apply": {
+      "params": {
+        "path": "string",
+        "operation_id": "string",
+        "operations": "array",
+        "revisions": "object"
+      },
+      "required": [
+        "path",
+        "operation_id",
+        "operations",
         "revisions"
       ]
     },
@@ -170,6 +246,60 @@
         "path",
         "token",
         "operation_id"
+      ]
+    },
+    "target.profiles": {
+      "params": {},
+      "required": []
+    },
+    "target.capabilities": {
+      "params": {
+        "path": "string"
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "target.inspect": {
+      "params": {
+        "path": "string"
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "target.flash.plan": {
+      "params": {
+        "path": "string",
+        "artifact": "string",
+        "allow_unmanifested": "boolean",
+        "reason": "string"
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "target.flash": {
+      "params": {
+        "path": "string",
+        "artifact": "string",
+        "allow_destructive": "boolean",
+        "reason": "string",
+        "allow_unmanifested": "boolean"
+      },
+      "required": [
+        "path",
+        "allow_destructive",
+        "reason"
+      ]
+    },
+    "target.debug.plan": {
+      "params": {
+        "path": "string",
+        "artifact": "string"
+      },
+      "required": [
+        "path"
       ]
     }
   }

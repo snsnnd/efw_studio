@@ -20,6 +20,10 @@
   --tab-border: #252526;
 
   --border: #333333;
+  --fg-dim: #b4b4b4;
+  --fg-faint: #9d9d9d;
+  --panel-bg: #252526;
+  --focus-ring: #66b5ff;
   --input-bg: #3c3c3c;
   --input-fg: #cccccc;
   --hover-bg: #2a2d2e;
@@ -39,11 +43,23 @@
   --ok: #89d185;
   --find-match: rgba(234, 178, 0, 0.33);
 
-  /* 蓝图角色配色（照 studio 参考：写信号=绿、处理=蓝） */
+  /* Blueprint surfaces and neutral ink; channel colors remain separate. */
+  --bp-shell: #1e1e1e;
+  --bp-panel: #252526;
+  --bp-canvas: #18191b;
+  --bp-card-head: #303238;
+  --bp-grid: #333740;
+  --bp-border: #545861;
+  --bp-text: #e6e8eb;
+  --bp-muted: #b4bac4;
+  --bp-faint: #929aa6;
+  --bp-shadow: rgba(0, 0, 0, 0.24);
+
+  /* Channel and component marks. */
   --bp-out: #3fbf87;
-  --bp-proc: #4f9cf7;
+  --bp-proc: #3b82f6;
   --bp-in: #4ec9d4;
-  --bp-event: #b58bf5;
+  --bp-event: #cb3caa;
   --bp-fsm: #d9a23c;
 
   --icon-c: #519aba;
@@ -81,6 +97,10 @@
     --tab-border: #f3f3f3;
 
     --border: #e5e5e5;
+    --fg-dim: #515c6b;
+    --fg-faint: #626e7e;
+    --panel-bg: #ffffff;
+    --focus-ring: #005fb8;
     --input-bg: #ffffff;
     --input-fg: #333333;
     --hover-bg: #e8e8e8;
@@ -100,10 +120,21 @@
     --ok: #388a34;
     --find-match: rgba(255, 200, 0, 0.45);
 
+    --bp-shell: #ffffff;
+    --bp-panel: #ffffff;
+    --bp-canvas: #f5f6f8;
+    --bp-card-head: #eef0f3;
+    --bp-grid: #d6dbe3;
+    --bp-border: #a3acb9;
+    --bp-text: #242b36;
+    --bp-muted: #515c6b;
+    --bp-faint: #626e7e;
+    --bp-shadow: rgba(25, 35, 50, 0.12);
+
     --bp-out: #15803d;
     --bp-proc: #2563eb;
     --bp-in: #0e7490;
-    --bp-event: #7c3aed;
+    --bp-event: #b23b96;
     --bp-fsm: #b45309;
 
     --icon-c: #0e849c;

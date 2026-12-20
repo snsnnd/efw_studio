@@ -83,6 +83,30 @@ def loop_model() -> dict:
     }
 
 
+class ModuleOrderedTasksTest(unittest.TestCase):
+    def test_tick_order_follows_module_init_after(self) -> None:
+        model = {
+            "version": 2,
+            "name": "module_order",
+            "tick_ms": 1,
+            "platform": {"kind": "host", "profile": "host_default"},
+            "components": [
+                {"id": "z_producer", "type": "module", "source_dir": "src/z_producer"},
+                {"id": "z_tick", "type": "task.tick", "parent": "z_producer", "props": {"period_ms": 10}},
+                {"id": "a_consumer", "type": "module", "source_dir": "src/a_consumer", "init_after": ["z_producer"]},
+                {"id": "a_tick", "type": "task.tick", "parent": "a_consumer", "props": {"period_ms": 10}},
+            ],
+            "links": [],
+        }
+        plan, diagnostics, resolve_diagnostics = plan_for(model)
+        self.assertEqual((*resolve_diagnostics, *diagnostics), ())
+        self.assertEqual(
+            plan["task_order"],
+            ["task/z_producer/z_tick", "task/a_consumer/a_tick"],
+        )
+        self.assertEqual([task["module"] for task in plan["tasks"]], ["z_producer", "a_consumer"])
+
+
 class SensorDemoPlanTest(unittest.TestCase):
     def setUp(self) -> None:
         self.assertEqual(REGISTRY_DIAGNOSTICS, ())
@@ -125,9 +149,9 @@ class SensorDemoPlanTest(unittest.TestCase):
     def test_initialization_is_reverse_ordered_for_shutdown(self) -> None:
         initialization = self.plan["initialization"]
         self.assertEqual(initialization["module_order"], ["sensing"])
-        self.assertEqual(initialization["modules"][0]["binding_order"], ["output", "sensor"])
+        self.assertEqual(initialization["modules"][0]["binding_order"], ["sensor", "output"])
         self.assertIsNone(initialization["modules"][0]["task_init"])
-        self.assertEqual(self.plan["shutdown"], ["sensing/sensor", "sensing/output"])
+        self.assertEqual(self.plan["shutdown"], ["sensing/output", "sensing/sensor"])
 
     def test_resources_count_slots(self) -> None:
         self.assertEqual(

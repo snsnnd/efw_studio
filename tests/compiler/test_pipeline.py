@@ -8,7 +8,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from efw_studio.project_session import load_snapshot
+from efw_studio.project_session import load_snapshot, runtime_source_hash
 from efw_studio.compiler.api import CompileOptions, ProjectSnapshot, SourceFile
 from efw_studio.compiler.canonical import sha256_hex
 from efw_studio.compiler.codegen import _safe_relative
@@ -74,7 +74,19 @@ class CheckProjectTest(unittest.TestCase):
         self.assertEqual(len(result.input_fingerprint), 64)
         self.assertNotEqual(result.request_hash, result.semantic_hash)
 
-    def test_optimize_slots_is_rejected(self) -> None:
+    def test_registry_hash_changes_fingerprint(self) -> None:
+        baseline = check_project(snapshot())
+        changed_registry = replace(REGISTRY, hash="f" * 64)
+        changed = check_project(replace(snapshot(), registry=changed_registry))
+        self.assertTrue(baseline.ok)
+        self.assertTrue(changed.ok)
+        self.assertNotEqual(baseline.input_fingerprint, changed.input_fingerprint)
+
+    def test_runtime_source_hash_is_available(self) -> None:
+        value = runtime_source_hash()
+        self.assertEqual(len(value), 64)
+        self.assertNotEqual(value, "0" * 64)
+
         result = check_project(snapshot(), CompileOptions(optimize_slots=True))
         self.assertFalse(result.ok)
         self.assertEqual({item.reason for item in result.diagnostics}, {"optimize-slots"})
@@ -169,6 +181,20 @@ class CompileProjectTest(unittest.TestCase):
         self.assertNotIn("efw_component_startup", app)
         self.assertNotIn("efw_scheduler_tick", app)
 
+    def test_display_label_does_not_change_semantics_or_artifacts(self) -> None:
+        labeled = fixture()
+        sensor = next(item for item in labeled["components"] if item["id"] == "sensor")
+        sensor["label"] = "温度传感器"
+        base = compile_project(snapshot())
+        changed = compile_project(snapshot(labeled))
+        self.assertTrue(base.ok)
+        self.assertTrue(changed.ok)
+        self.assertEqual(base.input_fingerprint, changed.input_fingerprint)
+        self.assertEqual(
+            [(item.name, item.sha256) for item in base.artifacts],
+            [(item.name, item.sha256) for item in changed.artifacts],
+        )
+
     def test_user_main_omits_generated_entry(self) -> None:
         base = snapshot()
         inputs = build_inputs_for(base)
@@ -181,7 +207,15 @@ class CompileProjectTest(unittest.TestCase):
         cmake = next(item.content for item in result.artifacts if item.name == "generated/CMakeLists.txt")
         self.assertNotIn("efw_host_main.c", cmake)
 
-    def test_build_path_guard_rejects_cmake_metacharacters(self) -> None:
+    def test_generated_cmake_has_cross_platform_host_flags(self) -> None:
+        result = compile_project(snapshot())
+        self.assertTrue(result.ok, msg="\n".join(item.message for item in result.diagnostics))
+        cmake = next(item.content for item in result.artifacts if item.name == "generated/CMakeLists.txt")
+        self.assertIn("target_compile_options(sensor_demo PRIVATE /utf-8 /experimental:c11atomics)", cmake)
+        self.assertIn("if(MSVC)", cmake)
+        self.assertIn("target_link_libraries(sensor_demo PRIVATE m)", cmake)
+        self.assertIn("else()", cmake)
+
         self.assertTrue(_safe_relative("src/a.c"))
         for bad in ("", "../outside", "C:/abs", "/abs", "src\\win", "src;x", 'src"x', "src$x", "src\nx"):
             self.assertFalse(_safe_relative(bad), bad)

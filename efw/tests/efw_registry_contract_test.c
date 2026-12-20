@@ -107,7 +107,7 @@ static efw_status_t state_enter_fails(void *ctx)
 }
 
 static const efw_hal_ops_t registry_hal = {
-    { "registry_hal", EFW_IO_KIND_HAL, 0 },
+    .base = { "registry_hal", EFW_IO_KIND_HAL, 0 },
     EFW_HAL_GPIO,
     0u,
     0,
@@ -118,7 +118,7 @@ static const efw_hal_ops_t registry_hal = {
 };
 
 static const efw_hal_ops_t registry_hal_second = {
-    { "registry_hal_second", EFW_IO_KIND_HAL, 0 },
+    .base = { "registry_hal_second", EFW_IO_KIND_HAL, 0 },
     EFW_HAL_GPIO,
     1u,
     0,

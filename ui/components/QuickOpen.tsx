@@ -14,7 +14,11 @@ export function QuickOpen({ mode, files, projectName, onOpenFile, onGotoLine, on
   const [sel, setSel] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => { inputRef.current?.focus(); }, []);
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    inputRef.current?.focus();
+    return () => previous?.focus?.();
+  }, []);
 
   const gotoMode = mode === 'goto' || query.startsWith(':');
   const lineValue = Number(query.replace(/^:/, '').trim());

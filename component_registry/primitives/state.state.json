@@ -4,11 +4,38 @@
   "role": "primitive",
   "label": "状态",
   "category": "状态机",
-  "inputs": [{ "name": "enter", "channel": "event", "value_type": "void", "label": "进入" }],
-  "outputs": [{ "name": "run", "channel": "event", "value_type": "void", "label": "当前状态" }],
-  "props": [
-    { "name": "machine", "kind": "text", "label": "状态组", "default": "" },
-    { "name": "initial", "kind": "bool", "label": "初始状态", "default": false }
+  "inputs": [
+    {
+      "name": "enter",
+      "channel": "event",
+      "value_type": "void",
+      "label": "进入",
+      "description": "状态迁移时进入该状态。"
+    }
   ],
-  "port_policy": "fixed"
+  "outputs": [
+    {
+      "name": "run",
+      "channel": "event",
+      "value_type": "void",
+      "label": "当前状态",
+      "description": "当前状态每次释放时发出。"
+    }
+  ],
+  "props": [
+    {
+      "name": "machine",
+      "kind": "text",
+      "label": "状态组",
+      "default": ""
+    },
+    {
+      "name": "initial",
+      "kind": "bool",
+      "label": "初始状态",
+      "default": false
+    }
+  ],
+  "port_policy": "fixed",
+  "description": "状态机中的一个状态；进入后按状态组规则释放执行。"
 }

@@ -1,6 +1,7 @@
 # EFW Studio 架构文档
 
 > 版本：0.2（v2 蓝图、编译器与生成）
+> 2026-11-23 补充：现行系统全貌、用法与审查结论请从 [文档库](README.md) 进入；本文保留跨阶段设计细节，不作为所有目标能力已实现的承诺。
 > 配套文档：`docs/designs/blueprint-v2.md`（蓝图 v2 契约）、`schemas/`（结构定义）
 > 本文回答三个问题：**系统由哪些部分组成、数据如何流动、哪些规则是不可动摇的。**
 
@@ -10,7 +11,7 @@
 
 为嵌入式 C 应用做的**本地优先最小编辑器**：打开 EFW 项目 → 浏览/编辑 `efw.json` 与 `src/`、`board/` 下的 C/H 源码 → 保存（带冲突保护）→ 查看诊断。
 
-界面仿 VS Code 布局（活动栏 / 资源管理器 / Tab 编辑器 / 底部面板 / 状态栏），但第一阶段只实现编辑器一条最小链路，不做生成、构建、调试、蓝图、命令面板（见 §8 扩展点）。
+界面采用活动栏 / 资源管理器 / Tab 编辑器 / 底部面板 / 状态栏布局。当前支持蓝图编辑、显式语义检查、生成预览/提交与 Host CMake 构建；CLI 还提供 Host 运行与工程导出。通用 STM32/Keil 最终构建仍在外部工程完成，G431 standalone 则有专用 Make Build Provider；后者不代表蓝图生成或所有 STM32 目标已经闭环。图形调试与通用目标运行仍受限，详见 [目标平台](handbook/03-target-platform.md)。
 
 ## 2. 技术选型（已定）
 
@@ -44,7 +45,7 @@
                 └───────────────┬───────────────┘
                      stdio JSON Lines
 ┌───────────────────────────────▼───────────────────────────────┐
-│  Python Service（stdio 进程，纯标准库）                        │
+│  Python Service（stdio 进程，依赖见 pyproject.toml）                        │
 │  server.py 行循环 + id 配对                                    │
 │  service.py 方法白名单调度                                     │
 │  project.py 项目 CRUD / 文件读写 / revision / analyze          │
@@ -57,7 +58,7 @@
 
 **核心原则**
 
-1. **Python Service 是唯一权威**：文件内容、revision、诊断都只从它来。React 不直接读磁盘、不自行推导业务语义，一切经 `call()`。
+1. **UI 通过 Python 业务层访问工程事实**：文件内容、revision 和业务诊断从公共 project/compiler/studio 能力产生。React 不直接读磁盘，不自行推导执行语义；CLI 可直接调用同一公共模块或 Service，不要求所有本地调用先经过 stdio。
 2. **协议与传输解耦**：`rpc.ts` 是唯一通信入口，浏览器走 `/rpc`+`/events`，Electron 走 IPC；两边传输层实现同一份语义（id 配对、超时、事件转发），界面代码零改动。
 3. **白名单而非黑名单**：方法表（Service 调度表、Electron `ipcMain.handle`）只列允许的方法，未知方法一律拒绝。
 4. **安全默认**：路径一律过 `safe_path`，写盘一律原子替换，保存一律先比对 revision。
@@ -76,7 +77,7 @@
 
 ### 4.2 方法表（当前 Service）
 
-> 方法清单和参数形状由 `efw_studio/protocol.py` 定义，`tools/gen_protocol.py` 生成根目录 `protocol.json`（含 `methods` 与 `signatures`）；Service 调度表、Electron 白名单和 RPC 参数校验都读取同一份定义，并由门禁校验同步。
+> 方法清单和参数形状由 `efw_studio/protocol.py` 定义，`tools/gen_protocol.py` 生成根目录 `protocol.json`（含 `methods` 与 `signatures`）；Service 调度表、Electron 白名单和 RPC 参数校验都读取同一份定义，并由门禁校验同步。下表是核心方法摘要，不是完整清单；还包括 component、blueprint.resolve/apply 和 target 系列，完整边界见 [服务与工程状态](handbook/05-service-and-project-state.md)。
 
 | 方法 | 参数 | 结果 |
 | --- | --- | --- |
@@ -87,11 +88,11 @@
 | `project.search` | `path`, `query`, `regex?`, `case_sensitive?` | `{files: [{name, matches: [{line, col, len, text}]}], total, truncated}`；范围 = `efw.json` + `src/`、`board/` 全部源码，逐行匹配；默认大小写不敏感的字面量搜索；单文件 50 条、全项目 500 条封顶（`truncated` 标记） |
 | `service.capabilities` | `{}` | `{api_version:2, project_versions:[2], v2_generate, methods}`；供 UI 能力探测 |
 | `blueprint.check` | `path` | 仅 v2：`{ok, input_fingerprint, semantic_hash, diagnostics, resolved, plan}`；无写盘 |
-| `blueprint.save` | `path`, `operation_id`, `model`, `layout?`, `revisions` | 双文件 revision 校验与 journal 事务；未知字段原样保存；返回新 revision 与保存后分析；分析失败不回滚文件 |
-| `blueprint.connection.check` | `path`, `from_node`, `from_port`, `to_node`, `to_port`, `channel?`, `model?`, `id?` | 仅 v2：候选连线经编译器解析；返回 `{ok, channel, link, from, to, diagnostics}`，只含相对基线新增诊断，不写盘 |
+| `blueprint.save` | `path`, `operation_id`, `model`, `layout?`, `revisions` | 双文件 revision 校验与 journal 事务；允许未完成草稿，保留未知字段；返回保存确认与新 revision，不自动进行完整语义检查 |
+| `blueprint.connection.check` | `path`, `from_node`, `from_port`, `to_node`, `to_port`, `channel?`, `model?`, `id?` | 仅 v2：候选连线经编辑期局部解析校验；返回 `{ok, channel, link, from, to, diagnostics}`，不要求全图语义完整，不写盘 |
 | `generate.v2.preview` | `path` | v2 编译预览：`{ok, token, files:[{name,sha256,content}], diagnostics}`；失败零文件零 token |
 | `generate.v2.commit` | `path`, `token`, `operation_id` | 重新编译并校验 token 后原子写入 `generated/`；`.efw/generations/` 幂等记录，失败恢复旧字节 |
-| `build.run` | `path` | `{session}` 立即返回；仅 Host v2；cmake 配置+构建子进程，日志经事件流实时推送：`build.start{path,session,backend,stage}` / `build.log{path,session,text}` / `build.stage{path,session,stage}` / `build.diagnostics{path,session,backend,diagnostics,summary}` / `build.done{path,session,ok,code,backend,diagnostics,summary,duration_ms}`；编译器/CMake/链接器输出解析为项目相对路径的结构化诊断；`efw.lock` 存在且指纹过期 → `STALE_GENERATED`；v1 → `UNSUPPORTED`；已有构建进行中 → `CONFLICT`；无 `generated/CMakeLists.txt` → `NOT_FOUND`；缺工具链 → `TOOLING`；STM32/Keil → `UNSUPPORTED` |
+| `build.run` | `path` | `{session}` 立即返回；按已解析 Target Backend 编排 Host CMake 或专用 G431 Make 构建，过程通过 `build.start/log/stage/diagnostics/done` 事件报告，诊断携带工程路径与会话身份。Host 管理生成物时检查 `efw.lock`、输入指纹和产物摘要；G431 `external_project=true` 路径由外部工程拥有构建输入，不要求蓝图生成物。通用 Keil 后端不执行最终构建。构建成功与 release eligibility、硬件验证是不同结论，见 [目标平台](handbook/03-target-platform.md) |
 | `build.doctor` | `path` | 不写盘的构建体检：模型版本、backend、cmake/编译器、EFW 源码、`efw.lock`/生成物指纹，以及 STM32 的 UV4、armclang/AC6、Target、DFP、Keil 源文件与 include 接入；返回 `{ok, platform{project_file,target,compiler}, tools{uv4,armclang,keil_packs}, checks, diagnostics}` |
 | `file.read` | `path`, `name` | `{name, content, revision}`；`revision = sha256(content)[:12]` |
 | `file.write` | `path`, `name`, `content`, `rev` | 三态：目标不存在且 `rev==''` → 创建；`rev` 匹配磁盘 → 原子覆盖；否则 `CONFLICT`。返回同 `file.read` |
@@ -217,6 +218,19 @@ efw_studio/
 | `links[]` | `{id, kind, channel, from, to, read?, priority?}` | `from`/`to` 为 `{node, port}`；端口方向、channel、value_type 与层级由编译器 `resolve` 校验 |
 
 - 组件 id 与 link id 由 UI/事务层生成并保持稳定；`layout.json` 只保存坐标与视图，不参与检查/生成。
+
+### 6.9 Target Platform provenance 与烧录边界
+
+- 构建进程返回成功只表示编译命令完成；G431 的 `release_eligible` 还必须由 ELF/BIN/HEX 与只读 protected `release.sha256` 的比较决定。
+- G431 Provider 输出 source fingerprint、Artifact size/SHA-256、manifest comparison 和 `verified`/`candidate` 状态；`candidate` 不能被当作 release。
+- `target.flash.plan`/`target.flash` 在 pyOCD 探针发现之前执行 release gate。manifest 缺失、无效或不匹配时直接 `blocked`，不会访问硬件。
+- Flash 仍要求显式 destructive authorization；candidate 镜像还需要独立的 `allow_unmanifested` 和非空 reason。任何审计或构建路径都不自动修改 `release.sha256`。
+- provenance/audit 是软件证据，不能替代 G431 的 SWD readback、UART capture 或其他 HIL 证据。
+- standalone external project 通过 `external_project=true` 声明由 CubeMX/Makefile 拥有源码和构建边界；Studio 可编排其 Provider，但不要求生成 `generated/`、`efw.lock` 或修改 `.ioc`/vendor 输出。
+- G431 standalone 使用 EFW 的目标资源 profile：Scheduler 默认保留 4 个静态任务槽位；普通镜像注册 1 个任务，watchdog 测试镜像注册 2 个任务，LCD 诊断镜像注册 3 个任务，LiteTune 路径不注册普通 Console 任务。G431 profile 同时将 HAL 注册表设为 4 个槽位、依赖边池设为 8 条；`EFW_ERROR_HISTORY_SIZE` 暂保持通用默认 4，只有审计矩阵验证了 2 条历史在软件上可链接，尚未证明它满足现场诊断留存需求。显式 `EFW_MAX_*` 定义仍可覆盖，其他平台默认容量不变。
+- G431 RAM 审计使用 `tools/audit_g431_ram.py` 的隔离矩阵：每个容量变体写入独立 `.audit/g431-ram/<case>/`，只通过命令行 `DEFINES` 覆盖 EFW 容量，不改动 CubeMX/Core/Drivers、Makefile 或 `release.sha256`。矩阵同时编译普通、watchdog、LCD 和 LiteTune 软件镜像，并在运行前检查 3 个 HAL 注册点与各变体的任务注册契约；报告同时记录 Makefile 使用的经典 `arm-none-eabi-size` `data+bss` gate、section 级 `.data + .bss`、`.noinit`、`_end` 到 `_estack` 的静态间隙及最终链接 RAM 符号。GNU `size` 的经典 `bss` 汇总会包含 linker `.noinit` NOLOAD 段；可选的 `--min-physical-stack-gap` 只检查物理 linker 间隙，不代表运行时栈高水位。
+- EFW host 的 `efw_scheduler_capacity_test` 与 `efw_dependency_test` 覆盖静态池满容量后的 `EFW_ERR_FULL` 边界；它们证明拒绝越界注册，但不替代目标板运行时的栈高水位测量。
+- 当前普通 G431 镜像的 Makefile RAM gate 为 `5980 B / 8192 B`；section 级 `.data + .bss + .noinit` 静态占用为 `5972 B`，链接器 `_end` 到 `_estack` 尚有 `26792 B`。经典 gate、section 统计和物理 RAM 间隙分别表示不同层次的证据，不得混为一个“可用栈”结论。
 - 语义检查、调度排序与代码生成统一走 `efw_studio/compiler`；Studio 不再有第二套模型读取器或生成器。
 
 ### 6.9 架构图：components + links（Qt 方案的组件模型）
@@ -261,7 +275,7 @@ efw_studio/
 - **编辑器 Tab**：文件图标 + 文件名 + 未保存圆点/悬停关闭；关闭未保存 Tab 先 `confirm`；`Ctrl/Cmd+S` 保存、`Ctrl/Cmd+W` 关闭；活动 Tab 顶部 1px 白线。**固定"蓝图"页签**（图表图标，永远在 Tab 栏最左）：efw.json 的 Qt 工作台式自定义编辑器——
   - **组件图**：左侧可搜索/折叠的语义组件面板，中央无限 SVG 画布，右侧属性面板；组件卡片支持拖动、缩放、平移、端口连线和 data/event 两种边；卡片会按端口文本自适应宽度并换行，槽位默认按连接目标纵坐标排序，也可在属性面板用 `input_order`/`output_order`（逗号分隔端口名）固定顺序；模块子蓝图内的 publisher/subscriber 会自动投影为上层模块槽位，跨模块事件必须经 topic 总线；状态机及其状态/分支节点不再切换子页面，直接在所属画布同层编辑。
   - **函数绑定**：先创建 `sensor.custom`、`processor.custom` 或 `actuator.custom` 等语义卡片，再从当前蓝图作用域选择函数：主蓝图只显示 `src/`、`board/` 根目录函数，模块只显示自身 `source_dir` 及子目录函数；签名解析结果刷新参数槽、返回类型提示、源码文件/行号与属性摘要。`task.init`/`task.tick` 只负责产生目标平台调度事件，不绑定 C 函数。
-  - 蓝图编辑模型草稿，保存 = 序列化 `components/links` 与基础元数据 → `blueprint.save` 事务 → 自动 `blueprint.check`；efw.json 文本 Tab 有未保存修改时蓝图**锁定**（防两处草稿互踩）。
+  - 蓝图由 `BlueprintSession` 拥有模型/布局草稿及写队列，保存经 `blueprint.save/apply`，不自动完整检查；端口展示经编辑期 resolve，完整 `blueprint.check` 由用户显式触发。`efw.json`、`layout.json` 和生成物作为只读文档查看，源码草稿由 `TextDocuments` 单独拥有，避免双写模型。
   - 愿景对齐（可视化架构对话）：Design View 与 Runtime View 是同一张图——当前这套盒子/节点/走线就是 Runtime 高亮（状态点亮、连线频率、断流告警）的宿主；先落地条件已留好（蓝图 v2 模型、事件流通道）。
 - **面包屑**：`项目名 › src › app.c`。
 - **编辑区**：只有 Monaco，观感照 VS Code（14px、minimap、行高亮、不自动换行）。`.c/.h` 用 `c` 模式（复用 cpp 的 conf/monarch，需 `monaco-language.d.ts` 声明），`efw.json` 用 `json` 模式；深浅色跟随系统。
@@ -315,7 +329,7 @@ tests/bridge.test.mjs       node --test：对真实 stdio 服务做 HTTP/SSE 往
 
 ### 8.2 环境约定（实测过的坑，直接照做）
 
-- 环境：WSL；node v24.11.1 / npm 11.6.2 / uv 0.11.17 在 PATH；Python 用 `uv run`（uv 管理 3.12，`requires-python = ">=3.10"`，纯标准库）。
+- 环境示例：WSL；Node/npm、uv 与 CMake/编译器需在对应运行环境可用。Python 用 `uv run` 管理，`requires-python = ">=3.10"`；依赖包括 jsonschema、pycparser、rfc8785 等，以 `pyproject.toml` 和锁文件为准，不是纯标准库应用。
 - `/mnt/d` 是 Windows 挂载盘，I/O 慢，命令给足超时。
 - **Vite watch**：挂载盘收不到 inotify 事件，热更新会静默失效 → `usePolling: true` + `interval: 1200`，同时 `ignored` 掉 `node_modules / dist / .venv / __pycache__ / .git`，否则每轮 stat 上万文件。
 - **Vite 预优化**：`optimizeDeps.include` 预列 `@monaco-editor/react`、`monaco-editor/esm/vs/editor/editor.api`、`monaco-editor/esm/vs/basic-languages/cpp/cpp.js`，避免首次打开源码整页重载。
@@ -339,7 +353,7 @@ npm run build                                                # tsc + vite build
 ## 9. 扩展点（为后续阶段预留，第一阶段不实现）
 
 1. **事件通道已通**：`/events` SSE 与 Electron `webContents.send('efw:event')` 已就绪，后续生成/调试的事件流直接往里写。
-2. **方法表可扩展**：`generate.preview/commit`、`debug.*` 只需在 Service 调度表 + Electron 白名单各加一行，协议不变。
+2. **方法表可扩展**：先修改 `protocol.py`、接入公共业务与 Service 分发，再生成 `protocol.json`，由传输层消费同一份白名单；不能在 Electron 单独手加另一份能力定义。
 3. ~~**诊断可跳转**~~（已实现）：C 签名诊断带 `file`/`line`，问题面板点击跳转 + Monaco marker 已打通（§6.6、§7）。
 4. **活动栏可扩展**：蓝图/调试/生成页复用 Shell、RPC、Problems/Output，不动布局。
 5. **草稿持久化**：`rev==''` 的未保存草稿协议语义已成立，后续加 localStorage 持久化与冲突恢复。

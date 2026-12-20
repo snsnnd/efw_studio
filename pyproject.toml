@@ -15,5 +15,12 @@ dev = [
     "datamodel-code-generator>=0.26",
 ]
 
-[tool.uv]
-package = false
+[project.scripts]
+efw = "efw_studio.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["efw_studio*"]

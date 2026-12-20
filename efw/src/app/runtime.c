@@ -8,10 +8,10 @@
 #include "efw/efw.h"
 
 #include "efw/core/execution_guard.h"
-#include "internal/app_runtime.h"
-#include "internal/module_registry.h"
-#include "internal/registry.h"
-#include "internal/scheduler.h"
+#include "../internal/app_runtime.h"
+#include "../internal/module_registry.h"
+#include "../internal/registry.h"
+#include "../internal/scheduler.h"
 
 #include <stdatomic.h>
 

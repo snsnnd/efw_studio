@@ -13,7 +13,7 @@
 #include "efw/comm/comm.h"
 #include "efw/device_base.h"
 #include "efw/hal/hal.h"
-#include "internal/device_internal.h"
+#include "../internal/device_internal.h"
 
 #if EFW_ENABLE_SENSOR || EFW_ENABLE_ACTUATOR
 

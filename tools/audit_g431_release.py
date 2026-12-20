@@ -10,13 +10,19 @@ and artifact hashes so a manifest mismatch is not mistaken for a release.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
 from pathlib import Path
+
+from efw_studio.platform.provenance import (
+    g431_source_files,
+    parse_sha256_manifest,
+    sha256_file,
+    source_fingerprint as fingerprint_files,
+)
 
 
 TARGET_REL = Path("examples/stm32_g431_cmd_demo")
@@ -26,11 +32,7 @@ MAKE_ASSIGNMENT = re.compile(r"^(?P<name>DEFINES|CFLAGS|LDFLAGS)\s*[:?+]?=\s*(?P
 
 
 def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    return sha256_file(path)
 
 
 def run(command: list[str], cwd: Path, *, capture: bool = True) -> subprocess.CompletedProcess[str]:
@@ -45,40 +47,15 @@ def run(command: list[str], cwd: Path, *, capture: bool = True) -> subprocess.Co
 
 
 def parse_manifest(path: Path) -> dict[str, str]:
-    records: dict[str, str] = {}
-    for line_number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        fields = line.split(maxsplit=1)
-        if len(fields) != 2 or not re.fullmatch(r"[0-9a-fA-F]{64}", fields[0]):
-            raise ValueError(f"invalid manifest record at {path}:{line_number}")
-        records[fields[1].lstrip("*")] = fields[0].lower()
-    if not records:
-        raise ValueError(f"empty manifest: {path}")
-    return records
+    return parse_sha256_manifest(path)
 
 
 def source_files(root: Path, target: Path) -> list[Path]:
-    files = [target / "Makefile", target / "STM32G431RBT6.ld", target / "stm32g4xx_hal_conf.h"]
-    files.extend(sorted((target / "Core").rglob("*")))
-    files.extend(sorted((target / "Drivers").rglob("*")))
-    files.extend(sorted((root / "efw" / "include").rglob("*")))
-    files.extend(sorted((root / "efw" / "src").rglob("*")))
-    return [path for path in files if path.is_file()]
+    return g431_source_files(root, target)
 
 
 def source_fingerprint(root: Path, target: Path) -> tuple[str, int]:
-    digest = hashlib.sha256()
-    files = source_files(root, target)
-    for path in files:
-        relative = path.relative_to(root).as_posix().encode("utf-8")
-        digest.update(len(relative).to_bytes(4, "big"))
-        digest.update(relative)
-        data = path.read_bytes()
-        digest.update(len(data).to_bytes(8, "big"))
-        digest.update(data)
-    return digest.hexdigest(), len(files)
+    return fingerprint_files(root, source_files(root, target))
 
 
 def expanded_flags(target: Path, build_dir: Path) -> dict[str, str]:
@@ -120,6 +97,13 @@ def main() -> int:
     build_dir = build_dir.resolve()
     manifest = args.manifest if args.manifest.is_absolute() else root / args.manifest
     manifest = manifest.resolve()
+    for option_name, output in (("--write-candidate", args.write_candidate), ("--json-report", args.json_report)):
+        if output is None:
+            continue
+        resolved_output = output if output.is_absolute() else root / output
+        if resolved_output.resolve() == manifest:
+            print(f"G431 release audit: {option_name} cannot overwrite protected manifest {manifest}", file=sys.stderr)
+            return 1
 
     build_dir.mkdir(parents=True, exist_ok=True)
     command = [

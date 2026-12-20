@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://efw.studio/schemas/component.schema.json",
   "title": "ComponentDescriptor",
-  "description": "组件描述符 v1（component_registry/**/*.json）。声明契约，不保存项目函数名，也不注入可执行代码。",
+  "description": "组件描述符 v1（component_registry/**/*.json）。声明契约与受控实现入口，不注入可执行代码。",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "id", "role", "label", "inputs", "outputs", "props", "port_policy"],
@@ -16,6 +16,7 @@
       "enum": ["structural", "primitive", "adapter", "preset", "native", "algorithm"]
     },
     "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "description": { "type": "string", "maxLength": 240 },
     "category": { "type": "string", "minLength": 1, "maxLength": 64 },
     "extends": {
       "type": "string",
@@ -23,6 +24,11 @@
     },
     "native": { "type": "string", "minLength": 1, "maxLength": 64 },
     "implementation": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "implementation_ref": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+      "description": "引用受信任的 EFW 实现；仅工程组件可使用此字段"
+    },
     "inputs": {
       "type": "array",
       "maxItems": 17,
@@ -39,9 +45,21 @@
       "items": { "$ref": "#/$defs/propDescriptor" }
     },
     "port_policy": { "enum": ["instance_data", "fixed"] },
-    "binding_contract": { "$ref": "#/$defs/bindingContract" }
+    "binding_contract": { "$ref": "#/$defs/bindingContract" },
+    "execution": { "$ref": "#/$defs/execution" },
+    "resource_binding": { "$ref": "#/$defs/resourceBinding" }
   },
   "allOf": [
+    {
+      "if": { "required": ["execution"] },
+      "then": { "properties": { "role": { "const": "adapter" } } }
+    },
+    {
+      "if": { "properties": { "role": { "const": "native" } } },
+      "then": {
+        "required": ["native", "resource_binding"]
+      }
+    },
     {
       "not": { "required": ["extends", "native"] }
     },
@@ -71,6 +89,22 @@
       "then": { "required": ["extends"] }
     },
     {
+      "not": { "required": ["implementation", "implementation_ref"] }
+    },
+    {
+      "if": { "required": ["implementation_ref"] },
+      "then": { "properties": { "role": { "const": "algorithm" } } }
+    },
+    {
+      "if": { "properties": { "role": { "const": "algorithm" } } },
+      "then": {
+        "anyOf": [
+          { "required": ["implementation"] },
+          { "required": ["implementation_ref"] }
+        ]
+      }
+    },
+    {
       "if": { "required": ["extends"] },
       "then": { "properties": { "role": { "const": "preset" } } }
     }
@@ -96,6 +130,7 @@
       "properties": {
         "name": { "$ref": "#/$defs/id" },
         "label": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 240 },
         "channel": { "enum": ["event", "data"] },
         "value_type": {
           "oneOf": [{ "$ref": "#/$defs/dataType" }, { "const": "void" }]
@@ -122,6 +157,137 @@
           "maxItems": 32,
           "items": { "type": "string", "maxLength": 64 }
         }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "abi", "sources", "entrypoints"],
+      "properties": {
+        "kind": { "const": "project_c" },
+        "abi": { "const": "efw.binding.v1" },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/projectPath" }
+        },
+        "headers": {
+          "type": "array",
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/projectPath" }
+        },
+        "entrypoints": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["run"],
+          "properties": {
+            "init": { "$ref": "#/$defs/executionEntrypoint" },
+            "run": { "$ref": "#/$defs/executionEntrypoint" },
+            "stop": { "$ref": "#/$defs/executionEntrypoint" }
+          }
+        }
+      }
+    },
+    "executionEntrypoint": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["function", "args", "returns"],
+          "properties": {
+            "function": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+            "args": {
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["param", "source"],
+                "properties": {
+                  "param": { "type": "integer", "minimum": 0, "maximum": 31 },
+                  "source": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["kind"],
+                        "properties": { "kind": { "const": "context" } }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["kind", "name"],
+                        "properties": {
+                          "kind": { "enum": ["prop", "port"] },
+                          "name": { "$ref": "#/$defs/id" }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["kind", "port"],
+                        "properties": {
+                          "kind": { "const": "output" },
+                          "port": { "$ref": "#/$defs/id" }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "returns": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["kind"],
+                  "properties": { "kind": { "const": "void" } }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["kind"],
+                  "properties": { "kind": { "const": "status" } }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["kind", "port"],
+                  "properties": {
+                    "kind": { "const": "value" },
+                    "port": { "$ref": "#/$defs/id" }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "projectPath": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 240,
+      "pattern": "^(src|board)/[A-Za-z0-9_./-]+$"
+    },
+    "resourceBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["capability", "abi", "activation", "resource_kind"],
+      "properties": {
+        "capability": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+        },
+        "abi": { "const": "efw.hal.v1" },
+        "activation": { "enum": ["tick", "event"] },
+        "resource_kind": { "enum": ["gpio_input", "gpio_output", "gpio_interrupt"] }
       }
     },
     "bindingContract": {

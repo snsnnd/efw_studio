@@ -1,0 +1,74 @@
+{
+  "decls": [],
+  "defs": [
+    {
+      "name": "LineActive",
+      "ret": "uint8_t",
+      "value_type": "u8",
+      "params": [
+        "GPIO_TypeDef*",
+        "uint16_t"
+      ],
+      "param_specs": [
+        {
+          "name": "arg0",
+          "type": "GPIO_TypeDef*",
+          "value_type": "unknown"
+        },
+        {
+          "name": "pin",
+          "type": "uint16_t",
+          "value_type": "u16"
+        }
+      ],
+      "kind": "def",
+      "line": 6,
+      "file": "Core/Src/sensing/line_sensor.c",
+      "scope": "Core/Src/sensing",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "LineSensor_EfwInit",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 12,
+      "efw": {
+        "function": {
+          "type": "system.action",
+          "label": "初始化循迹模块"
+        },
+        "properties": [],
+        "exposed": true,
+        "line": 11
+      },
+      "file": "Core/Src/sensing/line_sensor.c",
+      "scope": "Core/Src/sensing",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "LineSensor_EfwUpdate",
+      "ret": "uint8_t",
+      "value_type": "u8",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 18,
+      "efw": {
+        "function": {
+          "type": "car.line_sensor",
+          "label": "采样六路循迹"
+        },
+        "properties": [],
+        "exposed": true,
+        "line": 17
+      },
+      "file": "Core/Src/sensing/line_sensor.c",
+      "scope": "Core/Src/sensing",
+      "preprocessor_branch": []
+    }
+  ],
+  "types": []
+}

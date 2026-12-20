@@ -1,0 +1,20 @@
+{
+  "decls": [
+    {
+      "name": "Error_Handler",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "decl",
+      "line": 53,
+      "file": "Core/Inc/main.h",
+      "scope": "Core/Inc",
+      "preprocessor_branch": [
+        0
+      ]
+    }
+  ],
+  "defs": [],
+  "types": []
+}

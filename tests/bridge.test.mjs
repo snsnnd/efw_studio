@@ -132,6 +132,40 @@ test('写入 v2 模型后 blueprint.check 与 connection.check', async () => {
   assert.equal(link.result.channel, 'event');
 });
 
+test('未完成草稿可解析、局部连线与保存；完整检查仍须手动调用', async () => {
+  const path = join(work, 'draft_demo');
+  const created = await rpc('project.create', { path, name: 'draft_demo' });
+  assert.equal(created.error, undefined);
+  const opened = await rpc('project.open', { path });
+  const model = structuredClone(V2_MODEL);
+  model.name = 'draft_demo';
+  model.links = [];
+  model.components.push({ id: 'sensor', type: 'sensor.custom', parent: 'm' });
+  const before = readFileSync(join(path, 'efw.json'), 'utf8');
+  const resolved = await rpc('blueprint.resolve', { path, model });
+  assert.equal(resolved.error, undefined, JSON.stringify(resolved.error));
+  assert.deepEqual(Object.keys(resolved.result).sort(), ['api_version', 'issues', 'resolved']);
+  assert.deepEqual(resolved.result.issues, []);
+  const nodes = resolved.result.resolved.nodes;
+  assert.ok(nodes.find((node) => node.id === 'm').outputs.some((port) => port.name === 'publish_pub'));
+  assert.equal('binding_status' in nodes.find((node) => node.id === 'sensor'), false);
+  const connection = await rpc('blueprint.connection.check', {
+    path, model, from_node: 'tick', from_port: 'tick', to_node: 'pub', to_port: 'run',
+  });
+  assert.equal(connection.result.ok, true, JSON.stringify(connection.result.diagnostics));
+  assert.equal(readFileSync(join(path, 'efw.json'), 'utf8'), before);
+  const saved = await rpc('blueprint.save', {
+    path, model, operation_id: 'draft-save-1', revisions: { model: opened.result.revision },
+  });
+  assert.equal(saved.error, undefined, JSON.stringify(saved.error));
+  assert.deepEqual(Object.keys(saved.result).sort(), ['operation_id', 'replayed', 'revisions', 'saved']);
+  assert.equal(saved.result.saved, true);
+  assert.equal(existsSync(join(path, 'generated')), false);
+  const checked = await rpc('blueprint.check', { path });
+  assert.equal(checked.result.ok, false);
+  assert.ok(checked.result.diagnostics.some((item) => item.node_id === 'sensor'));
+});
+
 test('generate.v2.preview → commit 写入 generated/', async () => {
   const preview = await rpc('generate.v2.preview', { path: projectPath });
   assert.equal(preview.error, undefined, JSON.stringify(preview.error));
@@ -145,6 +179,45 @@ test('generate.v2.preview → commit 写入 generated/', async () => {
   assert.equal(committed.result.ok, true);
   const opened = await rpc('project.open', { path: projectPath });
   assert.ok(opened.result.generated.includes('generated/efw_app.c'));
+});
+
+test('component.list/save/delete 允许工程级 adapter 并拒绝覆盖内置组件', async () => {
+  const descriptor = {
+    version: 1,
+    id: 'project.motor',
+    role: 'adapter',
+    label: '工程电机',
+    category: '输出设备',
+    description: '工程级电机适配器。',
+    inputs: [
+      { name: 'run', channel: 'event', value_type: 'void', label: '执行', description: '执行。' },
+      { name: 'target', channel: 'data', value_type: 'f32', label: '目标速度', required: false, description: '0 停止。' },
+    ],
+    outputs: [{ name: 'done', channel: 'event', value_type: 'void', label: '完成', description: '完成。' }],
+    props: [{ name: 'scale', kind: 'number', label: '缩放', default: 1.0 }],
+    port_policy: 'fixed',
+    binding_contract: {
+      run_required: true,
+      init_optional: true,
+      stop_optional: true,
+      context_allowed: true,
+      run_returns: ['void', 'status'],
+      max_params: 16,
+    },
+  };
+  const saved = await rpc('component.save', { path: projectPath, descriptor });
+  assert.equal(saved.error, undefined, JSON.stringify(saved.error));
+  assert.ok(saved.result.components.some((item) => item.id === 'project.motor' && item.builtin === false));
+
+  const rejected = await rpc('component.save', {
+    path: projectPath,
+    descriptor: { ...descriptor, id: 'module', label: '覆盖模块' },
+  });
+  assert.equal(rejected.error.code, 'BAD_PARAMS');
+
+  const deleted = await rpc('component.delete', { path: projectPath, id: 'project.motor' });
+  assert.equal(deleted.error, undefined, JSON.stringify(deleted.error));
+  assert.ok(deleted.result.components.every((item) => item.id !== 'project.motor'));
 });
 
 test('未知方法 → BAD_METHOD；坏 JSON → 400', async () => {

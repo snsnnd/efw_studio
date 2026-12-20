@@ -29,8 +29,8 @@
 #include "efw/core/lifecycle.h"
 #include "efw/comm/comm.h"
 #include "efw/platform/platform.h"
-#include "internal/registry.h"
-#include "internal/io_internal.h"
+#include "../internal/registry.h"
+#include "../internal/io_internal.h"
 #include <stdatomic.h>
 
 #if EFW_ENABLE_COMM  /**< 编译开关：0 时整个文件被跳过 */

@@ -107,6 +107,7 @@ efw_status_t efw_hal_gpio_init(efw_hal_gpio_t *gpio, const char *name) {
     if (!gpio || !name) return EFW_ERR_INVALID;
     
     gpio->name = name;
+    gpio->resource_id = NULL;
     gpio->port = gpio_port_from_name(name);
     gpio->pin = gpio_pin_from_name(name);
     
@@ -148,6 +149,19 @@ efw_status_t efw_hal_gpio_init(efw_hal_gpio_t *gpio, const char *name) {
     }
 #endif
 
+    return EFW_OK;
+}
+
+efw_status_t efw_hal_gpio_bind(efw_hal_gpio_t *gpio, const efw_hal_resource_ref_t *resource) {
+    if (!gpio || !resource || !resource->id || !resource->physical_name ||
+        resource->id[0] == '\0' || resource->physical_name[0] == '\0') {
+        return EFW_ERR_INVALID;
+    }
+    gpio->name = resource->physical_name;
+    gpio->resource_id = resource->id;
+    gpio->port = gpio_port_from_name(resource->physical_name);
+    gpio->pin = gpio_pin_from_name(resource->physical_name);
+    if (!gpio->port || !gpio->pin) return EFW_ERR_INVALID;
     return EFW_OK;
 }
 

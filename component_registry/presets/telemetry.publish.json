@@ -8,5 +8,6 @@
   "inputs": [],
   "outputs": [],
   "props": [],
-  "port_policy": "fixed"
+  "port_policy": "fixed",
+  "description": "遥测输出预设；把当前状态发送到上位机。"
 }

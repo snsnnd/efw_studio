@@ -55,7 +55,7 @@ static efw_status_t comm_recv(void *ctx, uint8_t *data, uint16_t len, uint16_t *
 int main(void)
 {
     static const efw_hal_ops_t hal = {
-        { "io_hal", EFW_IO_KIND_HAL, 0 },
+        .base = { "io_hal", EFW_IO_KIND_HAL, 0 },
         EFW_HAL_GPIO, 0u,
         hal_init, 0, 0, 0, 0
     };

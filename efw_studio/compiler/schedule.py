@@ -3,8 +3,8 @@
 边界：
 - 只消费 graph 与已通过的连线；不回查原始模型、不读源码、不写盘、不生成 C。
 - Kahn 拓扑按节点 ID 稳定决胜；没有完整计划时返回 None，调用方不得生成产物。
-- M2 只支持 adapter/preset 的 run 调用与静态槽位；M3 起加入 logic.if guarded
-  region；尚未实现的 primitive/native/algorithm 一律 EFW0340，不降级为空操作。
+- M2 支持 adapter/preset 的 project_binding 与 project_c 调用、静态槽位；M3 起加入 logic.if guarded
+  region；runtime provider 通过 execution_kind 进入调度，未实现的 provider 明确报 EFW0340。
 """
 from __future__ import annotations
 
@@ -20,15 +20,12 @@ from efw_studio.compiler.api import (
     sort_diagnostics,
 )
 from efw_studio.compiler.resolve import DATA, EVENT, ResolvedGraph
+from efw_studio.compiler.providers import provider_for_node
 
 PLAN_VERSION = 1
 MODEL_FILE = "efw.json"
 STRUCTURAL_TYPES = frozenset({"module", "task.tick", "task.init"})
 STATE_TYPES = frozenset({"state.state", "state.branch"})
-CALL_ROLES = frozenset({"adapter", "preset"})
-BRANCH_TYPES = frozenset({"logic.if"})
-TOPIC_NODE_TYPES = frozenset({"event.publisher", "event.subscriber"})
-SUPPORTED_TYPES = BRANCH_TYPES | TOPIC_NODE_TYPES
 SCALAR_BYTES = {"bool": 1, "i8": 1, "u8": 1, "i16": 2, "u16": 2, "i32": 4, "u32": 4, "f32": 4}
 
 
@@ -100,7 +97,10 @@ class _Planner:
             for item in reversed(init_modules)
             for node in reversed(item["binding_order"])
         ]
-        tasks = [self._task(task) for task in self.graph.tasks]
+        # 周期任务按模块依赖顺序注册：模块 B init_after A 时，B 的 tick 也排在 A 之后，
+        # 这样同一调度轮里 B 能读到 A 本轮发布的数据，而不是上一轮的数据。
+        ordered_tasks = self._ordered_tasks(modules)
+        tasks = [self._task(task) for task in ordered_tasks]
         channels = [
             {key: value for key, value in topic.items() if key != "hooks"}
             for topic in self.graph.topics
@@ -108,7 +108,7 @@ class _Planner:
         plan = {
             "version": PLAN_VERSION,
             "input_fingerprint": self.input_fingerprint,
-            "task_order": [task["id"] for task in self.graph.tasks],
+            "task_order": [task["id"] for task in ordered_tasks],
             "tasks": tasks,
             "initialization": {"module_order": modules, "modules": init_modules},
             "shutdown": shutdown,
@@ -118,6 +118,18 @@ class _Planner:
         if self.diagnostics:
             return None
         return plan
+
+    def _ordered_tasks(self, module_order: list[str]) -> list[Mapping[str, object]]:
+        by_module = {str(task["module"]): task for task in self.graph.tasks}
+        ordered = [by_module[module] for module in module_order if module in by_module]
+        seen = {str(task["id"]) for task in ordered}
+        ordered.extend(
+            sorted(
+                (task for task in self.graph.tasks if str(task["id"]) not in seen),
+                key=lambda task: str(task["id"]),
+            )
+        )
+        return ordered
 
     def _module_order(self, modules: list[str]) -> list[str]:
         """module.init_after 的稳定拓扑序；无依赖时按模块 ID。"""
@@ -143,11 +155,44 @@ class _Planner:
         return order
 
     def _binding_order(self, module: str) -> list[str]:
-        return sorted(
+        """模块内绑定初始化顺序：按连接依赖拓扑，平局按节点 ID。"""
+        members = {
             node_id
             for node_id, node in self.nodes.items()
             if node.get("parent") == module and node.get("binding_status") != "not_applicable"
-        )
+        }
+        dependencies: dict[str, set[str]] = {node_id: set() for node_id in members}
+        dependents: dict[str, list[str]] = {node_id: [] for node_id in members}
+        for link in self.graph.links:
+            if link.get("kind") != "connection":
+                continue
+            source = (link.get("from") or {}).get("node")
+            target = (link.get("to") or {}).get("node")
+            if source not in members or target not in members or source == target:
+                continue
+            if source in dependencies[target]:
+                continue
+            dependencies[target].add(source)
+            dependents[source].append(target)
+        remaining = set(members)
+        ready = sorted(node_id for node_id in remaining if not dependencies[node_id])
+        order: list[str] = []
+        while remaining:
+            if not ready:
+                # 执行图环由 _topological 负责报错；这里只保证确定性，不静默丢失节点。
+                order.extend(sorted(remaining))
+                break
+            node_id = ready.pop(0)
+            if node_id not in remaining:
+                continue
+            remaining.discard(node_id)
+            order.append(node_id)
+            for dependent in sorted(dependents[node_id]):
+                if dependent in remaining and dependencies[dependent] <= set(order):
+                    if dependent not in ready:
+                        ready.append(dependent)
+                        ready.sort()
+        return order
 
     def _init_task(self, module: str) -> dict | None:
         roots = sorted(
@@ -277,14 +322,33 @@ class _Planner:
         ]
         for node_id in owned:
             node = self.nodes[node_id]
-            if node_id in executable and node["role"] not in CALL_ROLES and node["type"] not in SUPPORTED_TYPES:
+            provider = provider_for_node(node)
+            if node_id in executable and provider is not None and not provider.allow_init and task_id.startswith("init/"):
                 self.error(
                     EFW0340,
-                    f"节点 {node_id} 类型 {node['type']} 的执行语义尚未实现",
-                    "当前阶段只生成 adapter/preset 调用与 logic.if 分支；其余节点保持未支持",
-                    "node-unsupported",
+                    f"算法节点 {node_id} 必须位于周期任务",
+                    "把算法放到 task.tick 的执行链；初始化任务不生成周期算法状态",
+                    "algorithm-in-init",
                     node_id=node_id,
                 )
+            if node_id in executable and provider is None:
+                if node.get("execution_kind") == "runtime_algorithm":
+                    implementation = node.get("implementation")
+                    self.error(
+                        EFW0340,
+                        f"算法节点 {node_id} 的实现 {implementation or '缺失'} 尚未接入 EFW",
+                        "使用 component_registry/algorithms 中已声明且已接入的 implementation",
+                        "algorithm-implementation-unsupported",
+                        node_id=node_id,
+                    )
+                else:
+                    self.error(
+                        EFW0340,
+                        f"节点 {node_id} 类型 {node['type']} 的执行 Provider 尚未实现",
+                        "使用已接入的执行 Provider；未知语义不能降级为通用 call",
+                        "provider-not-supported",
+                        node_id=node_id,
+                    )
         order = self._topological(executable)
         steps = [self._step(node_id) for node_id in order if self._step_ready(node_id)]
         return {
@@ -363,7 +427,8 @@ class _Planner:
 
     def _step_ready(self, node_id: str) -> bool:
         node = self.nodes[node_id]
-        return node["type"] in SUPPORTED_TYPES or node.get("binding_status") == "valid"
+        provider = provider_for_node(node)
+        return provider is not None and (not provider.binding or node.get("binding_status") == "valid")
 
     def _step(self, node_id: str) -> dict:
         node = self.nodes[node_id]
@@ -424,27 +489,15 @@ class _Planner:
                     node_id=node_id,
                 )
         events = sorted(port["name"] for port in node["outputs"] if port["channel"] == EVENT)
-        if node["type"] in BRANCH_TYPES:
-            op = {
-                "kind": "branch",
-                "condition_port": "condition",
-                "on_true": {"node": node_id, "port": "true"},
-                "on_false": {"node": node_id, "port": "false"},
-            }
+        provider = provider_for_node(node)
+        if provider is None:
+            # _container() reports the detailed diagnostic; this guard keeps the
+            # plan builder from manufacturing a generic call for an unsupported node.
+            op = {"kind": "unsupported"}
             success_event = None
-        elif node["type"] == "event.publisher":
-            op = {"kind": "publish", "topic_id": node["props"].get("topic_ref", "")}
-            success_event = {"node": node_id, "port": events[0]} if events else None
-        elif node["type"] == "event.subscriber":
-            op = {
-                "kind": "poll",
-                "topic_id": node["props"].get("topic_ref", ""),
-                "inbox_id": f"inbox/{node_id}",
-            }
-            success_event = {"node": node_id, "port": events[0]} if events else None
         else:
-            op = {"kind": "call", "binding_phase": "run"}
-            success_event = {"node": node_id, "port": events[0]} if events else None
+            op = provider.plan_op(node)
+            success_event = None if op.get("kind") == "branch" else ({"node": node_id, "port": events[0]} if events else None)
         return {
             "id": f"step/{node_id}",
             "node_id": node_id,

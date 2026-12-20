@@ -5,12 +5,37 @@
   "label": "自定义处理",
   "category": "处理逻辑",
   "inputs": [
-    { "name": "run", "channel": "event", "value_type": "void", "label": "执行" },
-    { "name": "in", "channel": "data", "value_type": "f32", "label": "输入", "required": true }
+    {
+      "name": "run",
+      "channel": "event",
+      "value_type": "void",
+      "label": "执行",
+      "description": "触发一次处理函数。"
+    },
+    {
+      "name": "in",
+      "channel": "data",
+      "value_type": "f32",
+      "label": "输入",
+      "required": true,
+      "description": "传给处理函数的 f32 输入。"
+    }
   ],
   "outputs": [
-    { "name": "done", "channel": "event", "value_type": "void", "label": "完成" },
-    { "name": "out", "channel": "data", "value_type": "f32", "label": "输出" }
+    {
+      "name": "done",
+      "channel": "event",
+      "value_type": "void",
+      "label": "完成",
+      "description": "处理函数成功返回后发出。"
+    },
+    {
+      "name": "out",
+      "channel": "data",
+      "value_type": "f32",
+      "label": "输出",
+      "description": "处理函数产生的 f32 输出。"
+    }
   ],
   "props": [],
   "port_policy": "instance_data",
@@ -19,7 +44,12 @@
     "init_optional": true,
     "stop_optional": true,
     "context_allowed": true,
-    "run_returns": ["void", "value", "status"],
+    "run_returns": [
+      "void",
+      "value",
+      "status"
+    ],
     "max_params": 16
-  }
+  },
+  "description": "把用户 C 函数包装成数据处理节点，读取输入并产生一个输出。"
 }

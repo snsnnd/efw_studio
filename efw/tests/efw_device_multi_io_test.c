@@ -71,7 +71,7 @@ static efw_status_t sensor_read(void *ctx, void *out, uint16_t out_size)
 }
 
 static const efw_hal_ops_t multi_hal = {
-    { "multi_hal", EFW_IO_KIND_HAL, 0 },
+    .base = { "multi_hal", EFW_IO_KIND_HAL, 0 },
     EFW_HAL_GPIO,
     0u,
     0,

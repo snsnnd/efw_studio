@@ -1,0 +1,223 @@
+{
+  "version": 2,
+  "name": "algorithm_demo",
+  "tick_ms": 1,
+  "platform": {
+    "kind": "host",
+    "profile": "host_default"
+  },
+  "components": [
+    {
+      "id": "control",
+      "type": "module",
+      "source_dir": "src/control"
+    },
+    {
+      "id": "control_tick",
+      "type": "task.tick",
+      "parent": "control",
+      "props": {
+        "period_ms": 10,
+        "budget_us": 500,
+        "deadline_ms": 10
+      }
+    },
+    {
+      "id": "setpoint",
+      "type": "sensor.custom",
+      "parent": "control",
+      "bindings": {
+        "run": {
+          "function": "read_setpoint",
+          "args": [],
+          "returns": {
+            "kind": "value",
+            "port": "value"
+          }
+        }
+      }
+    },
+    {
+      "id": "feedback",
+      "type": "sensor.custom",
+      "parent": "control",
+      "bindings": {
+        "run": {
+          "function": "read_feedback",
+          "args": [],
+          "returns": {
+            "kind": "value",
+            "port": "value"
+          }
+        }
+      }
+    },
+    {
+      "id": "pid",
+      "type": "control.pid",
+      "parent": "control",
+      "props": {
+        "kp": 1.5,
+        "ki": 0.2,
+        "kd": 0.01,
+        "kff": 0,
+        "out_min": -100,
+        "out_max": 100,
+        "anti_windup": true
+      }
+    },
+    {
+      "id": "filter",
+      "type": "filter.moving_average",
+      "parent": "control",
+      "props": {
+        "window": 8
+      }
+    },
+    {
+      "id": "output",
+      "type": "actuator.custom",
+      "parent": "control",
+      "bindings": {
+        "run": {
+          "function": "write_output",
+          "args": [
+            {
+              "param": 0,
+              "source": {
+                "kind": "port",
+                "name": "in"
+              }
+            }
+          ],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    }
+  ],
+  "links": [
+    {
+      "id": "l_tick_setpoint",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "control_tick",
+        "port": "tick"
+      },
+      "to": {
+        "node": "setpoint",
+        "port": "run"
+      }
+    },
+    {
+      "id": "l_setpoint_feedback",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "setpoint",
+        "port": "done"
+      },
+      "to": {
+        "node": "feedback",
+        "port": "run"
+      }
+    },
+    {
+      "id": "l_feedback_pid",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "feedback",
+        "port": "done"
+      },
+      "to": {
+        "node": "pid",
+        "port": "run"
+      }
+    },
+    {
+      "id": "l_setpoint_value",
+      "kind": "connection",
+      "channel": "data",
+      "read": "current",
+      "from": {
+        "node": "setpoint",
+        "port": "value"
+      },
+      "to": {
+        "node": "pid",
+        "port": "setpoint"
+      }
+    },
+    {
+      "id": "l_feedback_value",
+      "kind": "connection",
+      "channel": "data",
+      "read": "current",
+      "from": {
+        "node": "feedback",
+        "port": "value"
+      },
+      "to": {
+        "node": "pid",
+        "port": "feedback"
+      }
+    },
+    {
+      "id": "l_pid_filter",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "pid",
+        "port": "done"
+      },
+      "to": {
+        "node": "filter",
+        "port": "run"
+      }
+    },
+    {
+      "id": "l_pid_output",
+      "kind": "connection",
+      "channel": "data",
+      "read": "current",
+      "from": {
+        "node": "pid",
+        "port": "output"
+      },
+      "to": {
+        "node": "filter",
+        "port": "in"
+      }
+    },
+    {
+      "id": "l_filter_output",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "filter",
+        "port": "done"
+      },
+      "to": {
+        "node": "output",
+        "port": "run"
+      }
+    },
+    {
+      "id": "l_filter_value",
+      "kind": "connection",
+      "channel": "data",
+      "read": "current",
+      "from": {
+        "node": "filter",
+        "port": "out"
+      },
+      "to": {
+        "node": "output",
+        "port": "in"
+      }
+    }
+  ]
+}

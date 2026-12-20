@@ -107,8 +107,8 @@ static efw_status_t run_algorithm(void *ctx, const void *in, uint16_t in_size,
 int main(void)
 {
     static const efw_hal_ops_t hal = {
-    { "dependency_hal", EFW_IO_KIND_HAL, 0 },
-    EFW_HAL_GPIO,
+        .base = { "dependency_hal", EFW_IO_KIND_HAL, 0 },
+        EFW_HAL_GPIO,
     0u,
     0,
     0,
@@ -226,5 +226,34 @@ int main(void)
     CHECK(efw_dependency_count() == 0u);
     CHECK(efw_module_unregister(dependency_consumer_module.name) == EFW_OK);
     CHECK(efw_module_unregister(dependency_provider_module.name) == EFW_OK);
+
+    /* Capacity exhaustion is an explicit API boundary: the edge pool must
+     * reject the first edge beyond its configured static storage. */
+    {
+        static char consumers[EFW_MAX_DEPENDENCY_EDGES + 1u][8];
+        static char resources[EFW_MAX_DEPENDENCY_EDGES + 1u][8];
+        static const char hex[] = "0123456789abcdef";
+
+        CHECK(efw_test_init() == EFW_OK);
+        for (size_t i = 0u; i < EFW_MAX_DEPENDENCY_EDGES + 1u; ++i) {
+            consumers[i][0] = 'c';
+            consumers[i][1] = hex[(i >> 12u) & 0x0Fu];
+            consumers[i][2] = hex[(i >> 8u) & 0x0Fu];
+            consumers[i][3] = hex[(i >> 4u) & 0x0Fu];
+            consumers[i][4] = hex[i & 0x0Fu];
+            consumers[i][5] = '\0';
+            resources[i][0] = 'r';
+            resources[i][1] = hex[(i >> 12u) & 0x0Fu];
+            resources[i][2] = hex[(i >> 8u) & 0x0Fu];
+            resources[i][3] = hex[(i >> 4u) & 0x0Fu];
+            resources[i][4] = hex[i & 0x0Fu];
+            resources[i][5] = '\0';
+            CHECK(efw_dependency_add(
+                      EFW_DEPENDENCY_CUSTOM, consumers[i],
+                      EFW_DEPENDENCY_CUSTOM, resources[i]) ==
+                  (i < EFW_MAX_DEPENDENCY_EDGES ? EFW_OK : EFW_ERR_FULL));
+        }
+        CHECK(efw_dependency_count() == EFW_MAX_DEPENDENCY_EDGES);
+    }
     return 0;
 }

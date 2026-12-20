@@ -5,13 +5,45 @@
   "label": "事件发布者",
   "category": "通信",
   "inputs": [
-    { "name": "run", "channel": "event", "value_type": "void", "label": "触发" },
-    { "name": "payload", "channel": "data", "value_type": "f32", "label": "数据载荷" }
+    {
+      "name": "run",
+      "channel": "event",
+      "value_type": "void",
+      "label": "触发",
+      "description": "接收模块内部事件并转发到话题。"
+    },
+    {
+      "name": "payload",
+      "channel": "data",
+      "value_type": "f32",
+      "label": "数据载荷",
+      "description": "随事件一起发布的数据；void 话题可留空。"
+    }
   ],
-  "outputs": [{ "name": "done", "channel": "event", "value_type": "void", "label": "已发布" }],
+  "outputs": [
+    {
+      "name": "done",
+      "channel": "event",
+      "value_type": "void",
+      "label": "已发布",
+      "description": "发布成功后发出，便于继续执行链。"
+    }
+  ],
   "props": [
-    { "name": "topic_ref", "kind": "text", "label": "话题节点", "default": "" },
-    { "name": "payload_type", "kind": "text", "label": "载荷类型", "default": "void", "hint": "留空时由 topic_ref 解析" }
+    {
+      "name": "topic_ref",
+      "kind": "text",
+      "label": "话题节点",
+      "default": ""
+    },
+    {
+      "name": "payload_type",
+      "kind": "text",
+      "label": "载荷类型",
+      "default": "void",
+      "hint": "留空时由 topic_ref 解析"
+    }
   ],
-  "port_policy": "fixed"
+  "port_policy": "fixed",
+  "description": "把模块内部事件发布到指定话题；跨模块通信必须经过话题。"
 }

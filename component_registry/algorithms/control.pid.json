@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "id": "control.pid",
+  "role": "algorithm",
+  "implementation": "efw.pid",
+  "label": "PID 控制器",
+  "category": "算法",
+  "inputs": [
+    {
+      "name": "run",
+      "channel": "event",
+      "value_type": "void",
+      "label": "执行",
+      "description": "触发一次 PID 计算。"
+    },
+    {
+      "name": "setpoint",
+      "channel": "data",
+      "value_type": "f32",
+      "label": "设定值",
+      "required": true,
+      "description": "目标值/设定值。"
+    },
+    {
+      "name": "feedback",
+      "channel": "data",
+      "value_type": "f32",
+      "label": "反馈值",
+      "required": true,
+      "description": "实际测量值/反馈值。"
+    },
+    {
+      "name": "feedforward",
+      "channel": "data",
+      "value_type": "f32",
+      "label": "前馈补偿",
+      "required": false,
+      "description": "可选动态前馈；未连接时按 0 处理。"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "done",
+      "channel": "event",
+      "value_type": "void",
+      "label": "完成",
+      "description": "本次 PID 计算成功后发出。"
+    },
+    {
+      "name": "output",
+      "channel": "data",
+      "value_type": "f32",
+      "label": "控制输出",
+      "description": "限幅后的控制输出。"
+    }
+  ],
+  "props": [
+    {
+      "name": "kp",
+      "kind": "number",
+      "label": "比例系数 Kp",
+      "default": 1.0,
+      "step": 0.01,
+      "hint": "越大响应越快，过大会振荡"
+    },
+    {
+      "name": "ki",
+      "kind": "number",
+      "label": "积分系数 Ki",
+      "default": 0.0,
+      "step": 0.01,
+      "hint": "消除稳态误差，过大会超调"
+    },
+    {
+      "name": "kd",
+      "kind": "number",
+      "label": "微分系数 Kd",
+      "default": 0.0,
+      "step": 0.01,
+      "hint": "提供阻尼，过大会放大噪声"
+    },
+    {
+      "name": "kff",
+      "kind": "number",
+      "label": "前馈系数 Kff",
+      "default": 0.0,
+      "step": 0.01,
+      "hint": "按设定值提供开环补偿"
+    },
+    {
+      "name": "integral_min",
+      "kind": "number",
+      "label": "积分下限",
+      "default": 0.0,
+      "hint": "与上限相等时禁用积分限幅"
+    },
+    {
+      "name": "integral_max",
+      "kind": "number",
+      "label": "积分上限",
+      "default": 0.0,
+      "hint": "与下限相等时禁用积分限幅"
+    },
+    {
+      "name": "out_min",
+      "kind": "number",
+      "label": "输出下限",
+      "default": -100.0,
+      "hint": "控制输出的最小允许值"
+    },
+    {
+      "name": "out_max",
+      "kind": "number",
+      "label": "输出上限",
+      "default": 100.0,
+      "hint": "控制输出的最大允许值"
+    },
+    {
+      "name": "anti_windup",
+      "kind": "bool",
+      "label": "抗积分饱和",
+      "default": false,
+      "hint": "输出被钳位时回算积分"
+    }
+  ],
+  "port_policy": "fixed",
+  "description": "调用 EFW 核心 PID 控制器；dt 自动取所属任务周期，支持前馈和抗积分饱和。"
+}

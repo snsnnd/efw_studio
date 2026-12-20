@@ -12,7 +12,7 @@
 
 #include "efw/module/module.h"
 #if EFW_ENABLE_SCHEDULER
-#include "internal/scheduler.h"
+#include "../internal/scheduler.h"
 #endif
 
 /* ====== 注册表 ====== */

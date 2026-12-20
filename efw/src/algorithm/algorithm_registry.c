@@ -5,7 +5,7 @@
 #include "efw/core/lifecycle.h"
 #include "efw/algorithm/registry.h"
 #include "efw/platform/platform.h"
-#include "internal/registry.h"
+#include "../internal/registry.h"
 #include <stdatomic.h>
 
 #if EFW_ENABLE_ALGORITHM

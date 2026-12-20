@@ -5,10 +5,10 @@ import type {
 // v2 画布适配层：resolved 是端口权威，layout 只提供坐标/视图。
 // 纯函数、无 React，便于在页面与测试之间复用。
 
-export const NODE_W = 190;
-export const NODE_HEAD = 32;
-export const NODE_ROW = 20;
-export const NODE_PAD = 8;
+export const NODE_W = 220;
+export const NODE_HEAD = 48;
+export const NODE_ROW = 24;
+export const NODE_PAD = 26;
 export const NODE_GAP_X = 240;
 export const NODE_GAP_Y = 160;
 export const ROOT_VIEW = { tx: 40, ty: 20, scale: 1 };
@@ -16,6 +16,7 @@ export const ROOT_VIEW = { tx: 40, ty: 20, scale: 1 };
 export interface CanvasPort {
   name: string;
   label: string;
+  description?: string;
   channel: 'data' | 'event';
   valueType: string;
   required: boolean;
@@ -27,6 +28,7 @@ export interface CanvasNode {
   id: string;
   type: string;
   label: string;
+  description?: string;
   parent?: string;
   taskId?: string;
   role?: string;
@@ -101,6 +103,7 @@ export function buildCanvasModel(input: {
       id: component.id,
       type: component.type,
       label: nodeLabel(component),
+      ...(resolvedNode?.description ? { description: resolvedNode.description } : {}),
       parent: component.parent,
       taskId: resolvedNode?.task_id,
       role: resolvedNode?.role,
@@ -160,6 +163,52 @@ export function buildCanvasModel(input: {
     errorCount: diagnostics.filter((item) => item.level === 'error').length,
     warnCount: diagnostics.filter((item) => item.level === 'warn').length,
   };
+}
+
+export interface CanvasFocusTarget {
+  nodeId?: string;
+  linkId?: string;
+  token: number;
+}
+
+export interface CanvasNavigationTarget {
+  kind: 'node' | 'link';
+  id: string;
+  graphId: string | undefined;
+  nodeIds: string[];
+  message?: string;
+}
+
+export function resolveCanvasTarget(
+  model: Record<string, unknown>,
+  resolved: Record<string, unknown> | null | undefined,
+  target: { nodeId?: string; linkId?: string },
+): CanvasNavigationTarget | null {
+  const components = asComponents(model.components);
+  const byId = new Map(components.map((node) => [node.id, node]));
+  const nodeTarget = (id: string): CanvasNavigationTarget | null => {
+    const node = byId.get(id);
+    if (!node || (node.parent && byId.get(node.parent)?.type !== 'module')) return null;
+    return { kind: 'node', id, graphId: node.parent ?? undefined, nodeIds: [id] };
+  };
+  if (target.nodeId) {
+    const node = nodeTarget(target.nodeId);
+    if (node) return node;
+  }
+  const link = asLinks(model.links).find((item) => item.id === target.linkId);
+  if (!link) return null;
+  const from = nodeTarget(link.from.node);
+  const to = nodeTarget(link.to.node);
+  const resolvedNodes = asResolvedNodes(resolved?.nodes);
+  const output = toPorts(resolvedNodes.find((node) => node.id === link.from.node)?.outputs, 'outputs');
+  const input = toPorts(resolvedNodes.find((node) => node.id === link.to.node)?.inputs, 'inputs');
+  if (from && to && from.graphId === to.graphId
+    && output.some((port) => port.name === link.from.port)
+    && input.some((port) => port.name === link.to.port)) {
+    return { kind: 'link', id: link.id, graphId: from.graphId, nodeIds: [...new Set([...from.nodeIds, ...to.nodeIds])] };
+  }
+  const fallback = from ?? to;
+  return fallback ? { ...fallback, message: '连线无法在同一图层完整显示，已定位到可用端点。' } : null;
 }
 
 export function withNodePosition(layout: BlueprintLayout, id: string, x: number, y: number): BlueprintLayout {
@@ -242,7 +291,10 @@ function toPorts(value: unknown, key: 'inputs' | 'outputs'): CanvasPort[] {
     .map((port) => ({
       name: port.name,
       label: port.label || port.name,
-      channel: port.channel === 'data' ? 'data' : 'event',
+      ...(typeof port.description === 'string' && port.description
+        ? { description: port.description }
+        : {}),
+      channel: port.channel === 'data' ? 'data' as const : 'event' as const,
       valueType: String(port.value_type ?? ''),
       required: !!port.required,
       slotId: port.slot_id,

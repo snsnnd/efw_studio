@@ -1,0 +1,38 @@
+{
+  "decls": [
+    {
+      "name": "LineSensor_EfwInit",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "decl",
+      "line": 7,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Inc/line_sensor.h",
+      "scope": "Core/Inc",
+      "preprocessor_branch": [
+        0
+      ]
+    },
+    {
+      "name": "LineSensor_EfwUpdate",
+      "ret": "uint8_t",
+      "value_type": "u8",
+      "params": [],
+      "param_specs": [],
+      "kind": "decl",
+      "line": 8,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Inc/line_sensor.h",
+      "scope": "Core/Inc",
+      "preprocessor_branch": [
+        0
+      ]
+    }
+  ],
+  "defs": [],
+  "types": []
+}

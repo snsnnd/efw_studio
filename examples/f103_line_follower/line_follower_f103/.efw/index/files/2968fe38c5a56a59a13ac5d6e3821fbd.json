@@ -1,0 +1,63 @@
+{
+  "decls": [
+    {
+      "name": "ControlContext_Init",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "decl",
+      "line": 13,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Inc/control_context.h",
+      "scope": "Core/Inc",
+      "preprocessor_branch": [
+        0
+      ]
+    },
+    {
+      "name": "ControlContext_Global",
+      "ret": "ControlContext*",
+      "value_type": "unknown",
+      "params": [],
+      "param_specs": [],
+      "kind": "decl",
+      "line": 14,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Inc/control_context.h",
+      "scope": "Core/Inc",
+      "preprocessor_branch": [
+        0
+      ]
+    }
+  ],
+  "defs": [],
+  "types": [
+    {
+      "name": "ControlContext",
+      "kind": "struct",
+      "line": 11,
+      "fields": [
+        {
+          "name": "line_mask",
+          "type": "uint8_t",
+          "value_type": "u8"
+        },
+        {
+          "name": "left_pwm",
+          "type": "int16_t",
+          "value_type": "i16"
+        },
+        {
+          "name": "right_pwm",
+          "type": "int16_t",
+          "value_type": "i16"
+        }
+      ],
+      "file": "Core/Inc/control_context.h",
+      "scope": "Core/Inc"
+    }
+  ]
+}

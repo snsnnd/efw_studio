@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "id": "actuator.motor",
+  "role": "adapter",
+  "label": "电机输出",
+  "category": "输出设备",
+  "description": "电机执行器；target 是有符号目标速度，0 停止，正值前进，负值反转。",
+  "inputs": [
+    {
+      "name": "run",
+      "channel": "event",
+      "value_type": "void",
+      "label": "执行",
+      "description": "触发一次电机输出。"
+    },
+    {
+      "name": "target",
+      "channel": "data",
+      "value_type": "f32",
+      "label": "目标速度",
+      "required": false,
+      "description": "有符号目标速度；0 停止，正值前进，负值反转。"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "done",
+      "channel": "event",
+      "value_type": "void",
+      "label": "完成",
+      "description": "电机输出函数成功返回后发出。"
+    }
+  ],
+  "props": [],
+  "port_policy": "fixed",
+  "binding_contract": {
+    "run_required": true,
+    "init_optional": true,
+    "stop_optional": true,
+    "context_allowed": true,
+    "run_returns": [
+      "void",
+      "status"
+    ],
+    "max_params": 16
+  }
+}

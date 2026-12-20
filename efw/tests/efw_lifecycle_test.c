@@ -29,7 +29,7 @@ static void topic_callback(uint16_t topic_id, const void *data, uint16_t size, v
 int main(void)
 {
     static const efw_hal_ops_t hal = {
-    { "lifecycle_hal", EFW_IO_KIND_HAL, 0 },
+    .base = { "lifecycle_hal", EFW_IO_KIND_HAL, 0 },
     EFW_HAL_GPIO,
     0u,
     0,
@@ -39,7 +39,7 @@ int main(void)
     0
 };
     static const efw_hal_ops_t second_hal = {
-    { "second_hal", EFW_IO_KIND_HAL, 0 },
+    .base = { "second_hal", EFW_IO_KIND_HAL, 0 },
     EFW_HAL_GPIO,
     1u,
     0,

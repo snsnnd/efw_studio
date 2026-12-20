@@ -5,10 +5,31 @@
   "label": "自定义执行器",
   "category": "输出设备",
   "inputs": [
-    { "name": "run", "channel": "event", "value_type": "void", "label": "执行" },
-    { "name": "in", "channel": "data", "value_type": "f32", "label": "输入", "required": true }
+    {
+      "name": "run",
+      "channel": "event",
+      "value_type": "void",
+      "label": "执行",
+      "description": "触发一次执行函数。"
+    },
+    {
+      "name": "in",
+      "channel": "data",
+      "value_type": "f32",
+      "label": "输入",
+      "required": true,
+      "description": "传给执行函数的 f32 控制量。"
+    }
   ],
-  "outputs": [{ "name": "done", "channel": "event", "value_type": "void", "label": "完成" }],
+  "outputs": [
+    {
+      "name": "done",
+      "channel": "event",
+      "value_type": "void",
+      "label": "完成",
+      "description": "执行函数成功返回后发出。"
+    }
+  ],
   "props": [],
   "port_policy": "instance_data",
   "binding_contract": {
@@ -16,7 +37,11 @@
     "init_optional": true,
     "stop_optional": true,
     "context_allowed": true,
-    "run_returns": ["void", "status"],
+    "run_returns": [
+      "void",
+      "status"
+    ],
     "max_params": 16
-  }
+  },
+  "description": "把用户 C 函数包装成执行器节点，消费一个 f32 控制量。"
 }

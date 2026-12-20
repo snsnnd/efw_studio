@@ -38,12 +38,12 @@ from efw_studio.compiler.api import (
 )
 from efw_studio.compiler.canonical import digest
 from efw_studio.compiler.registry import ComponentDefinition, PortDefinition, ResolvedRegistry
+from efw_studio.compiler.providers import binding_provider_for_kind
 
 MODEL_FILE = "efw.json"
 GRAPH_VERSION = 1
 ROOT_TYPES = frozenset({"module", "event.topic"})
 TOPIC_TYPES = frozenset({"event.topic", "event.publisher", "event.subscriber"})
-BINDING_ROLES = frozenset({"adapter", "preset"})
 DATA = "data"
 EVENT = "event"
 NUMERIC_TYPES = frozenset({"i8", "u8", "i16", "u16", "i32", "u32", "f32"})
@@ -209,6 +209,13 @@ class _Resolver:
 
     # ---- 节点与端口 -------------------------------------------------------
     def _resolve_nodes(self) -> None:
+        self._prepare_nodes()
+        for identifier, node in self.nodes.items():
+            node["binding_status"] = self._binding_status(
+                identifier, self.definitions[identifier], self.sources[identifier]
+            )
+
+    def _prepare_nodes(self) -> None:
         for identifier in sorted(self.sources):
             component = self.sources[identifier]
             type_id = component.get("type")
@@ -242,6 +249,15 @@ class _Resolver:
                     node_id=identifier,
                 )
             props = self._resolve_props(identifier, definition, component)
+            declared_ports = component.get("ports")
+            if isinstance(declared_ports, Mapping) and definition.port_policy != "instance_data":
+                self.error(
+                    EFW0200,
+                    f"组件 {definition.id} 不允许声明实例 data 端口",
+                    "只有 port_policy=instance_data 的适配件可以在实例上声明 ports",
+                    "instance-ports-not-allowed",
+                    node_id=identifier,
+                )
             if definition.id in TOPIC_TYPES:
                 self._check_payload_type(identifier, props)
             inputs = self._resolve_ports(identifier, definition, component, props, "input")
@@ -250,13 +266,21 @@ class _Resolver:
                 "id": identifier,
                 "type": definition.id,
                 "role": definition.role,
+                "execution_kind": definition.execution_kind,
                 "props": props,
                 "inputs": inputs,
                 "outputs": outputs,
-                "binding_status": "not_applicable",
             }
+            if definition.description:
+                node["description"] = definition.description
             if isinstance(parent, str):
                 node["parent"] = parent
+            if definition.implementation:
+                node["implementation"] = definition.implementation
+            if definition.native:
+                node["native"] = definition.native
+            if definition.resource_binding:
+                node["resource_binding"] = dict(definition.resource_binding)
             if definition.id == "module":
                 declared_after = component.get("init_after")
                 node["init_after"] = (
@@ -267,7 +291,6 @@ class _Resolver:
             self.nodes[identifier] = node
             self.inputs[identifier] = {port["name"]: port for port in inputs}
             self.outputs[identifier] = {port["name"]: port for port in outputs}
-            node["binding_status"] = self._binding_status(identifier, definition, component)
 
     def _resolve_props(
         self, identifier: str, definition: ComponentDefinition, component: Mapping[str, object]
@@ -359,7 +382,7 @@ class _Resolver:
     ) -> list[dict]:
         base = list(definition.inputs if direction == "input" else definition.outputs)
         declared = component.get("ports") if definition.port_policy == "instance_data" else None
-        if declared:
+        if isinstance(declared, Mapping) and declared:
             control = [port for port in base if port.channel == EVENT]
             instance = self._instance_ports(identifier, definition, declared, direction)
             base = control + instance
@@ -385,10 +408,15 @@ class _Resolver:
         control_names = {port.name for port in definition.inputs + definition.outputs if port.channel == EVENT}
         ports: list[PortDefinition] = []
         seen: set[str] = set()
-        entries = declared.get(key) or []
+        entries = declared.get(key)
+        if not isinstance(entries, list):
+            return ports
         for entry in entries:
+            if not isinstance(entry, Mapping):
+                continue
             name = entry.get("name")
-            if not isinstance(name, str):
+            value_type = entry.get("value_type")
+            if not isinstance(name, str) or not isinstance(value_type, str):
                 continue
             if name in control_names or name in seen:
                 self.error(
@@ -405,8 +433,8 @@ class _Resolver:
                 PortDefinition(
                     name=name,
                     channel=DATA,
-                    value_type=entry["value_type"],
-                    label=entry.get("label", ""),
+                    value_type=value_type,
+                    label=entry.get("label") if isinstance(entry.get("label"), str) else "",
                     required=direction == "input",
                 )
             )
@@ -426,6 +454,7 @@ class _Resolver:
                 channel=port.channel,
                 value_type=payload_type if port.name == "payload" else port.value_type,
                 label=port.label,
+                description=port.description,
                 required=port.required,
             )
             for port in ports
@@ -437,18 +466,23 @@ class _Resolver:
             topic_ref = props.get("topic_ref")
             topic = self.sources.get(topic_ref) if isinstance(topic_ref, str) else None
             if topic is not None and topic.get("type") == "event.topic":
-                return topic.get("props", {}).get("payload_type", "void")
+                topic_props = topic.get("props")
+                value = topic_props.get("payload_type", "void") if isinstance(topic_props, Mapping) else "void"
+                return value if isinstance(value, str) else "void"
         return props.get("payload_type", "void")
 
     @staticmethod
     def _port_payload(port: PortDefinition) -> dict:
-        return {
+        payload = {
             "name": port.name,
             "label": port.label or port.name,
             "channel": port.channel,
             "value_type": port.value_type,
             "required": port.required,
         }
+        if port.description:
+            payload["description"] = port.description
+        return payload
 
     def _validate_module_init_after(self) -> None:
         modules = set(self.module_ids())
@@ -495,12 +529,48 @@ class _Resolver:
             visit(module, ())
 
     # ---- 绑定 -------------------------------------------------------------
+    @staticmethod
+    def _normalize_execution_entrypoint(value: object) -> Mapping[str, object] | None:
+        """把组件描述符里的简写入口归一化为蓝图 binding。"""
+        if isinstance(value, str):
+            return {
+                "function": value,
+                "args": [],
+                "returns": {"kind": "void"},
+            }
+        if isinstance(value, Mapping):
+            return dict(value)
+        return None
+
+    def _effective_bindings(
+        self,
+        definition: ComponentDefinition,
+        component: Mapping[str, object],
+    ) -> Mapping[str, Mapping[str, object]]:
+        """合并组件默认入口与实例覆盖；实例 binding 优先。"""
+        effective: dict[str, Mapping[str, object]] = {}
+        execution = definition.execution
+        if isinstance(execution, Mapping):
+            entrypoints = execution.get("entrypoints")
+            if isinstance(entrypoints, Mapping):
+                for phase, raw in entrypoints.items():
+                    normalized = self._normalize_execution_entrypoint(raw)
+                    if normalized is not None:
+                        effective[str(phase)] = normalized
+        instance_bindings = component.get("bindings")
+        if isinstance(instance_bindings, Mapping):
+            for phase, raw in instance_bindings.items():
+                if isinstance(raw, Mapping):
+                    effective[str(phase)] = raw
+        return effective
+
     def _binding_status(
         self, identifier: str, definition: ComponentDefinition, component: Mapping[str, object]
     ) -> str:
-        if definition.role not in BINDING_ROLES:
+        provider = binding_provider_for_kind(definition.execution_kind)
+        if provider is None or not provider.binding:
             return "not_applicable"
-        bindings = component.get("bindings")
+        bindings = self._effective_bindings(definition, component)
         contract = definition.binding_contract
         if not isinstance(bindings, Mapping) or "run" not in bindings:
             self.error(
@@ -673,7 +743,8 @@ class _Resolver:
                 if component.get("parent") != module:
                     continue
                 type_id = component.get("type")
-                topic_id = component.get("props", {}).get("topic_ref")
+                props = component.get("props")
+                topic_id = props.get("topic_ref") if isinstance(props, Mapping) else None
                 if not isinstance(topic_id, str) or not topic_id:
                     topic_id = None
                 if type_id == "event.publisher":
@@ -1125,13 +1196,13 @@ class _Resolver:
         entries: list[dict] = []
         for node_id in sorted(self.nodes):
             node = self.nodes[node_id]
-            if node["role"] not in BINDING_ROLES or node["binding_status"] not in ("valid", "invalid", "missing"):
+            definition = self.definitions[node_id]
+            provider = binding_provider_for_kind(definition.execution_kind)
+            if provider is None or node["binding_status"] not in ("valid", "invalid", "missing"):
                 continue
-            raw = self.sources[node_id].get("bindings")
-            if not isinstance(raw, Mapping):
-                continue
+            raw_bindings = self._effective_bindings(definition, self.sources[node_id])
             for phase in ("init", "run", "stop"):
-                binding = raw.get(phase)
+                binding = raw_bindings.get(phase)
                 if not isinstance(binding, Mapping):
                     continue
                 function = binding.get("function")
@@ -1145,6 +1216,22 @@ class _Resolver:
                         node_id=node_id,
                     )
                     continue
+                if provider.requires_declared_sources(self.nodes[node_id]):
+                    execution = definition.execution
+                    declared_sources = (
+                        execution.get("sources")
+                        if isinstance(execution, Mapping)
+                        else None
+                    )
+                    if isinstance(declared_sources, list) and fact.path not in declared_sources:
+                        self.error(
+                            EFW0210,
+                            f"绑定函数 {function} 不在组件声明的 project_c 源文件中",
+                            "让 execution.sources 包含该函数的 verified 定义所在 .c 文件",
+                            "function-source-mismatch",
+                            node_id=node_id,
+                        )
+                        continue
                 signature = {"return_type": fact.return_type, "params": list(fact.params)}
                 entries.append(
                     {
@@ -1192,12 +1279,13 @@ class _Resolver:
             if not isinstance(context, Mapping):
                 continue
             definition = self.definitions.get(node_id)
+            provider = binding_provider_for_kind(definition.execution_kind) if definition else None
             contract = definition.binding_contract if definition else None
-            if definition is None or definition.role not in BINDING_ROLES:
+            if provider is None:
                 self.error(
                     EFW0211,
                     f"节点 {node_id} 的类型不接受 context",
-                    "只有适配件或预设可以声明实例 context",
+                    "只有绑定 Provider（adapter/preset/project_c）可以声明实例 context",
                     "context-not-allowed",
                     node_id=node_id,
                 )
@@ -1853,6 +1941,44 @@ class _Resolver:
                         "priority-not-terminal",
                         link_id=link.get("id"),
                     )
+
+
+def _editor_resolver(model: Mapping[str, object], registry: ResolvedRegistry) -> _Resolver:
+    resolver = _Resolver(model, registry, CompileOptions())
+    resolver._index_components()
+    resolver._prepare_nodes()
+    resolver._project_modules()
+    return resolver
+
+
+def resolve_editor(model: Mapping[str, object], registry: ResolvedRegistry) -> ResolveResult:
+    resolver = _editor_resolver(model, registry)
+    graph = ResolvedGraph(nodes=tuple(resolver.nodes[key] for key in sorted(resolver.nodes)))
+    return ResolveResult(diagnostics=tuple(sort_diagnostics(resolver.diagnostics)), graph=graph)
+
+
+def validate_editor_connection(
+    model: Mapping[str, object], registry: ResolvedRegistry, candidate: Mapping[str, object]
+) -> tuple[Diagnostic, ...]:
+    links = model.get("links")
+    existing = []
+    for link in links if isinstance(links, list) else ():
+        if (not isinstance(link, Mapping) or not isinstance(link.get("id"), str)
+                or link.get("channel") not in (DATA, EVENT)):
+            continue
+        refs = (link.get("from"), link.get("to"))
+        if all(isinstance(ref, Mapping) and isinstance(ref.get("node"), str)
+               and isinstance(ref.get("port"), str) for ref in refs):
+            existing.append(link)
+    resolver = _editor_resolver({**model, "links": [*existing, candidate]}, registry)
+    resolver.diagnostics.clear()
+    resolver._validate_links()
+    target = candidate["to"]
+    return tuple(sort_diagnostics([
+        item for item in resolver.diagnostics
+        if item.location.link_id == candidate["id"]
+        or (item.location.node_id == target["node"] and item.location.port == target["port"])
+    ]))
 
 
 def resolve_model(

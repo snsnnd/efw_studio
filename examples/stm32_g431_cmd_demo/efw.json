@@ -1,0 +1,33 @@
+{
+  "version": 2,
+  "name": "efw_g431_cmd_demo",
+  "tick_ms": 1,
+  "platform": {
+    "kind": "stm32",
+    "generator": "STM32CubeMX",
+    "ioc": "stm32g431_cmd_demo.ioc",
+    "keil_project": null,
+    "device": "STM32G431R(6-8-B)Tx",
+    "cube_version": "6.12.0",
+    "toolchain": "Makefile",
+    "source_roots": [
+      "Core",
+      "Drivers"
+    ],
+    "scan_roots": [
+      "Core"
+    ],
+    "include_roots": [],
+    "project_dir": ".",
+    "external_project": true,
+    "profile": "stm32g431rbtx"
+  },
+  "components": [],
+  "links": [],
+  "build": {
+    "backend": "g431_gnu_make",
+    "compiler_id": "arm_gnu",
+    "configuration": "default",
+    "project_file": "Makefile"
+  }
+}

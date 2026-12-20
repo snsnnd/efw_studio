@@ -78,6 +78,8 @@ class BuildInputs:
     include_roots: tuple[str, ...] = ()
     defines: tuple[tuple[str, str], ...] = ()
     has_user_main: bool = False
+    target_id: str = ""
+    capabilities: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -93,9 +95,12 @@ class ProjectSnapshot:
     sources: tuple[SourceFile, ...] = ()
     source_index: object | None = None
     profile: object | None = None
+    target_profile: object | None = None
+    target_resources: object | None = None
     build_context: object | None = None
     runtime_source_hash: str = ""
     registry: object | None = None
+    registry_diagnostics: tuple[Diagnostic, ...] = ()
     source_map: object | None = None
     build_inputs: BuildInputs | None = None
 

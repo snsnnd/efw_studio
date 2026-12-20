@@ -1,0 +1,674 @@
+{
+  "bindings": [
+    {
+      "binding": {
+        "args": [],
+        "function": "MotorControl_EfwInit",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "car_init",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [
+          {
+            "param": 0,
+            "source": {
+              "kind": "port",
+              "name": "mask"
+            }
+          }
+        ],
+        "function": "LineControl_EfwUpdate",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "line_control",
+      "phase": "run",
+      "signature": {
+        "params": [
+          "uint8_t"
+        ],
+        "return_type": "void"
+      },
+      "signature_hash": "b7e21bd2f128f1d5483b5132cb9162c26852c85c08b660e37a51157b17a467fc"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "LineSensor_EfwUpdate",
+        "returns": {
+          "kind": "value",
+          "port": "mask"
+        }
+      },
+      "headers": [],
+      "node_id": "line_sensor",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "uint8_t"
+      },
+      "signature_hash": "1f0cc1cc30af1de5433f7cd6f90e71a22c14da6f25b83e3c676a322e6344ae67"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "Motor_EfwApply",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "motor",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "MotorControl_EfwStop",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "motor",
+      "phase": "stop",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    },
+    {
+      "binding": {
+        "args": [],
+        "function": "LineSensor_EfwInit",
+        "returns": {
+          "kind": "void"
+        }
+      },
+      "headers": [],
+      "node_id": "sense_init",
+      "phase": "run",
+      "signature": {
+        "params": [],
+        "return_type": "void"
+      },
+      "signature_hash": "bf147b3048a4a781bd5418081188b71ca287cc0f7560e2fbab262c44345f4f6f"
+    }
+  ],
+  "contexts": [],
+  "nodes": [
+    {
+      "binding_status": "not_applicable",
+      "description": "模块启动阶段只执行一次的入口；初始化顺序由模块依赖决定。",
+      "id": "boot",
+      "inputs": [],
+      "outputs": [
+        {
+          "channel": "event",
+          "description": "启动配置阶段触发一次；不要在这里执行周期逻辑。",
+          "label": "初始化",
+          "name": "init",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "control",
+      "props": {},
+      "role": "structural",
+      "task_id": "init/control/boot",
+      "type": "task.init"
+    },
+    {
+      "binding_status": "valid",
+      "description": "调用一个 C 函数完成一次性系统动作；适合初始化、使能等无数据输出的操作。",
+      "id": "car_init",
+      "inputs": [
+        {
+          "channel": "event",
+          "description": "收到事件令牌时调用绑定函数；没有事件时不会执行。",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "description": "绑定函数成功返回后发出，用于串联下一步。",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "control",
+      "props": {},
+      "role": "adapter",
+      "task_id": "init/control/boot",
+      "type": "system.action"
+    },
+    {
+      "binding_status": "not_applicable",
+      "description": "把一组执行节点封装成可复用模块；模块内部有自己的执行链和布局。",
+      "id": "control",
+      "init_after": [
+        "sensing"
+      ],
+      "inputs": [
+        {
+          "channel": "event",
+          "label": "subscribe_line",
+          "name": "subscribe_subscribe_line",
+          "required": false,
+          "topic_id": "line_topic",
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "subscribe_line",
+          "name": "subscribe_subscribe_line_payload",
+          "required": false,
+          "topic_id": "line_topic",
+          "value_type": "u8"
+        }
+      ],
+      "outputs": [],
+      "props": {},
+      "role": "structural",
+      "type": "module"
+    },
+    {
+      "binding_status": "not_applicable",
+      "description": "模块的周期调度入口；一个模块最多一个，周期必须是工程节拍的整数倍。",
+      "id": "control_tick",
+      "inputs": [],
+      "outputs": [
+        {
+          "channel": "event",
+          "description": "每个调度周期发出一次，驱动模块内执行链。",
+          "label": "节拍",
+          "name": "tick",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "control",
+      "props": {
+        "budget_us": 1000,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 10,
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "role": "structural",
+      "task_id": "task/control/control_tick",
+      "type": "task.tick"
+    },
+    {
+      "binding_status": "valid",
+      "description": "接收循迹掩码，计算左右轮目标；共享数据只保存在控制模块自己的上下文里。",
+      "id": "line_control",
+      "inputs": [
+        {
+          "channel": "event",
+          "description": "收到新的循迹掩码后触发一次控制计算。",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "description": "bit0..bit5 对应 L3,L2,L1,R1,R2,R3。",
+          "label": "循迹掩码",
+          "name": "mask",
+          "required": true,
+          "value_type": "u8"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "description": "控制计算完成后发出。",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "control",
+      "props": {},
+      "role": "adapter",
+      "task_id": "task/control/control_tick",
+      "type": "car.line_control"
+    },
+    {
+      "binding_status": "valid",
+      "description": "读取六路循迹输入，返回位掩码；函数同时更新循迹模块自己的上下文。",
+      "id": "line_sensor",
+      "inputs": [
+        {
+          "channel": "event",
+          "description": "触发一次六路循迹采样。",
+          "label": "采样",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "description": "采样函数成功返回后发出。",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "description": "bit0..bit5 对应 L3,L2,L1,R1,R2,R3。",
+          "label": "循迹掩码",
+          "name": "mask",
+          "required": true,
+          "slot_id": "slot/line_sensor/mask",
+          "value_type": "u8"
+        }
+      ],
+      "parent": "sensing",
+      "props": {},
+      "role": "adapter",
+      "task_id": "task/sensing/sense_tick",
+      "type": "car.line_sensor"
+    },
+    {
+      "binding_status": "not_applicable",
+      "description": "模块之间传递事件与数据的显式话题；发布者和订阅者通过它连接。",
+      "id": "line_topic",
+      "inputs": [
+        {
+          "channel": "event",
+          "description": "发布一个事件令牌；每次发布一次。",
+          "label": "发布事件",
+          "name": "pub",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "description": "随发布事件写入的数据载荷；void 话题不显示该端口。",
+          "label": "发布数据",
+          "name": "payload",
+          "required": true,
+          "value_type": "u8"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "description": "成功收到消息时发出。",
+          "label": "订阅事件",
+          "name": "sub",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "description": "最近一次发布的数据载荷；void 话题不显示该端口。",
+          "label": "订阅数据",
+          "name": "payload",
+          "required": true,
+          "value_type": "u8"
+        }
+      ],
+      "props": {
+        "mode": "latest",
+        "name": "line_state",
+        "overflow": "drop_newest",
+        "payload_type": "u8",
+        "queue_depth": 1
+      },
+      "role": "primitive",
+      "type": "event.topic"
+    },
+    {
+      "binding_status": "valid",
+      "description": "电机执行器；target 是有符号目标速度，0 停止，正值前进，负值反转。",
+      "id": "motor",
+      "inputs": [
+        {
+          "channel": "event",
+          "description": "触发一次电机输出。",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "description": "有符号目标速度；0 停止，正值前进，负值反转。",
+          "label": "目标速度",
+          "name": "target",
+          "required": false,
+          "value_type": "f32"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "description": "电机输出函数成功返回后发出。",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "control",
+      "props": {},
+      "role": "adapter",
+      "task_id": "task/control/control_tick",
+      "type": "actuator.motor"
+    },
+    {
+      "binding_status": "not_applicable",
+      "description": "把模块内部事件发布到指定话题；跨模块通信必须经过话题。",
+      "id": "publish_line",
+      "inputs": [
+        {
+          "channel": "event",
+          "description": "接收模块内部事件并转发到话题。",
+          "label": "触发",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "description": "随事件一起发布的数据；void 话题可留空。",
+          "label": "数据载荷",
+          "name": "payload",
+          "required": true,
+          "value_type": "u8"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "description": "发布成功后发出，便于继续执行链。",
+          "label": "已发布",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "sensing",
+      "props": {
+        "payload_type": "void",
+        "topic_ref": "line_topic"
+      },
+      "role": "primitive",
+      "task_id": "task/sensing/sense_tick",
+      "type": "event.publisher"
+    },
+    {
+      "binding_status": "not_applicable",
+      "description": "模块启动阶段只执行一次的入口；初始化顺序由模块依赖决定。",
+      "id": "sense_boot",
+      "inputs": [],
+      "outputs": [
+        {
+          "channel": "event",
+          "description": "启动配置阶段触发一次；不要在这里执行周期逻辑。",
+          "label": "初始化",
+          "name": "init",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "sensing",
+      "props": {},
+      "role": "structural",
+      "task_id": "init/sensing/sense_boot",
+      "type": "task.init"
+    },
+    {
+      "binding_status": "valid",
+      "description": "调用一个 C 函数完成一次性系统动作；适合初始化、使能等无数据输出的操作。",
+      "id": "sense_init",
+      "inputs": [
+        {
+          "channel": "event",
+          "description": "收到事件令牌时调用绑定函数；没有事件时不会执行。",
+          "label": "执行",
+          "name": "run",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "description": "绑定函数成功返回后发出，用于串联下一步。",
+          "label": "完成",
+          "name": "done",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "sensing",
+      "props": {},
+      "role": "adapter",
+      "task_id": "init/sensing/sense_boot",
+      "type": "system.action"
+    },
+    {
+      "binding_status": "not_applicable",
+      "description": "模块的周期调度入口；一个模块最多一个，周期必须是工程节拍的整数倍。",
+      "id": "sense_tick",
+      "inputs": [],
+      "outputs": [
+        {
+          "channel": "event",
+          "description": "每个调度周期发出一次，驱动模块内执行链。",
+          "label": "节拍",
+          "name": "tick",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "parent": "sensing",
+      "props": {
+        "budget_us": 500,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 10,
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "role": "structural",
+      "task_id": "task/sensing/sense_tick",
+      "type": "task.tick"
+    },
+    {
+      "binding_status": "not_applicable",
+      "description": "把一组执行节点封装成可复用模块；模块内部有自己的执行链和布局。",
+      "id": "sensing",
+      "init_after": [],
+      "inputs": [],
+      "outputs": [
+        {
+          "channel": "event",
+          "label": "publish_line",
+          "name": "publish_publish_line",
+          "required": false,
+          "topic_id": "line_topic",
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "label": "publish_line",
+          "name": "publish_publish_line_payload",
+          "required": false,
+          "topic_id": "line_topic",
+          "value_type": "u8"
+        }
+      ],
+      "props": {},
+      "role": "structural",
+      "type": "module"
+    },
+    {
+      "binding_status": "not_applicable",
+      "description": "从话题取出最新消息或队列消息，并转成模块内部事件。",
+      "id": "subscribe_line",
+      "inputs": [
+        {
+          "channel": "event",
+          "description": "轮询一次话题；收到消息才产生输出。",
+          "label": "轮询",
+          "name": "poll",
+          "required": false,
+          "value_type": "void"
+        }
+      ],
+      "outputs": [
+        {
+          "channel": "event",
+          "description": "成功收到消息时发出。",
+          "label": "收到消息",
+          "name": "out",
+          "required": false,
+          "value_type": "void"
+        },
+        {
+          "channel": "data",
+          "description": "最近一次收到的数据载荷；void 话题不显示该端口。",
+          "label": "数据载荷",
+          "name": "payload",
+          "required": true,
+          "slot_id": "slot/subscribe_line/payload",
+          "value_type": "u8"
+        }
+      ],
+      "parent": "control",
+      "props": {
+        "payload_type": "void",
+        "topic_ref": "line_topic"
+      },
+      "role": "primitive",
+      "task_id": "task/control/control_tick",
+      "type": "event.subscriber"
+    }
+  ],
+  "records": [],
+  "slots": [
+    {
+      "consumers": [
+        "connection_line_sensor_mask__publish_line_payload"
+      ],
+      "id": "slot/line_sensor/mask",
+      "initial": null,
+      "module": "sensing",
+      "name": "mask",
+      "observable": true,
+      "owner": {
+        "node": "line_sensor",
+        "port": "mask"
+      },
+      "storage": "static",
+      "value_type": "u8",
+      "writable": false
+    },
+    {
+      "consumers": [
+        "connection_subscribe_line_payload__line_control_mask"
+      ],
+      "id": "slot/subscribe_line/payload",
+      "initial": null,
+      "module": "control",
+      "name": "payload",
+      "observable": true,
+      "owner": {
+        "node": "subscribe_line",
+        "port": "payload"
+      },
+      "storage": "static",
+      "value_type": "u8",
+      "writable": false
+    }
+  ],
+  "tasks": [
+    {
+      "config": {
+        "budget_us": 1000,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 10,
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "id": "task/control/control_tick",
+      "module": "control",
+      "owned_nodes": [
+        "control_tick",
+        "line_control",
+        "motor",
+        "subscribe_line"
+      ]
+    },
+    {
+      "config": {
+        "budget_us": 500,
+        "callback_failure_policy": "record",
+        "criticality": "normal",
+        "deadline_ms": 10,
+        "overrun_policy": "record",
+        "period_ms": 10
+      },
+      "id": "task/sensing/sense_tick",
+      "module": "sensing",
+      "owned_nodes": [
+        "line_sensor",
+        "publish_line",
+        "sense_tick"
+      ]
+    }
+  ],
+  "topics": [
+    {
+      "capacity": 1,
+      "hooks": null,
+      "id": "line_topic",
+      "mode": "latest",
+      "name": "line_state",
+      "overflow": null,
+      "payload_type": "u8",
+      "publisher": "sensing",
+      "subscribers": [
+        "control"
+      ]
+    }
+  ],
+  "version": 1
+}

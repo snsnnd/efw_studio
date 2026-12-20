@@ -4,15 +4,51 @@
   "role": "primitive",
   "label": "状态判定",
   "category": "状态机",
-  "inputs": [{ "name": "in", "channel": "event", "value_type": "void", "label": "判定" }],
+  "inputs": [
+    {
+      "name": "in",
+      "channel": "event",
+      "value_type": "void",
+      "label": "判定",
+      "description": "收到状态迁移判定事件。"
+    }
+  ],
   "outputs": [
-    { "name": "true", "channel": "event", "value_type": "void", "label": "满足" },
-    { "name": "false", "channel": "event", "value_type": "void", "label": "不满足" }
+    {
+      "name": "true",
+      "channel": "event",
+      "value_type": "void",
+      "label": "满足",
+      "description": "判定事件成立。"
+    },
+    {
+      "name": "false",
+      "channel": "event",
+      "value_type": "void",
+      "label": "不满足",
+      "description": "判定不成立时的默认路径。"
+    }
   ],
   "props": [
-    { "name": "machine", "kind": "text", "label": "状态组", "default": "" },
-    { "name": "true_event", "kind": "text", "label": "成立事件", "default": "" },
-    { "name": "false_event", "kind": "text", "label": "否事件", "default": "" }
+    {
+      "name": "machine",
+      "kind": "text",
+      "label": "状态组",
+      "default": ""
+    },
+    {
+      "name": "true_event",
+      "kind": "text",
+      "label": "成立事件",
+      "default": ""
+    },
+    {
+      "name": "false_event",
+      "kind": "text",
+      "label": "否事件",
+      "default": ""
+    }
   ],
-  "port_policy": "fixed"
+  "port_policy": "fixed",
+  "description": "状态迁移中的事件判定分支，把迁移导向成立或默认路径。"
 }

@@ -1,0 +1,170 @@
+{
+  "decls": [],
+  "defs": [
+    {
+      "name": "efw_stm32_time_ms",
+      "ret": "uint32_t",
+      "value_type": "u32",
+      "params": [
+        "void*"
+      ],
+      "param_specs": [
+        {
+          "name": "user",
+          "type": "void*",
+          "value_type": "unknown"
+        }
+      ],
+      "kind": "def",
+      "line": 7,
+      "file": "Core/Src/efw_stm32_platform.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "efw_stm32_time_us",
+      "ret": "uint32_t",
+      "value_type": "u32",
+      "params": [
+        "void*"
+      ],
+      "param_specs": [
+        {
+          "name": "user",
+          "type": "void*",
+          "value_type": "unknown"
+        }
+      ],
+      "kind": "def",
+      "line": 13,
+      "file": "Core/Src/efw_stm32_platform.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "efw_stm32_critical_enter",
+      "ret": "efw_platform_critical_state_t",
+      "value_type": "unknown",
+      "params": [
+        "void*"
+      ],
+      "param_specs": [
+        {
+          "name": "user",
+          "type": "void*",
+          "value_type": "unknown"
+        }
+      ],
+      "kind": "def",
+      "line": 36,
+      "file": "Core/Src/efw_stm32_platform.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "efw_stm32_critical_exit",
+      "ret": "void",
+      "value_type": "void",
+      "params": [
+        "void*",
+        "efw_platform_critical_state_t"
+      ],
+      "param_specs": [
+        {
+          "name": "user",
+          "type": "void*",
+          "value_type": "unknown"
+        },
+        {
+          "name": "arg1",
+          "type": "efw_platform_critical_state_t",
+          "value_type": "unknown"
+        }
+      ],
+      "kind": "def",
+      "line": 46,
+      "file": "Core/Src/efw_stm32_platform.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "efw_stm32_memory_barrier",
+      "ret": "void",
+      "value_type": "void",
+      "params": [
+        "void*"
+      ],
+      "param_specs": [
+        {
+          "name": "user",
+          "type": "void*",
+          "value_type": "unknown"
+        }
+      ],
+      "kind": "def",
+      "line": 53,
+      "file": "Core/Src/efw_stm32_platform.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "efw_stm32_in_isr",
+      "ret": "bool",
+      "value_type": "bool",
+      "params": [
+        "void*"
+      ],
+      "param_specs": [
+        {
+          "name": "user",
+          "type": "void*",
+          "value_type": "unknown"
+        }
+      ],
+      "kind": "def",
+      "line": 63,
+      "file": "Core/Src/efw_stm32_platform.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "efw_stm32_fault_action",
+      "ret": "efw_status_t",
+      "value_type": "unknown",
+      "params": [
+        "efw_platform_fault_action_t",
+        "void*"
+      ],
+      "param_specs": [
+        {
+          "name": "action",
+          "type": "efw_platform_fault_action_t",
+          "value_type": "unknown"
+        },
+        {
+          "name": "arg1",
+          "type": "void*",
+          "value_type": "unknown"
+        }
+      ],
+      "kind": "def",
+      "line": 69,
+      "file": "Core/Src/efw_stm32_platform.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "efw_platform_stm32_init",
+      "ret": "efw_status_t",
+      "value_type": "unknown",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 99,
+      "file": "Core/Src/efw_stm32_platform.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    }
+  ],
+  "types": []
+}

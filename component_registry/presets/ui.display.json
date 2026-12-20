@@ -8,5 +8,6 @@
   "inputs": [],
   "outputs": [],
   "props": [],
-  "port_policy": "fixed"
+  "port_policy": "fixed",
+  "description": "状态显示预设；把当前状态刷新到显示设备。"
 }

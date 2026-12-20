@@ -1,0 +1,34 @@
+{
+  "decls": [],
+  "defs": [
+    {
+      "name": "SensingContext_Init",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 5,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Src/sensing/sensing_context.c",
+      "scope": "Core/Src/sensing",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "SensingContext_Global",
+      "ret": "SensingContext*",
+      "value_type": "unknown",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 10,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Src/sensing/sensing_context.c",
+      "scope": "Core/Src/sensing",
+      "preprocessor_branch": []
+    }
+  ],
+  "types": []
+}

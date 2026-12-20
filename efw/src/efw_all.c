@@ -8,8 +8,9 @@
 
 /*
  * 这是给不方便维护源文件列表的 Keil/裸机工程使用的“单编译单元”入口。
- * 直接 include .c 会让多个源文件共享本编译单元的 static 符号，因此下面
- * 对常见内部函数名做临时重命名，避免不同模块发生静态符号冲突。
+ * Platform adapters are intentionally compiled as separate translation units;
+ * this keeps the aggregate entry compatible with projects that also list a
+ * target adapter source explicitly.
  */
 #include "core/diagnostic.c"
 #include "core/dependency.c"
@@ -44,9 +45,6 @@
 #define same_name efw_hal_same_name
 #include "hal/hal_registry.c"
 #undef same_name
-#if EFW_ENABLE_HAL_STM32
-#include "hal/hal_adapter_stm32.c"
-#endif
 #endif
 
 #if EFW_ENABLE_COMM

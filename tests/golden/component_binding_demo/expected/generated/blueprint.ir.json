@@ -108,10 +108,12 @@
   "nodes": [
     {
       "binding_status": "valid",
+      "description": "把用户 C 函数包装成执行器节点，消费一个 f32 控制量。",
       "id": "actuator1",
       "inputs": [
         {
           "channel": "event",
+          "description": "触发一次执行函数。",
           "label": "执行",
           "name": "run",
           "required": false,
@@ -128,6 +130,7 @@
       "outputs": [
         {
           "channel": "event",
+          "description": "执行函数成功返回后发出。",
           "label": "完成",
           "name": "done",
           "required": false,
@@ -142,10 +145,12 @@
     },
     {
       "binding_status": "valid",
+      "description": "把用户 C 函数包装成数据处理节点，读取输入并产生一个输出。",
       "id": "processor1",
       "inputs": [
         {
           "channel": "event",
+          "description": "触发一次处理函数。",
           "label": "执行",
           "name": "run",
           "required": false,
@@ -162,6 +167,7 @@
       "outputs": [
         {
           "channel": "event",
+          "description": "处理函数成功返回后发出。",
           "label": "完成",
           "name": "done",
           "required": false,
@@ -184,6 +190,7 @@
     },
     {
       "binding_status": "not_applicable",
+      "description": "把一组执行节点封装成可复用模块；模块内部有自己的执行链和布局。",
       "id": "root_module",
       "init_after": [],
       "inputs": [],
@@ -194,10 +201,12 @@
     },
     {
       "binding_status": "valid",
+      "description": "把用户 C 函数包装成传感器采样节点，输出一个 f32 读数。",
       "id": "sensor1",
       "inputs": [
         {
           "channel": "event",
+          "description": "触发一次采样函数。",
           "label": "采样",
           "name": "run",
           "required": false,
@@ -207,6 +216,7 @@
       "outputs": [
         {
           "channel": "event",
+          "description": "采样函数成功返回后发出。",
           "label": "完成",
           "name": "done",
           "required": false,
@@ -229,11 +239,13 @@
     },
     {
       "binding_status": "not_applicable",
+      "description": "模块的周期调度入口；一个模块最多一个，周期必须是工程节拍的整数倍。",
       "id": "task1",
       "inputs": [],
       "outputs": [
         {
           "channel": "event",
+          "description": "每个调度周期发出一次，驱动模块内执行链。",
           "label": "节拍",
           "name": "tick",
           "required": false,

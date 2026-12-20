@@ -404,7 +404,7 @@ static const efw_hal_async_ops_t uart3_async_ops = {
     efw_hal_uart_async_cancel
 };
 static const efw_hal_ops_t uart3_ops = {
-    { "uart3", EFW_IO_KIND_HAL, &uart3 },
+    .base = { "uart3", EFW_IO_KIND_HAL, &uart3 },
     EFW_HAL_UART,
     3u,
     0,
@@ -435,7 +435,7 @@ static const efw_hal_async_ops_t timer2_async_ops = {
     efw_hal_timer_async_cancel
 };
 static const efw_hal_ops_t i2c1_ops = {
-    { "i2c1", EFW_IO_KIND_HAL, &i2c1 },
+    .base = { "i2c1", EFW_IO_KIND_HAL, &i2c1 },
     EFW_HAL_I2C,
     1u,
     0,
@@ -445,7 +445,7 @@ static const efw_hal_ops_t i2c1_ops = {
     &i2c1_async_ops
 };
 static const efw_hal_ops_t spi1_ops = {
-    { "spi1", EFW_IO_KIND_HAL, &spi1 },
+    .base = { "spi1", EFW_IO_KIND_HAL, &spi1 },
     EFW_HAL_SPI,
     1u,
     0,
@@ -455,7 +455,7 @@ static const efw_hal_ops_t spi1_ops = {
     &spi1_async_ops
 };
 static const efw_hal_ops_t adc1_ops = {
-    { "adc1", EFW_IO_KIND_HAL, &adc1 },
+    .base = { "adc1", EFW_IO_KIND_HAL, &adc1 },
     EFW_HAL_ADC,
     1u,
     0,
@@ -465,7 +465,7 @@ static const efw_hal_ops_t adc1_ops = {
     &adc1_async_ops
 };
 static const efw_hal_ops_t timer2_ops = {
-    { "timer2", EFW_IO_KIND_HAL, &timer2 },
+    .base = { "timer2", EFW_IO_KIND_HAL, &timer2 },
     EFW_HAL_TIMER,
     2u,
     0,
@@ -504,9 +504,14 @@ int main(void)
      * instead of reading past the string or shifting by >= 32. */
     {
         efw_hal_gpio_t gpio;
+        const efw_hal_resource_ref_t button = {"USER_BUTTON", "PA0"};
+        const efw_hal_resource_ref_t invalid = {"USER_BUTTON", "PX0"};
         memset(&gpio, 0, sizeof(gpio));
         CHECK(efw_hal_gpio_init(&gpio, "PA0") == EFW_OK);
         CHECK(gpio.port == GPIOA && gpio.pin == 1u);
+        CHECK(efw_hal_gpio_bind(&gpio, &button) == EFW_OK);
+        CHECK(gpio.resource_id == button.id);
+        CHECK(efw_hal_gpio_bind(&gpio, &invalid) == EFW_ERR_INVALID);
         CHECK(efw_hal_gpio_init(&gpio, "PB13") == EFW_OK);
         CHECK(gpio.port == GPIOB && gpio.pin == (uint16_t)(1u << 13));
         CHECK(efw_hal_gpio_init(&gpio, "P") == EFW_ERR_INVALID);

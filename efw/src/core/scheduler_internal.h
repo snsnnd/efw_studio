@@ -1,7 +1,7 @@
 #ifndef EFW_SCHEDULER_INTERNAL_H
 #define EFW_SCHEDULER_INTERNAL_H
 
-#include "internal/scheduler.h"
+#include "../internal/scheduler.h"
 
 /* Configuration-only Module integration. Reorder these tasks in their existing
  * positions; unrelated tasks and all handles/release state remain unchanged. */

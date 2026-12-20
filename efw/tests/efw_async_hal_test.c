@@ -37,7 +37,7 @@ int main(void)
 {
     static const efw_hal_async_ops_t async_ops = { async_start, async_cancel };
     static const efw_hal_ops_t hal = {
-    { "async_hal", EFW_IO_KIND_HAL, 0 },
+    .base = { "async_hal", EFW_IO_KIND_HAL, 0 },
     EFW_HAL_CUSTOM,
     0u,
     0,

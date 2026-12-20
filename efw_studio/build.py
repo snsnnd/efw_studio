@@ -1,17 +1,20 @@
 """v2 宿主构建：工具链检查、CMake 预检与输出诊断解析。"""
 from __future__ import annotations
 
-import hashlib
 import json
-import os
 import re
 import shutil
-import subprocess
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from efw_studio.compiler.schema import load_schema
 from efw_studio.fsutil import ServiceError
-from efw_studio.studio.v2_generate import current_fingerprint, read_manifest
+from efw_studio.platform import (
+    backend_registry,
+    provider_metadata,
+    resolve_backend,
+    resolve_target,
+)
+from efw_studio.studio.v2_generate import artifact_mismatches, current_fingerprint, read_manifest
 
 _GCC = re.compile(
     r"^(?P<file>.+?):(?P<line>\d+):(?:(?P<col>\d+):)?\s*"
@@ -23,6 +26,18 @@ _MSVC = re.compile(
 )
 _CMAKE = re.compile(r"^CMake (?:Error|Warning) at (?P<file>.+?):(?P<line>\d+).*$")
 _LINKER = re.compile(r"^(?:ld(?:\.exe)?|link(?:\.exe)?):.*|.*undefined reference to.*$")
+
+
+def build_variant_metadata(variant: str | None) -> dict:
+    """Expose a provider-selected variant without introducing RPC overrides.
+
+    BuildPlan supplies the active identity; the model schema owns the public
+    variant choices. Providers without variant support retain their old payloads.
+    """
+    if not variant:
+        return {}
+    choices = load_schema("blueprint-v2")["$defs"]["build"]["properties"]["variant"]["enum"]
+    return {"variant": variant, "available_variants": list(choices)}
 
 
 def efw_root() -> Path:
@@ -142,189 +157,6 @@ def _check(checks: list[dict], ident: str, ok: bool, message: str, hint: str = "
     checks.append({"id": ident, "status": status, "severity": status, "message": message, "hint": hint})
 
 
-def _local_path(value: str, base: Path | None = None) -> Path:
-    """把 Windows 路径转成当前 WSL 可检查的路径；原生 Windows 保持原样。"""
-    text = value.strip()
-    match = re.match(r"^([A-Za-z]):[\\/](.*)$", text)
-    if match and os.name != "nt":
-        return Path(f"/mnt/{match.group(1).lower()}/{match.group(2).replace('\\', '/')}")
-    path = Path(text).expanduser()
-    if not path.is_absolute() and base is not None:
-        return base / path
-    return path
-
-
-def _first_file(candidates: list[Path]) -> Path | None:
-    for candidate in candidates:
-        try:
-            if candidate.is_file():
-                return candidate
-        except OSError:
-            continue
-    return None
-
-
-def _tool_version(executable: Path) -> str | None:
-    try:
-        result = subprocess.run(
-            [str(executable), "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
-            timeout=10, check=False, encoding="utf-8", errors="replace",
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    text = (result.stdout or "") + (result.stderr or "")
-    match = re.search(r"Arm Compiler for Embedded\s+([0-9.]+)", text, re.IGNORECASE)
-    if match:
-        return match.group(1)
-    line = text.strip().splitlines()[0] if text.strip() else ""
-    return line[:80] or None
-
-
-def discover_keil() -> dict:
-    uv4_candidates = [
-        *([_local_path(os.environ["EFW_UV4"])] if os.environ.get("EFW_UV4") else []),
-        Path(shutil.which("UV4") or ""),
-        _local_path("D:/stm32/Keil/UV4/UV4.exe"),
-        _local_path("C:/Keil_v5/UV4/UV4.exe"),
-    ]
-    uv4 = _first_file([path for path in uv4_candidates if str(path)])
-    arm_candidates: list[Path] = []
-    env_arm = os.environ.get("EFW_ARMCLANG")
-    if env_arm:
-        arm_candidates.append(_local_path(env_arm))
-    if uv4 is not None:
-        arm_candidates.append(uv4.parents[1] / "ARM" / "ARMCLANG" / "bin" / "armclang.exe")
-    which_arm = shutil.which("armclang") or shutil.which("armclang.exe")
-    if which_arm:
-        arm_candidates.append(Path(which_arm))
-    armclang = _first_file(arm_candidates)
-    pack_candidates: list[Path] = []
-    env_packs = os.environ.get("EFW_KEIL_PACKS")
-    if env_packs:
-        pack_candidates.append(_local_path(env_packs))
-    if uv4 is not None:
-        pack_candidates.append(uv4.parents[2] / "Packages")
-    pack_candidates.append(_local_path("C:/Keil_v5/ARM/PACK"))
-    if os.environ.get("LOCALAPPDATA"):
-        pack_candidates.append(_local_path(os.environ["LOCALAPPDATA"] + "/Arm/Packs"))
-    packs = next((path for path in pack_candidates if path.is_dir()), None)
-    return {
-        "uv4": uv4,
-        "armclang": armclang,
-        "armclang_version": _tool_version(armclang) if armclang else None,
-        "packs": packs,
-    }
-
-
-def inspect_uvprojx(path: Path) -> dict:
-    """只读解析 Keil uvprojx 的目标、编译器与源文件清单。"""
-    tree = ET.parse(path)
-    root = tree.getroot()
-    targets: list[dict] = []
-    for target in root.findall(".//Targets/Target"):
-        include_text = ";".join(
-            item.text.strip() for item in target.findall(".//IncludePath")
-            if item.text and item.text.strip()
-        )
-        target_data = {
-            "name": target.findtext("TargetName") or "",
-            "toolset": target.findtext("ToolsetName") or "",
-            "uac6": (target.findtext(".//uAC6") or "").strip() == "1",
-            "pcc_used": target.findtext(".//pCCUsed") or "",
-            "device": target.findtext(".//Device") or "",
-            "pack_id": target.findtext(".//PackID") or "",
-            "include_paths": [item.strip() for item in include_text.split(";") if item.strip()],
-            "files": [item.text.strip() for item in target.findall(".//FilePath") if item.text],
-            "output_directory": target.findtext(".//OutputDirectory") or "",
-            "output_name": target.findtext(".//OutputName") or "",
-            "create_hex": (target.findtext(".//CreateHexFile") or "").strip() == "1",
-        }
-        targets.append(target_data)
-    return {"path": str(path), "targets": targets}
-
-
-def _keil_checks(root: Path, model: dict, build: dict, platform: dict, checks: list[dict]) -> dict:
-    project_value = build.get("project_file") or platform.get("keil_project")
-    project_path = _local_path(str(project_value), root) if project_value else None
-    project_ok = bool(project_path and project_path.is_file())
-    _check(checks, "stm32.keil_project", project_ok, f"Keil 工程 {project_value or '-'}", "由 CubeMX/Keil 生成 .uvprojx")
-    ioc = platform.get("ioc")
-    _check(checks, "stm32.ioc", isinstance(ioc, str) and (root / ioc).is_file(), f"CubeMX 工程 {ioc or '-'}")
-    if not project_ok or project_path is None:
-        return {"project_file": project_value, "target": None, "compiler": None}
-    try:
-        inspected = inspect_uvprojx(project_path)
-    except (OSError, ET.ParseError) as error:
-        _check(checks, "stm32.keil_target", False, f"uvprojx 无法解析：{error}", "重新生成 Keil 工程")
-        return {"project_file": project_value, "target": None, "compiler": None}
-    targets = inspected["targets"]
-    configuration = build.get("configuration")
-    selected = next((item for item in targets if configuration and item["name"] == configuration), None)
-    if selected is None and configuration is None and len(targets) == 1:
-        selected = targets[0]
-    _check(
-        checks, "stm32.keil_target", selected is not None,
-        f"Target {selected['name'] if selected else (configuration or '未选择')}",
-        "在 efw.json build.configuration 指定真实 Target",
-    )
-    if selected is None:
-        return {"project_file": project_value, "target": None, "compiler": None}
-
-    keil = discover_keil()
-    _check(checks, "stm32.keil_uv4", keil["uv4"] is not None, f"UV4 {keil['uv4'] or '未找到'}", "安装 Keil MDK 或设置 EFW_UV4")
-    explicit_compiler = str(build.get("compiler_id") or "")
-    compiler_ok = bool(selected["uac6"] and keil["armclang"] is not None)
-    _check(
-        checks, "stm32.keil_compiler", compiler_ok,
-        f"ARMCLANG {keil['armclang_version'] or keil['armclang'] or '未找到'}；uAC6={selected['uac6']}",
-        "使用 Arm Compiler 6（uAC6=1）并安装 armclang；不要依赖 pCCUsed",
-    )
-    if explicit_compiler and selected["uac6"] and explicit_compiler != "keil_ac6":
-        _check(checks, "stm32.keil_compiler_id", False, f"build.compiler_id={explicit_compiler}", "STM32 AC6 工程应为 keil_ac6")
-    pack_id = selected["pack_id"]
-    pack_found = False
-    if keil["packs"] is not None and pack_id:
-        parts = pack_id.split(".")
-        if len(parts) >= 3:
-            vendor, name, version = parts[0], parts[1], ".".join(parts[2:])
-            pack_found = (keil["packs"] / vendor / name / version).is_dir()
-    if pack_id:
-        _check(
-            checks, "stm32.keil_pack", pack_found,
-            f"Pack {pack_id}",
-            "安装对应的 Keil Device Family Pack；doctor 不修改 Pack 目录",
-            severity="warning" if keil["packs"] is None else None,
-        )
-    if model.get("version") == 2:
-        sources = {Path(item.replace("\\", "/")).name for item in selected["files"]}
-        include_text = " ".join(selected["include_paths"]).replace("\\", "/")
-        required_sources = {"efw_app.c", "efw_slots.c"}
-        include_ok = "generated" in include_text and "efw/include" in include_text
-        _check(
-            checks, "stm32.keil_sources",
-            required_sources <= sources and include_ok,
-            f"生成源 {sorted(required_sources - sources) or '-'}；include {'ok' if include_ok else '缺失'}",
-            "把 generated/efw_app.c、efw_slots.c 加入 Keil，并加入 generated 与 efw/include 搜索路径",
-        )
-    else:
-        checks.append({
-            "id": "stm32.keil_sources", "status": "skipped", "severity": "skipped",
-            "message": "v1 工程跳过生成物接入检查", "hint": "先迁移到 v2",
-        })
-    return {
-        "project_file": project_value,
-        "target": selected["name"],
-        "compiler": "keil_ac6" if selected["uac6"] else "keil_ac5",
-        "uv4": str(keil["uv4"]) if keil["uv4"] else None,
-        "armclang": str(keil["armclang"]) if keil["armclang"] else None,
-        "packs": str(keil["packs"]) if keil["packs"] else None,
-    }
-
-
-def _sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def _manifest_checks(root: Path, checks: list[dict]) -> None:
     manifest = read_manifest(root)
     manifest_path = root / "efw.lock"
@@ -357,16 +189,7 @@ def _manifest_checks(root: Path, checks: list[dict]) -> None:
     if not isinstance(artifacts, dict):
         _check(checks, "generated.artifacts", False, "efw.lock 缺少 artifacts 清单", "重新提交生成")
         return
-    missing: list[str] = []
-    changed: list[str] = []
-    for name, digest in sorted(artifacts.items()):
-        if not isinstance(name, str) or not isinstance(digest, str):
-            continue
-        path = root / name
-        if not path.is_file():
-            missing.append(name)
-        elif _sha256_file(path) != digest:
-            changed.append(name)
+    missing, changed = artifact_mismatches(root, manifest)
     _check(
         checks,
         "generated.artifacts",
@@ -388,6 +211,10 @@ def _manifest_checks(root: Path, checks: list[dict]) -> None:
         })
 
 
+# Compatibility exports: the implementation now belongs to the STM32 backend.
+from efw_studio.platform.stm32 import discover_keil, inspect_uvprojx  # noqa: E402,F401
+
+
 def doctor(path: str) -> dict:
     """检查项目、EFW 与构建工具；不写盘。"""
     root = Path(path).expanduser().resolve()
@@ -403,40 +230,61 @@ def doctor(path: str) -> dict:
     platform = model.get("platform") if isinstance(model.get("platform"), dict) else {}
     build = model.get("build") if isinstance(model.get("build"), dict) else {}
     kind = str(platform.get("kind") or "host")
-    backend = str(build.get("backend") or ("keil" if kind == "stm32" else "host_cmake"))
+    resolution = resolve_target(model) if isinstance(platform.get("profile"), str) else None
+    backend = resolve_backend(model) if resolution is not None and resolution.ok else None
+    backend_id = resolution.backend if resolution is not None else str(build.get("backend") or "")
+    if backend is None and isinstance(platform.get("kind"), str) and backend_id:
+        backend = backend_registry().for_kind_backend(str(platform["kind"]), backend_id)
+    if backend is None:
+        backend = backend_registry().for_kind(kind)
+    resources = backend.resources.load(root, model) if backend is not None else None
+    toolchain_report = backend.toolchain.inspect(root, model) if backend is not None and backend.toolchain is not None else None
     version = model.get("version")
     checks: list[dict] = []
     _check(checks, "model.version", version == 2, "工程是 v2" if version == 2 else f"工程版本是 {version!r}，需要迁移")
-    backend_ok = backend in ("keil", "host_cmake") and (backend == "keil") == (kind == "stm32")
-    _check(checks, "build.backend", backend_ok, f"backend={backend}", "STM32 用 keil，Host 用 host_cmake")
+    backend_ok = resolution.ok if resolution is not None else backend is not None
+    _check(checks, "build.backend", backend_ok, f"backend={backend_id}", "选择与 target profile 匹配的 build.backend")
+    if resolution is not None and not resolution.ok:
+        _check(checks, "target.profile", False, resolution.reason, "选择已注册的目标 profile/backend 组合")
     efw = efw_root()
     _check(checks, "efw.source", (efw / "include" / "efw" / "efw.h").is_file(), f"EFW_ROOT={efw}")
-    cmake = shutil.which("cmake")
+    cmake = (
+        toolchain_report.data.get("cmake")
+        if toolchain_report is not None and isinstance(toolchain_report.data.get("cmake"), str)
+        else shutil.which("cmake")
+    )
     keil_info: dict = {}
-    if kind == "stm32":
-        checks.append({"id": "toolchain.cmake", "status": "skipped", "severity": "skipped", "message": "STM32/Keil 工程不使用 CMake", "hint": ""})
-        checks.append({"id": "toolchain.compiler", "status": "skipped", "severity": "skipped", "message": "STM32/Keil 工程由 Keil 构建", "hint": ""})
-        keil_info = _keil_checks(root, model, build, platform, checks)
-        checks.append({"id": "generated.entry", "status": "skipped", "severity": "skipped", "message": "STM32 不生成宿主入口", "hint": ""})
+    doctor_hook = getattr(backend.build, "doctor_checks", None) if backend is not None else None
+    if doctor_hook is not None:
+        keil_info = dict(doctor_hook(root, model, build, platform, checks, _check) or {})
     else:
-        _check(checks, "toolchain.cmake", cmake is not None, f"cmake={cmake or '未找到'}", "安装 cmake 3.16+")
-        compiler = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang") or shutil.which("cl")
+        checks.append({"id": "toolchain.cmake", "status": "skipped", "severity": "skipped",
+                       "message": "该目标未提供 Studio 构建检查", "hint": ""})
+        checks.append({"id": "toolchain.compiler", "status": "skipped", "severity": "skipped",
+                       "message": "该目标未提供 Studio 构建检查", "hint": ""})
+        checks.append({"id": "generated.entry", "status": "skipped", "severity": "skipped",
+                       "message": "该目标不生成宿主入口", "hint": ""})
+    external_project = bool(platform.get("external_project")) and backend is not None and backend.build is not None and not getattr(backend.build, "managed_by_studio", True)
+    if external_project and backend is not None and backend.build is not None:
+        preflight = backend.build.preflight(root, model)
         _check(
             checks,
-            "toolchain.compiler",
-            compiler is not None,
-            f"compiler={compiler or '未找到'}",
-            "安装 gcc/clang 或从 Visual Studio 开发者命令行启动",
-            severity="warning",
+            "target.external_project",
+            preflight.ok,
+            preflight.message,
+            "安装 G431 GNU Make/ARM GNU 工具链并确认 project_dir" if not preflight.ok else "",
         )
-        entry = root / "generated"
-        _check(
-            checks,
-            "generated.entry",
-            (entry / "CMakeLists.txt").is_file() and (entry / "efw_app.c").is_file() and (entry / "efw_slots.c").is_file(),
-            "generated/ 构建入口",
-            "先在 Studio 执行“生成预览 → 提交生成”",
-        )
+        provenance = getattr(backend.build, "provenance", None)
+        if callable(provenance):
+            report = provenance(root, model)
+            checks.append({
+                "id": "target.provenance",
+                "status": "ok" if report.status == "verified" else "warning",
+                "severity": "ok" if report.status == "verified" else "warning",
+                "message": report.message,
+                "hint": "release gate 仍需在 target.flash 前通过" if report.status != "verified" else "",
+            })
+    if backend is not None and backend.supports("build") and not external_project:
         _manifest_checks(root, checks)
     diagnostics = [
         _record(
@@ -455,10 +303,16 @@ def doctor(path: str) -> dict:
     return {
         "ok": not any(item["status"] == "error" for item in checks),
         "platform": {
-            "kind": kind, "profile": platform.get("profile"), "backend": backend,
+            "kind": kind, "profile": platform.get("profile"), "backend": backend_id,
             **({"project_file": keil_info.get("project_file"), "target": keil_info.get("target"),
                 "compiler": keil_info.get("compiler")} if keil_info else {}),
         },
+        "target": (
+            {"profile": resolution.target.as_dict(), "providers": backend.provider_metadata() if backend is not None else provider_metadata(resolution.target),
+             "capabilities": backend.capability_report().as_dict() if backend is not None else None,
+             "resources": resources.as_dict() if resources is not None else None}
+            if resolution is not None and resolution.target is not None else None
+        ),
         "tools": {
             "cmake": cmake, "efw_root": str(efw),
             **({"uv4": keil_info.get("uv4"), "armclang": keil_info.get("armclang"),

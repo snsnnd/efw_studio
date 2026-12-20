@@ -76,7 +76,16 @@ typedef enum {
  * @field async    可选的 IRQ/DMA 异步 start/cancel 能力表
  */
 typedef struct {
-    efw_io_base_t base;     /**< 层身份：name/kind/ctx */
+    /* Keep the identity block at offset zero while exposing the legacy
+     * designated fields used by existing board adapters. */
+    union {
+        efw_io_base_t base; /**< 层身份：name/kind/ctx */
+        struct {
+            const char *name;
+            efw_io_kind_t kind;
+            void *ctx;
+        };
+    };
     efw_hal_type_t type;    /**< 硬件类型 */
     uint8_t bus_id;         /**< 总线编号 (如 1 表示 UART1, I2C1 等) */
     efw_status_t (*init)(void *ctx);    /**< 初始化回调 */

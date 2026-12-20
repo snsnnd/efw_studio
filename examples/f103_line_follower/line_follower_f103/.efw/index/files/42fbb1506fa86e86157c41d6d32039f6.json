@@ -1,0 +1,58 @@
+{
+  "decls": [],
+  "defs": [
+    {
+      "name": "MX_I2C1_Init",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 30,
+      "file": "Core/Src/i2c.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "HAL_I2C_MspInit",
+      "ret": "void",
+      "value_type": "void",
+      "params": [
+        "I2C_HandleTypeDef*"
+      ],
+      "param_specs": [
+        {
+          "name": "arg0",
+          "type": "I2C_HandleTypeDef*",
+          "value_type": "unknown"
+        }
+      ],
+      "kind": "def",
+      "line": 59,
+      "file": "Core/Src/i2c.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "HAL_I2C_MspDeInit",
+      "ret": "void",
+      "value_type": "void",
+      "params": [
+        "I2C_HandleTypeDef*"
+      ],
+      "param_specs": [
+        {
+          "name": "arg0",
+          "type": "I2C_HandleTypeDef*",
+          "value_type": "unknown"
+        }
+      ],
+      "kind": "def",
+      "line": 89,
+      "file": "Core/Src/i2c.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    }
+  ],
+  "types": []
+}

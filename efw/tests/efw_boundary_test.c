@@ -256,7 +256,7 @@ int main(void)
         }
     };
     static const efw_hal_ops_t first_hal = {
-    { "first_hal", EFW_IO_KIND_HAL, 0 },
+    .base = { "first_hal", EFW_IO_KIND_HAL, 0 },
     EFW_HAL_GPIO,
     0u,
     io_init,
@@ -266,7 +266,7 @@ int main(void)
     0
 };
     static const efw_hal_ops_t second_hal = {
-    { "second_hal", EFW_IO_KIND_HAL, 0 },
+    .base = { "second_hal", EFW_IO_KIND_HAL, 0 },
     EFW_HAL_GPIO,
     1u,
     0,
@@ -276,7 +276,7 @@ int main(void)
     0
 };
     static const efw_hal_ops_t invalid_hal = {
-    { "invalid_hal", EFW_IO_KIND_HAL, 0 },
+    .base = { "invalid_hal", EFW_IO_KIND_HAL, 0 },
     (efw_hal_type_t)-1,
     0u,
     0,

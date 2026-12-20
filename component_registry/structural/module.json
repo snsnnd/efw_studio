@@ -7,5 +7,6 @@
   "inputs": [],
   "outputs": [],
   "props": [],
-  "port_policy": "fixed"
+  "port_policy": "fixed",
+  "description": "把一组执行节点封装成可复用模块；模块内部有自己的执行链和布局。"
 }

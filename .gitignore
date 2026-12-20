@@ -14,6 +14,11 @@ generated/
 # F103 示例的 Keil 工程直接引用 checked-in v2 生成物，必须入库才能构建
 !examples/zhixianxunji/mishiduobao_f103/generated/
 !examples/zhixianxunji/mishiduobao_f103/generated/**
+!examples/f103_line_follower/line_follower_f103/generated/
+!examples/f103_line_follower/line_follower_f103/generated/**
+!examples/f103_line_follower/line_follower_f103/.efw/
+!examples/f103_line_follower/line_follower_f103/.efw/components/
+!examples/f103_line_follower/line_follower_f103/.efw/components/**
 # 蓝图 v2 类型由 schemas/ 生成并入库，不依赖本地工具链即可类型检查
 !ui/generated/
 !ui/generated/*.ts
@@ -38,6 +43,10 @@ build-target/
 **/MDK-ARM/**/*.htm
 **/MDK-ARM/**/*.log
 .efw/
+# 示例的工程组件描述符需要入库；索引/缓存仍忽略
+!examples/f103_line_follower/line_follower_f103/.efw/
+!examples/f103_line_follower/line_follower_f103/.efw/components/
+!examples/f103_line_follower/line_follower_f103/.efw/components/**
 .tools/
 .audit/
 .pytest_cache/

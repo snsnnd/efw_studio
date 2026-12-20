@@ -1,0 +1,471 @@
+{
+  "version": 1,
+  "description": "EFW 公开能力与 Studio 蓝图组件的对照清单。exposed/partial 必须映射到真实组件；deferred 明确记录尚未接入的能力，防止组件树与核心能力漂移。",
+  "capabilities": [
+    {
+      "id": "efw.core.module",
+      "label": "模块生命周期",
+      "layer": "core",
+      "status": "exposed",
+      "source": [
+        "efw/include/efw/module/module.h"
+      ],
+      "components": [
+        {
+          "id": "module",
+          "category": "系统结构"
+        }
+      ]
+    },
+    {
+      "id": "efw.scheduler.tick",
+      "label": "周期调度入口",
+      "layer": "scheduler",
+      "status": "exposed",
+      "source": [
+        "efw/include/efw/core/task.h"
+      ],
+      "components": [
+        {
+          "id": "task.tick",
+          "category": "系统结构"
+        }
+      ]
+    },
+    {
+      "id": "efw.scheduler.init",
+      "label": "初始化入口",
+      "layer": "scheduler",
+      "status": "exposed",
+      "source": [
+        "efw/include/efw/core/task.h"
+      ],
+      "components": [
+        {
+          "id": "task.init",
+          "category": "系统结构"
+        }
+      ]
+    },
+    {
+      "id": "efw.event.topic",
+      "label": "同步话题与事件",
+      "layer": "event",
+      "status": "exposed",
+      "source": [
+        "efw/include/efw/core/event.h",
+        "efw/include/efw/core/channel.h"
+      ],
+      "components": [
+        {
+          "id": "event.topic",
+          "category": "通信"
+        },
+        {
+          "id": "event.publisher",
+          "category": "通信"
+        },
+        {
+          "id": "event.subscriber",
+          "category": "通信"
+        }
+      ]
+    },
+    {
+      "id": "efw.state_machine",
+      "label": "状态机值类型",
+      "layer": "logic",
+      "status": "partial",
+      "source": [
+        "efw/include/efw/logic.h"
+      ],
+      "note": "Studio 生成独立状态区域，不直接调用 efw_sm_*；状态语义由编译器生成。",
+      "components": [
+        {
+          "id": "state.state",
+          "category": "状态机"
+        },
+        {
+          "id": "state.branch",
+          "category": "状态机"
+        }
+      ]
+    },
+    {
+      "id": "studio.logic.if",
+      "label": "条件分支原语",
+      "layer": "studio",
+      "status": "studio",
+      "source": [
+        "docs/designs/blueprint-v2.md"
+      ],
+      "note": "Studio 编译期控制流原语，不落入 EFW 运行时注册表。",
+      "components": [
+        {
+          "id": "logic.if",
+          "category": "处理逻辑"
+        }
+      ]
+    },
+    {
+      "id": "studio.system.action",
+      "label": "用户 C 函数动作",
+      "layer": "studio",
+      "status": "studio",
+      "source": [
+        "docs/designs/blueprint-v2.md"
+      ],
+      "components": [
+        {
+          "id": "system.action",
+          "category": "系统结构"
+        }
+      ]
+    },
+    {
+      "id": "studio.processor.adapter",
+      "label": "用户 C 函数处理适配",
+      "layer": "studio",
+      "status": "studio",
+      "source": [
+        "docs/designs/blueprint-v2.md"
+      ],
+      "components": [
+        {
+          "id": "processor.custom",
+          "category": "处理逻辑"
+        }
+      ]
+    },
+    {
+      "id": "studio.control.preset",
+      "label": "循迹控制预设",
+      "layer": "studio",
+      "status": "studio",
+      "source": [
+        "docs/designs/blueprint-v2.md"
+      ],
+      "components": [
+        {
+          "id": "control.line",
+          "category": "处理逻辑"
+        }
+      ]
+    },
+    {
+      "id": "efw.hal.gpio",
+      "label": "GPIO 数字输入",
+      "layer": "hal",
+      "status": "partial",
+      "source": [
+        "efw/include/efw/hal/hal.h"
+      ],
+      "note": "仅暴露数字输入；GPIO 输出、PWM、ADC、UART、I2C、SPI、TIMER 尚未形成蓝图组件。",
+      "components": [
+        {
+          "id": "hal.gpio_in",
+          "category": "输入设备"
+        }
+      ]
+    },
+    {
+      "id": "efw.sensor.custom",
+      "label": "自定义传感器",
+      "layer": "device",
+      "status": "exposed",
+      "source": [
+        "efw/include/efw/device/sensor.h",
+        "efw/src/device/sensor/custom.c"
+      ],
+      "components": [
+        {
+          "id": "sensor.custom",
+          "category": "输入设备"
+        }
+      ]
+    },
+    {
+      "id": "efw.sensor.imu",
+      "label": "IMU 传感器",
+      "layer": "device",
+      "status": "partial",
+      "source": [
+        "efw/include/efw/device/sensor.h",
+        "efw/src/device/sensor/imu.c"
+      ],
+      "note": "当前 preset 使用通用 C 函数绑定，尚未暴露姿态多通道数据端口。",
+      "components": [
+        {
+          "id": "sensor.imu",
+          "category": "输入设备"
+        }
+      ]
+    },
+    {
+      "id": "efw.sensor.encoder",
+      "label": "编码器传感器",
+      "layer": "device",
+      "status": "partial",
+      "source": [
+        "efw/include/efw/device/sensor.h",
+        "efw/src/device/sensor/encoder.c"
+      ],
+      "note": "当前 preset 使用通用 C 函数绑定，尚未暴露速度/计数数据端口。",
+      "components": [
+        {
+          "id": "sensor.encoder",
+          "category": "输入设备"
+        }
+      ]
+    },
+    {
+      "id": "studio.input.command",
+      "label": "按键/输入命令预设",
+      "layer": "studio",
+      "status": "studio",
+      "source": [
+        "docs/designs/blueprint-v2.md"
+      ],
+      "components": [
+        {
+          "id": "input.command",
+          "category": "输入设备"
+        }
+      ]
+    },
+    {
+      "id": "efw.actuator.custom",
+      "label": "自定义执行器",
+      "layer": "device",
+      "status": "exposed",
+      "source": [
+        "efw/include/efw/device/actuator.h"
+      ],
+      "components": [
+        {
+          "id": "actuator.custom",
+          "category": "输出设备"
+        },
+        {
+          "id": "ui.display",
+          "category": "输出设备"
+        },
+        {
+          "id": "ui.service",
+          "category": "输出设备"
+        }
+      ]
+    },
+    {
+      "id": "efw.actuator.motor",
+      "label": "电机执行器",
+      "layer": "device",
+      "status": "partial",
+      "source": [
+        "efw/include/efw/device/actuator.h",
+        "efw/src/device/actuator/motor.c"
+      ],
+      "note": "已暴露 target 有符号目标速度端口；启动/停止由 target 与生命周期绑定表达，底层 EFW actuator handle 仍由用户绑定函数接入。",
+      "components": [
+        {
+          "id": "actuator.motor",
+          "category": "输出设备"
+        }
+      ]
+    },
+    {
+      "id": "efw.comm.uart",
+      "label": "UART 通信",
+      "layer": "comm",
+      "status": "partial",
+      "source": [
+        "efw/include/efw/comm/comm.h"
+      ],
+      "note": "仅提供遥测命令/输出预设，尚未暴露通用 UART 帧收发组件。",
+      "components": [
+        {
+          "id": "telemetry.command",
+          "category": "通信"
+        },
+        {
+          "id": "telemetry.publish",
+          "category": "通信"
+        }
+      ]
+    },
+    {
+      "id": "efw.algorithm.pid",
+      "label": "PID 控制器",
+      "layer": "algorithm",
+      "status": "exposed",
+      "source": [
+        "efw/include/efw/algorithm/control/pid.h",
+        "efw/src/algorithm/control/pid.c"
+      ],
+      "components": [
+        {
+          "id": "control.pid",
+          "category": "算法"
+        }
+      ]
+    },
+    {
+      "id": "efw.algorithm.moving_average",
+      "label": "滑动平均滤波",
+      "layer": "algorithm",
+      "status": "exposed",
+      "source": [
+        "efw/include/efw/algorithm/filter/moving_average.h",
+        "efw/src/algorithm/filter/moving_average.c"
+      ],
+      "components": [
+        {
+          "id": "filter.moving_average",
+          "category": "算法"
+        }
+      ]
+    }
+  ],
+  "deferred": [
+    {
+      "id": "efw.hal.gpio.output",
+      "label": "GPIO 输出",
+      "layer": "hal",
+      "reason": "尚未定义输出端口和平台生成模板",
+      "planned_component": "hal.gpio_out"
+    },
+    {
+      "id": "efw.hal.pwm",
+      "label": "PWM 输出",
+      "layer": "hal",
+      "reason": "尚未定义占空比/频率端口契约",
+      "planned_component": "hal.pwm"
+    },
+    {
+      "id": "efw.hal.adc",
+      "label": "ADC 采样",
+      "layer": "hal",
+      "reason": "尚未定义通道/采样率端口契约",
+      "planned_component": "hal.adc"
+    },
+    {
+      "id": "efw.hal.uart",
+      "label": "UART 外设",
+      "layer": "hal",
+      "reason": "与 COMM 的职责边界尚未在组件层确定",
+      "planned_component": "hal.uart"
+    },
+    {
+      "id": "efw.hal.i2c",
+      "label": "I2C 总线",
+      "layer": "hal",
+      "reason": "尚未定义总线设备组件模型",
+      "planned_component": "hal.i2c"
+    },
+    {
+      "id": "efw.hal.spi",
+      "label": "SPI 总线",
+      "layer": "hal",
+      "reason": "尚未定义总线设备组件模型",
+      "planned_component": "hal.spi"
+    },
+    {
+      "id": "efw.hal.timer",
+      "label": "定时器",
+      "layer": "hal",
+      "reason": "由 task.tick 覆盖常用周期场景，独立定时器组件尚未设计",
+      "planned_component": "hal.timer"
+    },
+    {
+      "id": "efw.sensor.line_tracking",
+      "label": "循迹传感器",
+      "layer": "device",
+      "reason": "多通道布局和端口契约尚未定义",
+      "planned_component": "sensor.line_tracking"
+    },
+    {
+      "id": "efw.sensor.ultrasonic",
+      "label": "超声波传感器",
+      "layer": "device",
+      "reason": "触发/回响时序与安全超时尚未定义端口契约",
+      "planned_component": "sensor.ultrasonic"
+    },
+    {
+      "id": "efw.actuator.servo",
+      "label": "舵机",
+      "layer": "device",
+      "reason": "角度/脉宽端口契约尚未定义",
+      "planned_component": "actuator.servo"
+    },
+    {
+      "id": "efw.actuator.relay",
+      "label": "继电器",
+      "layer": "device",
+      "reason": "开关命令端口契约尚未定义",
+      "planned_component": "actuator.relay"
+    },
+    {
+      "id": "efw.actuator.led",
+      "label": "LED",
+      "layer": "device",
+      "reason": "亮度/开关命令端口契约尚未定义",
+      "planned_component": "actuator.led"
+    },
+    {
+      "id": "efw.comm.can",
+      "label": "CAN 通信",
+      "layer": "comm",
+      "reason": "帧 ID/过滤器/收发端口尚未定义",
+      "planned_component": "comm.can"
+    },
+    {
+      "id": "efw.comm.i2c",
+      "label": "I2C 协议",
+      "layer": "comm",
+      "reason": "设备地址/寄存器事务端口尚未定义",
+      "planned_component": "comm.i2c"
+    },
+    {
+      "id": "efw.comm.spi",
+      "label": "SPI 协议",
+      "layer": "comm",
+      "reason": "片选/事务端口尚未定义",
+      "planned_component": "comm.spi"
+    },
+    {
+      "id": "efw.comm.eth",
+      "label": "以太网通信",
+      "layer": "comm",
+      "reason": "网络端点模型尚未定义",
+      "planned_component": "comm.eth"
+    },
+    {
+      "id": "efw.algorithm.low_pass",
+      "label": "低通滤波",
+      "layer": "algorithm",
+      "reason": "描述符与生成 ABI 尚未接入",
+      "planned_component": "filter.low_pass"
+    },
+    {
+      "id": "efw.algorithm.ramp",
+      "label": "斜坡限制",
+      "layer": "algorithm",
+      "reason": "描述符与生成 ABI 尚未接入",
+      "planned_component": "math.ramp"
+    },
+    {
+      "id": "efw.algorithm.encoder_speed",
+      "label": "编码器速度估计",
+      "layer": "algorithm",
+      "reason": "输入/输出结构体 ABI 尚未映射",
+      "planned_component": "estimator.encoder_speed"
+    },
+    {
+      "id": "efw.algorithm.attitude_complementary",
+      "label": "姿态互补滤波",
+      "layer": "algorithm",
+      "reason": "输入/输出结构体 ABI 尚未映射",
+      "planned_component": "filter.attitude_complementary"
+    }
+  ]
+}

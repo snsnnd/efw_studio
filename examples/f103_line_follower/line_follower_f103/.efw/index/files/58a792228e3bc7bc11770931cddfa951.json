@@ -1,0 +1,61 @@
+{
+  "decls": [
+    {
+      "name": "SystemInit_ExtMemCtl",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "decl",
+      "line": 157,
+      "file": "Core/Src/system_stm32f1xx.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": [
+        0,
+        0
+      ]
+    }
+  ],
+  "defs": [
+    {
+      "name": "SystemInit",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 177,
+      "file": "Core/Src/system_stm32f1xx.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "SystemCoreClockUpdate",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 226,
+      "file": "Core/Src/system_stm32f1xx.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "SystemInit_ExtMemCtl",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 351,
+      "file": "Core/Src/system_stm32f1xx.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": [
+        0,
+        0
+      ]
+    }
+  ],
+  "types": []
+}

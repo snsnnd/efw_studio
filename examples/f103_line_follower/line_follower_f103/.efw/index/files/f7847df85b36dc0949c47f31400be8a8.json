@@ -1,0 +1,83 @@
+{
+  "decls": [
+    {
+      "name": "SystemClock_Config",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "decl",
+      "line": 55,
+      "file": "Core/Src/main.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    }
+  ],
+  "defs": [
+    {
+      "name": "main",
+      "ret": "int",
+      "value_type": "i32",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 69,
+      "file": "Core/Src/main.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "SystemClock_Config",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 138,
+      "file": "Core/Src/main.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "Error_Handler",
+      "ret": "__NO_RETURN void",
+      "value_type": "unknown",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 181,
+      "file": "Core/Src/main.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "assert_failed",
+      "ret": "void",
+      "value_type": "void",
+      "params": [
+        "uint8_t*",
+        "uint32_t"
+      ],
+      "param_specs": [
+        {
+          "name": "file",
+          "type": "uint8_t*",
+          "value_type": "unknown"
+        },
+        {
+          "name": "line",
+          "type": "uint32_t",
+          "value_type": "u32"
+        }
+      ],
+      "kind": "def",
+      "line": 200,
+      "file": "Core/Src/main.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": [
+        0
+      ]
+    }
+  ],
+  "types": []
+}

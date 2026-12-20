@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "operation_id": "907f686f-faca-4b66-9f56-9b016b8f770e",
+  "token": "69a945ba1461e73d4c039970b654fbef8476c8cf7372574696800edd8b064fe2",
+  "applied_at": "2026-11-20T08:50:50+00:00",
+  "files": [
+    {
+      "name": "generated/efw_generated.h",
+      "sha256": "4979920a32b24879fcf95b7439a5ed2d877fa31b96cd097a5adaa9acee3249c0"
+    },
+    {
+      "name": "generated/efw_app.c",
+      "sha256": "00893abaed4ea16a2a548a44dfdfe8c0c187d2226e887a115acac83a59fcdabb"
+    },
+    {
+      "name": "generated/efw_slots.h",
+      "sha256": "99899d707287691cba96eb052f0d3c7088f52e2e8474a2e29bceffa194452284"
+    },
+    {
+      "name": "generated/efw_slots.c",
+      "sha256": "c8f761fdb4525c36f211591b0eb9045f27f2532899d90a1832f3c8bf76472304"
+    },
+    {
+      "name": "generated/blueprint.ir.json",
+      "sha256": "a946a7c751b1bc8a12f709f34c3cf0296e42549cae80ea0cc61d9642b8b559c2"
+    },
+    {
+      "name": "generated/schedule.json",
+      "sha256": "00d981d44890c16593f4f65e31292432f4803719b09e514c60d69028569d45b2"
+    }
+  ]
+}

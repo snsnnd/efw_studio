@@ -1,0 +1,54 @@
+{
+  "decls": [
+    {
+      "name": "MotorControl_EfwInit",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "decl",
+      "line": 4,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Inc/motor_control.h",
+      "scope": "Core/Inc",
+      "preprocessor_branch": [
+        0
+      ]
+    },
+    {
+      "name": "Motor_EfwApply",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "decl",
+      "line": 5,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Inc/motor_control.h",
+      "scope": "Core/Inc",
+      "preprocessor_branch": [
+        0
+      ]
+    },
+    {
+      "name": "MotorControl_EfwStop",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "decl",
+      "line": 6,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Inc/motor_control.h",
+      "scope": "Core/Inc",
+      "preprocessor_branch": [
+        0
+      ]
+    }
+  ],
+  "defs": [],
+  "types": []
+}

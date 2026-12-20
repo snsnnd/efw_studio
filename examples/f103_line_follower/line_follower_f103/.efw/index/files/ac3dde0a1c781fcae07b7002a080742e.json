@@ -1,0 +1,30 @@
+{
+  "decls": [
+    {
+      "name": "LineControl_EfwUpdate",
+      "ret": "void",
+      "value_type": "void",
+      "params": [
+        "uint8_t"
+      ],
+      "param_specs": [
+        {
+          "name": "mask",
+          "type": "uint8_t",
+          "value_type": "u8"
+        }
+      ],
+      "kind": "decl",
+      "line": 7,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Inc/line_control.h",
+      "scope": "Core/Inc",
+      "preprocessor_branch": [
+        0
+      ]
+    }
+  ],
+  "defs": [],
+  "types": []
+}

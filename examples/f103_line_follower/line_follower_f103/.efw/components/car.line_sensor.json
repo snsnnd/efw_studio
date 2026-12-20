@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "id": "car.line_sensor",
+  "role": "adapter",
+  "label": "六路循迹采样",
+  "category": "输入设备",
+  "description": "读取六路循迹输入，返回位掩码；函数同时更新循迹模块自己的上下文。",
+  "inputs": [
+    {
+      "name": "run",
+      "channel": "event",
+      "value_type": "void",
+      "label": "采样",
+      "description": "触发一次六路循迹采样。"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "done",
+      "channel": "event",
+      "value_type": "void",
+      "label": "完成",
+      "description": "采样函数成功返回后发出。"
+    },
+    {
+      "name": "mask",
+      "channel": "data",
+      "value_type": "u8",
+      "label": "循迹掩码",
+      "description": "bit0..bit5 对应 L3,L2,L1,R1,R2,R3。"
+    }
+  ],
+  "props": [],
+  "port_policy": "fixed",
+  "binding_contract": {
+    "run_required": true,
+    "init_optional": true,
+    "stop_optional": true,
+    "context_allowed": false,
+    "run_returns": [
+      "void",
+      "value",
+      "status"
+    ],
+    "max_params": 16
+  }
+}

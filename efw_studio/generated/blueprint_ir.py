@@ -30,6 +30,7 @@ class PortRef(TypedDict, closed=True):
 class ResolvedPort(TypedDict, closed=True):
     name: Id
     label: str
+    description: NotRequired[str]
     channel: Literal['event', 'data']
     value_type: DataType | Literal['void']
     required: bool
@@ -37,10 +38,31 @@ class ResolvedPort(TypedDict, closed=True):
     topic_id: NotRequired[StableId]
 
 
+class ResourceBinding(TypedDict, closed=True):
+    capability: str
+    abi: Literal['efw.hal.v1']
+    activation: Literal['tick', 'event']
+    resource_kind: Literal['gpio_input', 'gpio_output', 'gpio_interrupt']
+
+
 class ResolvedNode(TypedDict, closed=True):
     id: Id
     type: str
     role: Literal['structural', 'primitive', 'adapter', 'preset', 'native', 'algorithm']
+    execution_kind: NotRequired[
+        Literal[
+            'project_c',
+            'project_binding',
+            'runtime_algorithm',
+            'runtime_native',
+            'runtime_primitive',
+            'contract_only',
+        ]
+    ]
+    description: NotRequired[str]
+    implementation: NotRequired[str]
+    native: NotRequired[str]
+    resource_binding: NotRequired[ResourceBinding]
     parent: NotRequired[Id]
     task_id: NotRequired[str]
     init_after: NotRequired[list[Id]]

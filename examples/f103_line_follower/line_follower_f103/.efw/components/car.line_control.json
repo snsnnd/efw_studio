@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "id": "car.line_control",
+  "role": "adapter",
+  "label": "循迹差速控制",
+  "category": "处理逻辑",
+  "description": "接收循迹掩码，计算左右轮目标；共享数据只保存在控制模块自己的上下文里。",
+  "inputs": [
+    {
+      "name": "run",
+      "channel": "event",
+      "value_type": "void",
+      "label": "执行",
+      "description": "收到新的循迹掩码后触发一次控制计算。"
+    },
+    {
+      "name": "mask",
+      "channel": "data",
+      "value_type": "u8",
+      "label": "循迹掩码",
+      "required": true,
+      "description": "bit0..bit5 对应 L3,L2,L1,R1,R2,R3。"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "done",
+      "channel": "event",
+      "value_type": "void",
+      "label": "完成",
+      "description": "控制计算完成后发出。"
+    }
+  ],
+  "props": [],
+  "port_policy": "fixed",
+  "binding_contract": {
+    "run_required": true,
+    "init_optional": true,
+    "stop_optional": true,
+    "context_allowed": false,
+    "run_returns": [
+      "void",
+      "status"
+    ],
+    "max_params": 16
+  }
+}

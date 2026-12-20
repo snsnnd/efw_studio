@@ -8,5 +8,6 @@
   "inputs": [],
   "outputs": [],
   "props": [],
-  "port_policy": "fixed"
+  "port_policy": "fixed",
+  "description": "蜂鸣器等 UI 服务预设；维护提示音和界面服务。"
 }

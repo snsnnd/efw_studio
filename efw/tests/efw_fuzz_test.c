@@ -104,7 +104,7 @@ static const efw_hal_async_ops_t fuzz_async_ops = {
 };
 
 static const efw_hal_ops_t fuzz_hal = {
-    { "fuzz_hal", EFW_IO_KIND_HAL, 0 },
+    .base = { "fuzz_hal", EFW_IO_KIND_HAL, 0 },
     EFW_HAL_CUSTOM,
     0u,
     fuzz_hal_init,

@@ -1,0 +1,20 @@
+{
+  "decls": [],
+  "defs": [
+    {
+      "name": "HAL_MspInit",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 64,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Src/stm32f1xx_hal_msp.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    }
+  ],
+  "types": []
+}

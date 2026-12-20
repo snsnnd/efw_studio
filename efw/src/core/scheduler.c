@@ -1,10 +1,10 @@
 #include "efw/core/config.h"
 #include "efw/core/dependency.h"
 #include "efw/core/lifecycle.h"
-#include "internal/scheduler.h"
+#include "../internal/scheduler.h"
 #include "efw/core/task.h"
 #include "efw/core/diagnostic.h"
-#include "internal/registry.h"
+#include "../internal/registry.h"
 #include "efw/platform/platform.h"
 #include "scheduler_internal.h"
 #include <stdatomic.h>

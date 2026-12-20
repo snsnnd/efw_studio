@@ -1,0 +1,105 @@
+{
+  "decls": [],
+  "defs": [
+    {
+      "name": "MotorSet",
+      "ret": "void",
+      "value_type": "void",
+      "params": [
+        "int16_t",
+        "int16_t"
+      ],
+      "param_specs": [
+        {
+          "name": "left",
+          "type": "int16_t",
+          "value_type": "i16"
+        },
+        {
+          "name": "right",
+          "type": "int16_t",
+          "value_type": "i16"
+        }
+      ],
+      "kind": "def",
+      "line": 7,
+      "variadic": false,
+      "storage": [
+        "static"
+      ],
+      "file": "Core/Src/control/motor_control.c",
+      "scope": "Core/Src/control",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "MotorControl_EfwInit",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 42,
+      "variadic": false,
+      "storage": [],
+      "efw": {
+        "function": {
+          "type": "system.action",
+          "label": "启动 PWM 并停车"
+        },
+        "properties": [],
+        "exposed": true,
+        "line": 41
+      },
+      "file": "Core/Src/control/motor_control.c",
+      "scope": "Core/Src/control",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "Motor_EfwApply",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 51,
+      "variadic": false,
+      "storage": [],
+      "efw": {
+        "function": {
+          "type": "actuator.motor",
+          "label": "输出左右轮 PWM"
+        },
+        "properties": [],
+        "exposed": true,
+        "line": 50
+      },
+      "file": "Core/Src/control/motor_control.c",
+      "scope": "Core/Src/control",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "MotorControl_EfwStop",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 58,
+      "variadic": false,
+      "storage": [],
+      "efw": {
+        "function": {
+          "type": "system.action",
+          "label": "安全停车"
+        },
+        "properties": [],
+        "exposed": true,
+        "line": 57
+      },
+      "file": "Core/Src/control/motor_control.c",
+      "scope": "Core/Src/control",
+      "preprocessor_branch": []
+    }
+  ],
+  "types": []
+}

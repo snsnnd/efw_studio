@@ -42,6 +42,10 @@ PROJECT_SPECS = (
     _spec("project.search", {"path": "string", "query": "string", "regex": "boolean", "case_sensitive": "boolean"}, "path", "query"),
     _spec("file.read", {"path": "string", "name": "string"}, "path", "name"),
     _spec("file.write", {"path": "string", "name": "string", "content": "string", "rev": "string"}, "path", "name", "content", "rev"),
+    _spec("component.list", {"path": "string"}, "path"),
+    _spec("component.check", {"path": "string", "descriptor": "object"}, "path", "descriptor"),
+    _spec("component.save", {"path": "string", "descriptor": "object", "revision": "string"}, "path", "descriptor"),
+    _spec("component.delete", {"path": "string", "id": "string", "revision": "string"}, "path", "id"),
     _spec("build.run", {"path": "string"}, "path"),
 )
 
@@ -49,13 +53,24 @@ V2_SPECS = (
     _spec("service.capabilities", {}),
     _spec("build.doctor", {"path": "string"}, "path"),
     _spec("blueprint.check", {"path": "string"}, "path"),
+    _spec("blueprint.resolve", {"path": "string", "model": "object"}, "path", "model"),
     _spec("blueprint.save", {"path": "string", "operation_id": "string", "model": "object", "revisions": "object", "layout": "object"}, "path", "operation_id", "model", "revisions"),
+    _spec("blueprint.apply", {"path": "string", "operation_id": "string", "operations": "array", "revisions": "object"}, "path", "operation_id", "operations", "revisions"),
     _spec("blueprint.connection.check", {"path": "string", "from_node": "string", "from_port": "string", "to_node": "string", "to_port": "string", "channel": "string", "model": "object", "id": "string"}, "path", "from_node", "from_port", "to_node", "to_port"),
     _spec("generate.v2.preview", {"path": "string"}, "path"),
     _spec("generate.v2.commit", {"path": "string", "token": "string", "operation_id": "string"}, "path", "token", "operation_id"),
 )
 
-SPECS = (*PROJECT_SPECS, *V2_SPECS)
+TARGET_SPECS = (
+    _spec("target.profiles", {}),
+    _spec("target.capabilities", {"path": "string"}, "path"),
+    _spec("target.inspect", {"path": "string"}, "path"),
+    _spec("target.flash.plan", {"path": "string", "artifact": "string", "allow_unmanifested": "boolean", "reason": "string"}, "path"),
+    _spec("target.flash", {"path": "string", "artifact": "string", "allow_destructive": "boolean", "reason": "string", "allow_unmanifested": "boolean"}, "path", "allow_destructive", "reason"),
+    _spec("target.debug.plan", {"path": "string", "artifact": "string"}, "path"),
+)
+
+SPECS = (*PROJECT_SPECS, *V2_SPECS, *TARGET_SPECS)
 SPEC_BY_NAME = {spec.name: spec for spec in SPECS}
 PROJECT_METHODS = tuple(spec.name for spec in PROJECT_SPECS)
 V2_METHODS = tuple(spec.name for spec in V2_SPECS)

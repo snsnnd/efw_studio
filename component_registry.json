@@ -5,7 +5,8 @@
     ["处理逻辑", ["processor.custom", "control.line", "task.init", "task.tick", "logic.if"]],
     ["输出设备", ["actuator.custom", "actuator.motor", "ui.display", "ui.service"]],
     ["通信", ["event.publisher", "event.subscriber", "event.topic", "telemetry.command", "telemetry.publish"]],
-    ["状态机", ["state.state", "state.branch"]]
+    ["状态机", ["state.state", "state.branch"]],
+    ["算法", ["control.pid", "filter.moving_average"]]
   ],
   "components": {
     "module": {
@@ -23,11 +24,13 @@
     },
     "hal.gpio_in": {
       "label": "GPIO 输入",
+      "resource_binding": {"capability": "efw.hal.gpio_input", "abi": "efw.hal.v1", "activation": "tick", "resource_kind": "gpio_input"},
       "inputs": [],
       "outputs": [
         {"name": "value", "channel": "data", "value_type": "bool", "label": "电平"}
       ],
       "props": [
+        {"name": "resource", "kind": "text", "label": "CubeMX 资源", "hint": "引用 .ioc 中的 GPIO 标签，例如 USER_BUTTON；未填写时兼容 port/pin。"},
         {"name": "port", "kind": "text", "label": "GPIO 端口", "default": "GPIOA", "hint": "例如 GPIOA、GPIOB"},
         {"name": "pin", "kind": "number", "label": "引脚号", "default": 0, "min": 0, "max": 15, "step": 1, "unit": "号"},
         {"name": "active_state", "kind": "select", "label": "有效电平", "default": "reset", "options": ["reset", "set"]}

@@ -18,6 +18,7 @@ DataType: TypeAlias = (
 class DescriptorPort(TypedDict, closed=True):
     name: Id
     label: NotRequired[str]
+    description: NotRequired[str]
     channel: Literal['event', 'data']
     value_type: DataType | Literal['void']
     required: NotRequired[bool]
@@ -39,6 +40,57 @@ class PropDescriptor(TypedDict, closed=True):
     options: NotRequired[list[Option]]
 
 
+class Source(TypedDict, closed=True):
+    kind: Literal['context']
+
+
+class Source1(TypedDict, closed=True):
+    kind: Literal['prop', 'port']
+    name: Id
+
+
+class Source2(TypedDict, closed=True):
+    kind: Literal['output']
+    port: Id
+
+
+class Arg(TypedDict, closed=True):
+    param: int
+    source: Source | Source1 | Source2
+
+
+class Returns(TypedDict, closed=True):
+    kind: Literal['void']
+
+
+class Returns1(TypedDict, closed=True):
+    kind: Literal['status']
+
+
+class Returns2(TypedDict, closed=True):
+    kind: Literal['value']
+    port: Id
+
+
+class ExecutionEntrypoint1(TypedDict, closed=True):
+    function: str
+    args: list[Arg]
+    returns: Returns | Returns1 | Returns2
+
+
+ExecutionEntrypoint: TypeAlias = str | ExecutionEntrypoint1
+
+
+ProjectPath: TypeAlias = str
+
+
+class ResourceBinding(TypedDict, closed=True):
+    capability: str
+    abi: Literal['efw.hal.v1']
+    activation: Literal['tick', 'event']
+    resource_kind: Literal['gpio_input', 'gpio_output', 'gpio_interrupt']
+
+
 class BindingContract(TypedDict, closed=True):
     run_required: bool
     init_optional: NotRequired[bool]
@@ -50,17 +102,35 @@ class BindingContract(TypedDict, closed=True):
     max_params: NotRequired[int]
 
 
+class Entrypoints(TypedDict, closed=True):
+    init: NotRequired[ExecutionEntrypoint]
+    run: ExecutionEntrypoint
+    stop: NotRequired[ExecutionEntrypoint]
+
+
+class Execution(TypedDict, closed=True):
+    kind: Literal['project_c']
+    abi: Literal['efw.binding.v1']
+    sources: list[ProjectPath]
+    headers: NotRequired[list[ProjectPath]]
+    entrypoints: Entrypoints
+
+
 class ComponentDescriptor(TypedDict, closed=True):
     version: Literal[1]
     id: str
     role: Literal['structural', 'primitive', 'adapter', 'preset', 'native', 'algorithm']
     label: str
+    description: NotRequired[str]
     category: NotRequired[str]
     extends: NotRequired[str]
     native: NotRequired[str]
     implementation: NotRequired[str]
+    implementation_ref: NotRequired[str]
     inputs: list[DescriptorPort]
     outputs: list[DescriptorPort]
     props: list[PropDescriptor]
     port_policy: Literal['instance_data', 'fixed']
     binding_contract: NotRequired[BindingContract]
+    execution: NotRequired[Execution]
+    resource_binding: NotRequired[ResourceBinding]

@@ -1,0 +1,34 @@
+{
+  "decls": [],
+  "defs": [
+    {
+      "name": "CarContext_Init",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 5,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Src/car_context.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "CarContext_Global",
+      "ret": "CarContext*",
+      "value_type": "unknown",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 12,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Src/car_context.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    }
+  ],
+  "types": []
+}

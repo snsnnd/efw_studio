@@ -52,6 +52,7 @@
       "properties": {
         "name": { "$ref": "#/$defs/id" },
         "label": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 240 },
         "channel": { "enum": ["event", "data"] },
         "value_type": {
           "oneOf": [{ "$ref": "#/$defs/dataType" }, { "const": "void" }]
@@ -70,6 +71,29 @@
         "type": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$" },
         "role": {
           "enum": ["structural", "primitive", "adapter", "preset", "native", "algorithm"]
+        },
+        "execution_kind": {
+          "enum": ["project_c", "project_binding", "runtime_algorithm", "runtime_native", "runtime_primitive", "contract_only"]
+        },
+        "description": { "type": "string", "maxLength": 240 },
+        "implementation": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+        },
+        "native": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+        },
+        "resource_binding": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["capability", "abi", "activation", "resource_kind"],
+          "properties": {
+            "capability": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$" },
+            "abi": { "const": "efw.hal.v1" },
+            "activation": { "enum": ["tick", "event"] },
+            "resource_kind": { "enum": ["gpio_input", "gpio_output", "gpio_interrupt"] }
+          }
         },
         "parent": { "$ref": "#/$defs/id" },
         "task_id": { "type": "string", "minLength": 1, "maxLength": 96 },

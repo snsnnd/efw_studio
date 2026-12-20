@@ -2,12 +2,17 @@
 #include "internal/app_runtime.h"
 #include "internal/module_registry.h"
 #include "internal/scheduler.h"
+#include "efw/platform/host.h"
 
 #include <string.h>
+#include <stdio.h>
 
 #define CHECK(condition) \
     do { \
-        if (!(condition)) return 1; \
+        if (!(condition)) { \
+            (void)fprintf(stderr, "check failed at line %d: %s\\n", __LINE__, #condition); \
+            return 1; \
+        } \
     } while (0)
 
 static uint32_t fake_time_ms_value;
@@ -22,6 +27,9 @@ static uint8_t scheduler_observer_calls;
 static efw_status_t scheduler_action_status;
 static uint8_t module_observer_calls;
 static uint8_t app_observer_calls;
+static uint8_t app_step_observer_calls;
+static efw_status_t app_last_fault_status;
+static efw_status_t app_task_result;
 
 static uint32_t fake_time_ms(void *user)
 {
@@ -114,12 +122,40 @@ static efw_status_t app_failing_step(void)
     return s == EFW_OK ? EFW_ERR_IO : s;
 }
 
+static efw_status_t fake_platform_ok(void)
+{
+    return efw_platform_init(&fake_ops);
+}
+
+static efw_status_t app_task(void *ctx)
+{
+    (void)ctx;
+    return app_task_result;
+}
+
+static const efw_task_descriptor_t app_fault_task = {
+    .name = "app_fault_task",
+    .fn = app_task,
+    .ctx = 0,
+    .config = {
+        .period_ms = 10u,
+        .deadline_ms = 0u,
+        .budget_us = 0u,
+        .criticality = EFW_TASK_CRITICALITY_NORMAL,
+        .overrun_policy = EFW_TASK_OVERRUN_RECORD,
+        .callback_failure_policy = EFW_TASK_CALLBACK_FAILURE_FAIL_TICK
+    }
+};
+
 static void app_fault_observer(const char *phase, efw_status_t status, void *user)
 {
-    (void)status;
     (void)user;
     if (phase && strcmp(phase, "app.prepare") == 0) {
         ++app_observer_calls;
+    }
+    if (phase && strcmp(phase, "app.step") == 0) {
+        ++app_step_observer_calls;
+        app_last_fault_status = status;
     }
     observer_sequence = ++callback_sequence;
 }
@@ -136,6 +172,9 @@ static void reset_fault_counters(void)
     scheduler_action_status = EFW_OK;
     module_observer_calls = 0u;
     app_observer_calls = 0u;
+    app_step_observer_calls = 0u;
+    app_last_fault_status = EFW_OK;
+    app_task_result = EFW_OK;
 }
 
 int main(void)
@@ -255,6 +294,34 @@ int main(void)
     CHECK(fake_action_calls == 0u);
     CHECK(app_observer_calls == 0u);
 
+    /* App-owned callback failures distinguish caller/contract errors from
+     * runtime faults: INVALID is returned without escalation, while IO invokes
+     * the configured action before the App observer. */
+    reset_fault_counters();
+    app_task_result = EFW_ERR_INVALID;
+    fake_time_ms_value = 0u;
+    CHECK(efw_init() == EFW_OK);
+    CHECK(efw_platform_init(&fake_ops) == EFW_OK);
+    efw_app_set_fault_callback(app_fault_observer, 0);
+    CHECK(efw_app_set_fault_policy(&safe_state_policy) == EFW_OK);
+    CHECK(efw_app_prepare(&failing_app, fake_platform_ok) == EFW_OK);
+    CHECK(efw_app_add_task(&failing_app, &app_fault_task) == EFW_OK);
+    CHECK(efw_app_start(&failing_app) == EFW_OK);
+    fake_time_ms_value = 10u;
+    CHECK(efw_app_step(&failing_app) == EFW_ERR_INVALID);
+    CHECK(fake_action_calls == 0u);
+    CHECK(app_step_observer_calls == 0u);
+    app_task_result = EFW_ERR_IO;
+    fake_time_ms_value = 20u;
+    CHECK(efw_app_step(&failing_app) == EFW_ERR_IO);
+    CHECK(fake_action_calls == 1u);
+    CHECK(fake_last_action == EFW_PLATFORM_FAULT_SAFE_STATE);
+    CHECK(app_step_observer_calls == 1u);
+    CHECK(app_last_fault_status == EFW_ERR_IO);
+    CHECK(action_sequence < observer_sequence);
+    CHECK(efw_app_stop(&failing_app) == EFW_OK);
+
+    CHECK(efw_init() == EFW_OK);
     CHECK(efw_lifecycle_transition(EFW_LIFECYCLE_FROZEN) == EFW_OK);
     CHECK(efw_app_set_fault_policy(0) == EFW_ERR_FROZEN);
     return 0;

@@ -1,0 +1,53 @@
+{
+  "decls": [
+    {
+      "name": "SensingContext_Init",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "decl",
+      "line": 11,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Inc/sensing_context.h",
+      "scope": "Core/Inc",
+      "preprocessor_branch": [
+        0
+      ]
+    },
+    {
+      "name": "SensingContext_Global",
+      "ret": "SensingContext*",
+      "value_type": "unknown",
+      "params": [],
+      "param_specs": [],
+      "kind": "decl",
+      "line": 12,
+      "variadic": false,
+      "storage": [],
+      "file": "Core/Inc/sensing_context.h",
+      "scope": "Core/Inc",
+      "preprocessor_branch": [
+        0
+      ]
+    }
+  ],
+  "defs": [],
+  "types": [
+    {
+      "name": "SensingContext",
+      "kind": "struct",
+      "line": 9,
+      "fields": [
+        {
+          "name": "line_mask",
+          "type": "uint8_t",
+          "value_type": "u8"
+        }
+      ],
+      "file": "Core/Inc/sensing_context.h",
+      "scope": "Core/Inc"
+    }
+  ]
+}

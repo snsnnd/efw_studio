@@ -4,14 +4,46 @@
   "role": "primitive",
   "label": "事件订阅者",
   "category": "通信",
-  "inputs": [{ "name": "poll", "channel": "event", "value_type": "void", "label": "轮询" }],
+  "inputs": [
+    {
+      "name": "poll",
+      "channel": "event",
+      "value_type": "void",
+      "label": "轮询",
+      "description": "轮询一次话题；收到消息才产生输出。"
+    }
+  ],
   "outputs": [
-    { "name": "out", "channel": "event", "value_type": "void", "label": "收到消息" },
-    { "name": "payload", "channel": "data", "value_type": "f32", "label": "数据载荷" }
+    {
+      "name": "out",
+      "channel": "event",
+      "value_type": "void",
+      "label": "收到消息",
+      "description": "成功收到消息时发出。"
+    },
+    {
+      "name": "payload",
+      "channel": "data",
+      "value_type": "f32",
+      "label": "数据载荷",
+      "description": "最近一次收到的数据载荷；void 话题不显示该端口。"
+    }
   ],
   "props": [
-    { "name": "topic_ref", "kind": "text", "label": "话题节点", "default": "" },
-    { "name": "payload_type", "kind": "text", "label": "载荷类型", "default": "void", "hint": "留空时由 topic_ref 解析" }
+    {
+      "name": "topic_ref",
+      "kind": "text",
+      "label": "话题节点",
+      "default": ""
+    },
+    {
+      "name": "payload_type",
+      "kind": "text",
+      "label": "载荷类型",
+      "default": "void",
+      "hint": "留空时由 topic_ref 解析"
+    }
   ],
-  "port_policy": "fixed"
+  "port_policy": "fixed",
+  "description": "从话题取出最新消息或队列消息，并转成模块内部事件。"
 }

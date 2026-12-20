@@ -5,14 +5,78 @@
   "label": "调度入口",
   "category": "系统结构",
   "inputs": [],
-  "outputs": [{ "name": "tick", "channel": "event", "value_type": "void", "label": "节拍" }],
-  "props": [
-    { "name": "period_ms", "kind": "number", "label": "周期", "default": 10, "min": 1, "max": 2147483647, "step": 1, "unit": "ms" },
-    { "name": "deadline_ms", "kind": "number", "label": "截止期", "min": 1, "max": 2147483647, "step": 1, "unit": "ms" },
-    { "name": "budget_us", "kind": "number", "label": "时间预算", "min": 1, "max": 2147483647, "step": 1, "unit": "us" },
-    { "name": "criticality", "kind": "select", "label": "关键级别", "default": "normal", "options": ["best_effort", "normal", "safety"] },
-    { "name": "overrun_policy", "kind": "select", "label": "超时策略", "default": "record", "options": ["record", "skip_next", "fail_tick"] },
-    { "name": "callback_failure_policy", "kind": "select", "label": "失败策略", "default": "record", "options": ["fail_tick", "pause_task", "record"] }
+  "outputs": [
+    {
+      "name": "tick",
+      "channel": "event",
+      "value_type": "void",
+      "label": "节拍",
+      "description": "每个调度周期发出一次，驱动模块内执行链。"
+    }
   ],
-  "port_policy": "fixed"
+  "props": [
+    {
+      "name": "period_ms",
+      "kind": "number",
+      "label": "周期",
+      "default": 10,
+      "min": 1,
+      "max": 2147483647,
+      "step": 1,
+      "unit": "ms"
+    },
+    {
+      "name": "deadline_ms",
+      "kind": "number",
+      "label": "截止期",
+      "min": 1,
+      "max": 2147483647,
+      "step": 1,
+      "unit": "ms"
+    },
+    {
+      "name": "budget_us",
+      "kind": "number",
+      "label": "时间预算",
+      "min": 1,
+      "max": 2147483647,
+      "step": 1,
+      "unit": "us"
+    },
+    {
+      "name": "criticality",
+      "kind": "select",
+      "label": "关键级别",
+      "default": "normal",
+      "options": [
+        "best_effort",
+        "normal",
+        "safety"
+      ]
+    },
+    {
+      "name": "overrun_policy",
+      "kind": "select",
+      "label": "超时策略",
+      "default": "record",
+      "options": [
+        "record",
+        "skip_next",
+        "fail_tick"
+      ]
+    },
+    {
+      "name": "callback_failure_policy",
+      "kind": "select",
+      "label": "失败策略",
+      "default": "record",
+      "options": [
+        "fail_tick",
+        "pause_task",
+        "record"
+      ]
+    }
+  ],
+  "port_policy": "fixed",
+  "description": "模块的周期调度入口；一个模块最多一个，周期必须是工程节拍的整数倍。"
 }

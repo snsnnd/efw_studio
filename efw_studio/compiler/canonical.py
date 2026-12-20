@@ -92,7 +92,15 @@ def normalize_model(model: Mapping[str, object]) -> dict[str, object]:
     request_hash，但 semantic_hash 只有在规范化后仍然合法时才有意义。
     """
     normalized = {key: value for key, value in model.items() if key != "extensions"}
-    normalized["components"] = _sort_by_key(model.get("components"), lambda item: str(item.get("id", "")) if isinstance(item, Mapping) else "")
+    components = []
+    for component in model.get("components") or []:
+        if isinstance(component, Mapping):
+            # 显示名称只属于 Studio，不参与生成语义或输入指纹。
+            entry = {key: value for key, value in component.items() if key != "label"}
+            components.append(entry)
+        else:
+            components.append(component)
+    normalized["components"] = _sort_by_key(components, lambda item: str(item.get("id", "")) if isinstance(item, Mapping) else "")
     links = []
     for link in model.get("links") or []:
         if not isinstance(link, Mapping):

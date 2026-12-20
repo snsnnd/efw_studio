@@ -157,7 +157,7 @@ static efw_status_t task_run(void *ctx)
 int main(void)
 {
     static const efw_hal_ops_t hal = {
-    { "handle_hal", EFW_IO_KIND_HAL, 0 },
+    .base = { "handle_hal", EFW_IO_KIND_HAL, 0 },
     EFW_HAL_GPIO,
     0u,
     hal_init,
@@ -167,7 +167,7 @@ int main(void)
     0
 };
     static const efw_hal_ops_t middle_hal = {
-    { "middle_hal", EFW_IO_KIND_HAL, 0 },
+    .base = { "middle_hal", EFW_IO_KIND_HAL, 0 },
     EFW_HAL_GPIO,
     1u,
     0,
@@ -177,7 +177,7 @@ int main(void)
     0
 };
     static const efw_hal_ops_t last_hal = {
-    { "last_hal", EFW_IO_KIND_HAL, 0 },
+    .base = { "last_hal", EFW_IO_KIND_HAL, 0 },
     EFW_HAL_GPIO,
     2u,
     0,
@@ -221,7 +221,7 @@ int main(void)
         }
     };
     static const efw_hal_ops_t empty_hal = {
-    { "", EFW_IO_KIND_HAL, 0 },
+    .base = { "", EFW_IO_KIND_HAL, 0 },
     EFW_HAL_GPIO,
     0u,
     0,

@@ -98,7 +98,7 @@ export interface EfwModelV2 {
   extensions?: Extensions;
 }
 export interface Platform {
-  kind: "host" | "stm32";
+  kind: Id;
   profile: Id;
   generator?: string;
   ioc?: RelativePath | null;
@@ -118,9 +118,11 @@ export interface Platform {
    * @maxItems 64
    */
   include_roots?: RelativePath[];
+  project_dir?: RelativePath;
+  external_project?: boolean;
 }
 export interface Build {
-  backend: "host_cmake" | "keil";
+  backend: Id;
   compiler_id: Id;
   configuration: string;
   defines?: {
@@ -399,7 +401,7 @@ export interface DeclaredPort {
 }
 export interface Bindings {
   init?: FunctionBinding;
-  run: FunctionBinding;
+  run?: FunctionBinding;
   stop?: FunctionBinding;
 }
 export interface FunctionBinding {

@@ -36,9 +36,9 @@
 #include "efw/core/lifecycle.h"
 #include "efw/device/actuator.h"
 #include "efw/platform/platform.h"
-#include "internal/device_internal.h"
-#include "internal/registry.h"
-#include "internal/io_internal.h"
+#include "../internal/device_internal.h"
+#include "../internal/registry.h"
+#include "../internal/io_internal.h"
 #include <stdatomic.h>
 
 #if EFW_ENABLE_ACTUATOR

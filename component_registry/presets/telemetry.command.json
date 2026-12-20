@@ -8,5 +8,6 @@
   "inputs": [],
   "outputs": [],
   "props": [],
-  "port_policy": "fixed"
+  "port_policy": "fixed",
+  "description": "遥测命令处理预设；解析串口或上位机下发的命令。"
 }

@@ -214,13 +214,17 @@
  * ================================================================== */
 
 /**
- * @brief HAL 层最大注册数量 (默认 16)
+ * @brief HAL 层最大注册数量 (默认 16；G431 profile 为 4)
  *
  * HAL 代表最底层的硬件外设抽象，如 UART1、I2C2、SPI1 等。
  * 一个中型项目通常需要 5~10 个 HAL 实例。
  */
 #ifndef EFW_MAX_HALS
+#if defined(STM32G431xx)
+#define EFW_MAX_HALS 4
+#else
 #define EFW_MAX_HALS 16
+#endif
 #endif
 
 /**
@@ -295,13 +299,28 @@
 #endif
 
 #ifndef EFW_MAX_SCHEDULER_TASKS
-/** 调度器静态任务槽位数量。 */
+/**
+ * 调度器静态任务槽位数量。
+ *
+ * G431 standalone 工程的资源 profile 使用 4 个槽位；普通镜像实际注册
+ * 1 个任务，watchdog 测试镜像注册 2 个，LCD 诊断镜像注册 3 个，
+ * LiteTune 路径不注册普通 Console 任务。其他平台保持通用默认值 16。
+ * 显式的 EFW_MAX_SCHEDULER_TASKS 定义始终优先于该 profile 默认值。
+ */
+#if defined(STM32G431xx)
+#define EFW_MAX_SCHEDULER_TASKS 4
+#else
 #define EFW_MAX_SCHEDULER_TASKS 16
+#endif
 #endif
 
 #ifndef EFW_MAX_DEPENDENCY_EDGES
 /** 跨注册表依赖边数量上限；边只保存借用名称指针。 */
+#if defined(STM32G431xx)
+#define EFW_MAX_DEPENDENCY_EDGES 8
+#else
 #define EFW_MAX_DEPENDENCY_EDGES 64
+#endif
 #endif
 
 #ifndef EFW_ERROR_HISTORY_SIZE

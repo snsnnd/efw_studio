@@ -1,0 +1,20 @@
+{
+  "decls": [
+    {
+      "name": "MX_USART3_UART_Init",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "decl",
+      "line": 43,
+      "file": "Core/Inc/usart.h",
+      "scope": "Core/Inc",
+      "preprocessor_branch": [
+        0
+      ]
+    }
+  ],
+  "defs": [],
+  "types": []
+}

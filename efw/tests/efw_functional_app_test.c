@@ -15,9 +15,13 @@ static efw_app_t app;
 static efw_app_t other;
 static unsigned ids[] = { 0u, 1u };
 static unsigned initialized[2], started[2], stopped[2];
+static unsigned stop_log_ids[16];
 static unsigned log_ids[16];
+static size_t stop_log_count;
 static size_t log_count;
-static efw_status_t init_result, start_result, stop_result, poll_result;
+static efw_status_t init_result, start_result, poll_result;
+static int stop_failure_id;
+static efw_status_t stop_failure_result;
 static efw_status_t nested_result;
 
 static efw_status_t initialize(void *ctx)
@@ -39,7 +43,13 @@ static efw_status_t stop_module(void *ctx)
 {
     unsigned id = *(unsigned *)ctx;
     ++stopped[id];
-    return id == 0u ? stop_result : EFW_OK;
+    if (stop_log_count < sizeof(stop_log_ids) / sizeof(stop_log_ids[0])) {
+        stop_log_ids[stop_log_count++] = id;
+    }
+    if (stop_failure_id >= 0 && (unsigned)stop_failure_id == id) {
+        return stop_failure_result;
+    }
+    return EFW_OK;
 }
 
 static efw_status_t poll_module(void *ctx)
@@ -73,8 +83,11 @@ static int reset(void)
     memset(initialized, 0, sizeof(initialized));
     memset(started, 0, sizeof(started));
     memset(stopped, 0, sizeof(stopped));
+    stop_log_count = 0u;
     log_count = 0u;
-    init_result = start_result = stop_result = poll_result = EFW_OK;
+    init_result = start_result = poll_result = EFW_OK;
+    stop_failure_id = -1;
+    stop_failure_result = EFW_OK;
     return 0;
 }
 
@@ -246,14 +259,33 @@ static int test_failures(void)
     poll_result = EFW_ERR_IO;
     CHECK(efw_app_step(&app) == EFW_ERR_IO);
     poll_result = EFW_OK;
-    stop_result = EFW_ERR_IO;
+    stop_failure_id = 0;
+    stop_failure_result = EFW_ERR_IO;
     CHECK(efw_app_stop(&app) == EFW_ERR_IO);
     CHECK(efw_lifecycle_get_state() == EFW_LIFECYCLE_MAINTENANCE);
     CHECK(efw_app_step(&app) == EFW_ERR_INVALID_STATE);
     CHECK(efw_app_prepare(&other, efw_platform_host_init) == EFW_ERR_BUSY);
-    stop_result = EFW_OK;
+    stop_failure_id = -1;
     CHECK(efw_app_stop(&app) == EFW_OK);
     CHECK(stopped[0] == 2u && stopped[1] == 1u);
+
+    /* Stop is best-effort in reverse dependency order: a dependent failure
+     * does not leave its provider running, and the failed dependent is retried
+     * without repeating the provider callback. */
+    CHECK(reset() == 0);
+    CHECK(setup() == 0);
+    CHECK(efw_app_start(&app) == EFW_OK);
+    stop_failure_id = 1;
+    stop_failure_result = EFW_ERR_IO;
+    CHECK(efw_app_stop(&app) == EFW_ERR_IO);
+    CHECK(stop_log_count == 2u);
+    CHECK(stop_log_ids[0] == 1u && stop_log_ids[1] == 0u);
+    CHECK(stopped[0] == 1u && stopped[1] == 1u);
+    CHECK(efw_lifecycle_get_state() == EFW_LIFECYCLE_MAINTENANCE);
+    stop_failure_id = -1;
+    CHECK(efw_app_stop(&app) == EFW_OK);
+    CHECK(stopped[0] == 1u && stopped[1] == 2u);
+    CHECK(efw_lifecycle_get_state() == EFW_LIFECYCLE_SAFE_STOP);
 
     /* A failed safe-output action must not masquerade as a successful stop. */
     CHECK(efw_app_prepare(&app, safe_platform) == EFW_OK);

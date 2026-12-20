@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import PurePosixPath
 from typing import Mapping
 
 from efw_studio.compiler.api import (
@@ -24,6 +23,10 @@ from efw_studio.compiler.api import (
 )
 from efw_studio.compiler.canonical import sha256_hex
 from efw_studio.compiler.resolve import ResolvedGraph
+from efw_studio.compiler.providers import algorithm_implementation, provider_for_node
+# The Host backend owns the canonical implementation; keep the old import path
+# working for existing callers and tests.
+from efw_studio.platform.host import _safe_relative
 
 MODEL_FILE = "efw.json"
 GENERATOR = "efw-studio/compiler"
@@ -169,6 +172,102 @@ class _Codegen:
                 if isinstance(field, Mapping) and field.get("name") in initial
             ]
             lines.append(f"static {entry['c_type']} efw_context_{node_id} = {{ {', '.join(parts)} }};")
+        return lines
+
+    def _algorithm_nodes(self) -> list[Mapping[str, object]]:
+        return sorted(
+            (
+                node
+                for node in self.nodes.values()
+                if (provider := provider_for_node(node)) is not None
+                and provider.operation == "algorithm"
+            ),
+            key=lambda node: str(node["id"]),
+        )
+
+    def _algorithm_headers(self) -> list[str]:
+        return sorted(
+            {
+                spec.header
+                for node in self._algorithm_nodes()
+                if (spec := algorithm_implementation(node)) is not None
+            }
+        )
+
+    def _number_prop(self, node: Mapping[str, object], name: str, default: float) -> float:
+        props = node.get("props")
+        value = props.get(name, default) if isinstance(props, Mapping) else default
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return default
+        return float(value)
+
+    def _float_literal(self, value: float) -> str:
+        text = repr(float(value))
+        if "." not in text and "e" not in text and "E" not in text:
+            text += ".0"
+        return f"{text}f"
+
+    def _algorithm_window(self, node: Mapping[str, object]) -> int:
+        value = self._number_prop(node, "window", 8.0)
+        window = int(value)
+        if window < 1 or window > 64 or window != value:
+            self.error(
+                EFW0340,
+                f"算法节点 {node['id']} 的窗口大小必须是 1..64 的整数",
+                "修正 window 属性",
+                "algorithm-window",
+                node_id=str(node["id"]),
+            )
+            return 1
+        return window
+
+    def _algorithm_declarations(self) -> list[str]:
+        lines: list[str] = []
+        for node in self._algorithm_nodes():
+            spec = algorithm_implementation(node)
+            if spec is None:
+                continue
+            renderer = spec.renderer
+            node_id = str(node["id"])
+            if renderer == "pid":
+                lines.append(f"static efw_pid_t efw_algo_{node_id};")
+            elif renderer == "moving_average":
+                window = self._algorithm_window(node)
+                lines.append(f"static float efw_algo_{node_id}_buffer[{window}u];")
+                lines.append(f"static efw_moving_avg_t efw_algo_{node_id};")
+        return lines
+
+    def _algorithm_prepare(self) -> list[str]:
+        lines: list[str] = []
+        for node in self._algorithm_nodes():
+            spec = algorithm_implementation(node)
+            if spec is None:
+                continue
+            renderer = spec.renderer
+            node_id = str(node["id"])
+            if renderer == "pid":
+                fields = (
+                    ("kp", "kp", 1.0),
+                    ("ki", "ki", 0.0),
+                    ("kd", "kd", 0.0),
+                    ("kff", "kff", 0.0),
+                    ("integral_min", "integral_min", 0.0),
+                    ("integral_max", "integral_max", 0.0),
+                    ("out_min", "out_min", -100.0),
+                    ("out_max", "out_max", 100.0),
+                )
+                for prop, field, default in fields:
+                    lines.append(
+                        f"    efw_algo_{node_id}.{field} = {self._float_literal(self._number_prop(node, prop, default))};"
+                    )
+                anti_windup = node.get("props", {}).get("anti_windup", False) if isinstance(node.get("props"), Mapping) else False
+                lines.append(f"    efw_algo_{node_id}.anti_windup = {1 if anti_windup is True else 0}u;")
+                lines.append(f"    efw_pid_reset(&efw_algo_{node_id});")
+            elif renderer == "moving_average":
+                window = self._algorithm_window(node)
+                lines.append(f"    efw_algo_{node_id}.buffer = efw_algo_{node_id}_buffer;")
+                lines.append(f"    efw_algo_{node_id}.capacity = {window}u;")
+                lines.append(f"    efw_moving_avg_reset(&efw_algo_{node_id});")
         return lines
 
     def _initial_value(self, value_type: str, value: object) -> str:
@@ -605,7 +704,7 @@ class _Codegen:
             "",
         ]
         hook_headers = self._hook_headers()
-        includes = list(dict.fromkeys([*hook_headers, *self._context_headers()]))
+        includes = list(dict.fromkeys([*hook_headers, *self._context_headers(), *self._algorithm_headers()]))
         for header in includes:
             lines.append(f'#include "{header}"')
         if includes:
@@ -613,6 +712,9 @@ class _Codegen:
         contexts = self._context_declarations()
         if contexts:
             lines.extend(contexts + [""])
+        algorithms = self._algorithm_declarations()
+        if algorithms:
+            lines.extend(algorithms + [""])
         channels = self._channel_declarations()
         if channels:
             lines.extend(channels + [""])
@@ -685,7 +787,7 @@ class _Codegen:
         for token in sorted(gate_tokens - {f"{entry['node']}_{entry['port']}"}):
             lines.append(f"    int tok_{token} = 0;")
         for step in task["steps"]:
-            lines.extend(self._step_source(step, gate_tokens))
+            lines.extend(self._step_source(step, gate_tokens, task))
         lines.extend(["    return EFW_OK;", "}", ""])
         return lines
 
@@ -715,13 +817,27 @@ class _Codegen:
                     slots[slot["id"]] = slot
         return [slots[key] for key in sorted(slots)]
 
-    def _step_source(self, step: Mapping[str, object], gate_tokens: set[str]) -> list[str]:
+    def _step_source(
+        self, step: Mapping[str, object], gate_tokens: set[str], task: Mapping[str, object]
+    ) -> list[str]:
         if step["op"]["kind"] == "branch":
             return self._branch_source(step, gate_tokens)
         if step["op"]["kind"] == "publish":
             return self._publish_source(step, gate_tokens)
         if step["op"]["kind"] == "poll":
             return self._poll_source(step, gate_tokens)
+        if step["op"]["kind"] == "algorithm":
+            return self._algorithm_source(step, gate_tokens, task)
+        provider = provider_for_node(self.nodes[step["node_id"]])
+        if provider is None or provider.operation != "call":
+            self.error(
+                EFW0340,
+                f"节点 {step['node_id']} 没有可用的 binding Provider",
+                "使用已接入的 project_binding/project_c 组件执行方式",
+                "provider-not-supported",
+                node_id=step["node_id"],
+            )
+            return []
         node = self.nodes[step["node_id"]]
         binding = self.bindings.get((step["node_id"], "run"))
         if binding is None:
@@ -783,6 +899,140 @@ class _Codegen:
             lines.append(f"        dirty_{symbol} = 1;")
         else:
             lines.append(f"        {call};")
+        success = step["success_event"]
+        if success is not None:
+            token = f"{success['node']}_{success['port']}"
+            if token in gate_tokens:
+                lines.append(f"        tok_{token} = 1;")
+        lines.extend(["    }", ""])
+        return lines
+
+    def _algorithm_source(
+        self, step: Mapping[str, object], gate_tokens: set[str], task: Mapping[str, object]
+    ) -> list[str]:
+        node = self.nodes[step["node_id"]]
+        node_id = str(node["id"])
+        implementation = step["op"].get("implementation") or node.get("implementation")
+        spec = algorithm_implementation(node)
+        if spec is None or spec.identifier != implementation:
+            self.error(
+                EFW0340,
+                f"算法节点 {node_id} 的实现 {implementation or '缺失'} 尚未接入生成器",
+                "在 efw_studio/compiler/algorithms.py 接入 EFW 核心算法 ABI",
+                "algorithm-implementation-unsupported",
+                node_id=node_id,
+            )
+            return []
+        renderer = spec.renderer
+        inputs = {port["name"]: port for port in node["inputs"]}
+        outputs = {port["name"]: port for port in node["outputs"]}
+        valid = True
+        for name, value_type in spec.inputs:
+            port = inputs.get(name)
+            if port is None or port.get("channel") != "data" or port.get("value_type") != value_type:
+                self.error(
+                    EFW0340,
+                    f"算法节点 {node_id} 缺少 {name}:{value_type} 输入端口",
+                    "让组件描述符与 EFW 算法 ABI 保持一致",
+                    "algorithm-port-mismatch",
+                    node_id=node_id,
+                )
+                valid = False
+        for name, value_type in spec.outputs:
+            port = outputs.get(name)
+            if port is None or port.get("channel") != "data" or port.get("value_type") != value_type:
+                self.error(
+                    EFW0340,
+                    f"算法节点 {node_id} 缺少 {name}:{value_type} 输出端口",
+                    "让组件描述符与 EFW 算法 ABI 保持一致",
+                    "algorithm-port-mismatch",
+                    node_id=node_id,
+                )
+                valid = False
+        if not valid:
+            return []
+        lines = [f"    if ({self._effective_gate(step)})", "    {"]
+        input_lines, names = self._input_lines(step)
+        lines.extend(input_lines)
+        if renderer == "pid":
+            setpoint = names.get("setpoint")
+            feedback = names.get("feedback")
+            if setpoint is None or feedback is None:
+                self.error(
+                    EFW0303,
+                    f"算法节点 {node_id} 的 setpoint/feedback 输入未连接",
+                    "为 PID 的设定值与反馈值接入 current 数据",
+                    "algorithm-input-missing",
+                    node_id=node_id,
+                )
+                return []
+            config = task.get("config")
+            period = config.get("period_ms") if isinstance(config, Mapping) else None
+            if isinstance(period, bool) or not isinstance(period, int) or period <= 0:
+                self.error(
+                    EFW0340,
+                    f"算法节点 {node_id} 所在任务没有有效周期",
+                    "把 PID 放到带 period_ms 的 task.tick 执行链",
+                    "algorithm-period-missing",
+                    node_id=node_id,
+                )
+                return []
+            feedforward = names.get("feedforward", "0.0f")
+            lines.extend(
+                [
+                    f"        efw_pid_input_t in_pid = {{ .setpoint = {setpoint}, .feedback = {feedback}, "
+                    f".dt = {self._float_literal(period / 1000.0)}, .feedforward = {feedforward} }};",
+                    "        efw_pid_output_t out_pid = {0};",
+                    f"        efw_status_t status = efw_pid_run(&efw_algo_{node_id}, &in_pid, "
+                    "(uint16_t)sizeof(in_pid), &out_pid, (uint16_t)sizeof(out_pid));",
+                    "        if (status != EFW_OK) { return status; }",
+                ]
+            )
+            slot_id = self._output_slot(node, "output")
+            if slot_id is None or slot_id not in self.slots:
+                self.error(
+                    EFW0301,
+                    f"算法节点 {node_id} 的 output 没有槽位",
+                    "保留 PID 控制输出端口",
+                    "algorithm-slot-missing",
+                    node_id=node_id,
+                )
+                return []
+            symbol = self._slot_symbol(self.slots[slot_id])
+            lines.append(f"        {symbol}_set(out_pid.output);")
+            lines.append(f"        dirty_{symbol} = 1;")
+        elif renderer == "moving_average":
+            value = names.get("in")
+            if value is None:
+                self.error(
+                    EFW0303,
+                    f"算法节点 {node_id} 的 in 输入未连接",
+                    "为滑动平均接入 current 数据",
+                    "algorithm-input-missing",
+                    node_id=node_id,
+                )
+                return []
+            lines.extend(
+                [
+                    "        float filtered = 0.0f;",
+                    f"        efw_status_t status = efw_moving_avg_run(&efw_algo_{node_id}, &{value}, "
+                    f"(uint16_t)sizeof({value}), &filtered, (uint16_t)sizeof(filtered));",
+                    "        if (status != EFW_OK) { return status; }",
+                ]
+            )
+            slot_id = self._output_slot(node, "out")
+            if slot_id is None or slot_id not in self.slots:
+                self.error(
+                    EFW0301,
+                    f"算法节点 {node_id} 的 out 没有槽位",
+                    "保留滑动平均滤波输出端口",
+                    "algorithm-slot-missing",
+                    node_id=node_id,
+                )
+                return []
+            symbol = self._slot_symbol(self.slots[slot_id])
+            lines.append(f"        {symbol}_set(filtered);")
+            lines.append(f"        dirty_{symbol} = 1;")
         success = step["success_event"]
         if success is not None:
             token = f"{success['node']}_{success['port']}"
@@ -996,9 +1246,15 @@ class _Codegen:
                     )
                     return False
                 continue
-            if source.get("kind") != "port":
+            if source.get("kind") not in ("port", "output"):
                 continue
-            port = inputs.get(source.get("name"))
+            if source.get("kind") == "port":
+                port = inputs.get(source.get("name"))
+            else:
+                port = next(
+                    (candidate for candidate in node["outputs"] if candidate.get("name") == source.get("port")),
+                    None,
+                )
             expected = SCALAR_C.get(port["value_type"]) if port else None
             if expected is None or _normalize_c_type(params[index]) != expected:
                 self.error(
@@ -1009,6 +1265,7 @@ class _Codegen:
                     node_id=node["id"],
                 )
                 return False
+            continue
         return True
 
     def _gate_condition(self, gate: Mapping[str, object]) -> str:
@@ -1100,6 +1357,19 @@ class _Codegen:
             return local_names.get(source["name"], "0")
         if source["kind"] == "prop":
             return _prop_literal(node.get("props", {}).get(source["name"]))
+        if source["kind"] == "output":
+            slot_id = self._output_slot(node, source.get("port"))
+            slot = self.slots.get(slot_id) if slot_id is not None else None
+            if slot is None or self._c_type(slot.get("value_type")) is None:
+                self.error(
+                    EFW0301,
+                    f"节点 {node['id']} 的 output 参数来源无可用标量槽位",
+                    "output 参数来源必须指向当前节点可读的 data 输出",
+                    "output-arg-slot-invalid",
+                    node_id=node["id"],
+                )
+                return "0"
+            return f"{self._slot_symbol(slot)}_get()"
         self.error(
             EFW0340,
             f"节点 {node['id']} 的参数来源 {source['kind']} 在 M2 尚未实现",
@@ -1245,6 +1515,7 @@ class _Codegen:
         )
         for index in range(len(tasks)):
             lines.append(f"    efw_task_registered_{index} = 0u;")
+        lines.extend(self._algorithm_prepare())
         lines.extend(
             [
                 "    status = efw_generated_channels_prepare();",
@@ -1406,168 +1677,22 @@ class _Codegen:
         return Artifact(name=name, content=text, sha256=sha256_hex(text.encode("utf-8")))
 
 
-def _safe_relative(value: str) -> bool:
-    path = PurePosixPath(value)
-    if not value or "\\" in value or path.is_absolute() or ".." in path.parts:
-        return False
-    # 这些字符会改变 CMake 参数/变量解析，不能只靠引号转义。
-    return re.search(r'[";:$\r\n\x00]', value) is None
-
-
-def _cmake_quote(value: str) -> str:
-    return value.replace("\\", "\\\\").replace('"', '\\"')
-
-
-def _host_main(tick_ms: int) -> str:
-    return f"""#include <stdint.h>
-
-#include "efw/core/lifecycle.h"
-#include "efw/platform/host.h"
-#include "efw_generated.h"
-
-#ifndef EFW_HOST_TICKS
-#define EFW_HOST_TICKS 100u
-#endif
-#ifndef EFW_HOST_TICK_MS
-#define EFW_HOST_TICK_MS {tick_ms}u
-#endif
-
-int main(void)
-{{
-    if (efw_generated_prepare(efw_platform_host_init) != EFW_OK) return 1;
-    if (efw_generated_configure() != EFW_OK) return 2;
-    if (efw_generated_start() != EFW_OK) return 3;
-    for (uint32_t i = 0u; i < EFW_HOST_TICKS; ++i) {{
-        efw_platform_host_advance_time(EFW_HOST_TICK_MS, EFW_HOST_TICK_MS * 1000u);
-        if (efw_generated_step() != EFW_OK) return 4;
-    }}
-    if (efw_lifecycle_transition(EFW_LIFECYCLE_MAINTENANCE) != EFW_OK) return 5;
-    if (efw_generated_shutdown() != EFW_OK) return 6;
-    return 0;
-}}
-"""
-
-
-def _host_build_artifacts(
+def _target_build_artifacts(
     inputs: BuildInputs,
 ) -> tuple[tuple[Artifact, ...], tuple[Diagnostic, ...]]:
-    """为 host_cmake 生成 CMakeLists 与可选通用 main；不写任何绝对路径。"""
-    if inputs.platform_kind != "host" or inputs.backend != "host_cmake":
+    """Ask the resolved target backend for its build entry files.
+
+    The compiler does not know which backends produce CMake, Keil, or any other
+    build entry; it only aggregates what the registered backend provides.
+    """
+    from efw_studio.platform import backend_registry
+
+    backend = backend_registry().for_kind_backend(inputs.platform_kind, inputs.backend)
+    generator = getattr(backend.build, "generated_artifacts", None) if backend is not None else None
+    if generator is None:
         return (), ()
-    diagnostics: list[Diagnostic] = []
-    for value in (*inputs.user_sources, *inputs.include_roots):
-        if not _safe_relative(value):
-            diagnostics.append(
-                Diagnostic(
-                    code=EFW0340,
-                    level="error",
-                    phase="generate",
-                    message=f"构建路径必须是项目内相对 POSIX 路径：{value!r}",
-                    hint="移除绝对路径、反斜杠或 .. 段",
-                    location=DiagnosticLocation(file=MODEL_FILE, json_pointer="/platform"),
-                    subject="build:path",
-                    reason="invalid-build-path",
-                )
-            )
-    for name, value in inputs.defines:
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
-            diagnostics.append(
-                Diagnostic(
-                    code=EFW0340,
-                    level="error",
-                    phase="generate",
-                    message=f"构建宏名非法：{name!r}",
-                    hint="宏名必须匹配 [A-Za-z_][A-Za-z0-9_]*",
-                    location=DiagnosticLocation(file=MODEL_FILE, json_pointer="/build/defines"),
-                    subject="build:define",
-                    reason="invalid-build-define",
-                )
-            )
-        elif re.search(r'[";$\r\n\x00]', value):
-            diagnostics.append(
-                Diagnostic(
-                    code=EFW0340,
-                    level="error",
-                    phase="generate",
-                    message=f"构建宏 {name!r} 的值包含非法字符",
-                    hint='值不能包含引号、分号、$ 或换行',
-                    location=DiagnosticLocation(file=MODEL_FILE, json_pointer="/build/defines"),
-                    subject="build:define",
-                    reason="invalid-build-define",
-                )
-            )
-    if diagnostics:
-        return (), tuple(sort_diagnostics(diagnostics))
-
-    target = re.sub(r"[^A-Za-z0-9_]", "_", inputs.project_name)
-    if not target or target[0].isdigit():
-        target = f"efw_{target or 'app'}"
-    project_root = "${CMAKE_CURRENT_SOURCE_DIR}/.."
-    lines = [
-        "cmake_minimum_required(VERSION 3.16)",
-        f"project({target} LANGUAGES C)",
-        "",
-        'set(EFW_ROOT "" CACHE PATH "EFW runtime root")',
-        "if(NOT EFW_ROOT)",
-        "  foreach(candidate",
-        '      "${CMAKE_CURRENT_SOURCE_DIR}/../efw"',
-        '      "${CMAKE_CURRENT_SOURCE_DIR}/../../efw"',
-        '      "$ENV{EFW_ROOT}")',
-        '    if(EXISTS "${candidate}/include/efw/efw.h")',
-        '      set(EFW_ROOT "${candidate}")',
-        "      break()",
-        "    endif()",
-        "  endforeach()",
-        "endif()",
-        'if(NOT EXISTS "${EFW_ROOT}/include/efw/efw.h")',
-        '  message(FATAL_ERROR "找不到 EFW_ROOT；请通过 -DEFW_ROOT=<path> 指定 efw 目录")',
-        "endif()",
-        "",
-        f'set(PROJECT_ROOT "{project_root}")',
-        f"add_executable({target}",
-        '  "${CMAKE_CURRENT_SOURCE_DIR}/efw_app.c"',
-        '  "${CMAKE_CURRENT_SOURCE_DIR}/efw_slots.c"',
-    ]
-    if not inputs.has_user_main:
-        lines.append('  "${CMAKE_CURRENT_SOURCE_DIR}/efw_host_main.c"')
-    lines.extend(
-        [
-            '  "${EFW_ROOT}/src/efw_all.c"',
-            '  "${EFW_ROOT}/src/platform/host.c"',
-            *[f'  "${{PROJECT_ROOT}}/{source}"' for source in inputs.user_sources],
-            ")",
-            f"target_include_directories({target} PRIVATE",
-            '  "${CMAKE_CURRENT_SOURCE_DIR}"',
-            '  "${PROJECT_ROOT}"',
-            '  "${EFW_ROOT}/include"',
-            '  "${EFW_ROOT}/src"',
-            *[f'  "${{PROJECT_ROOT}}/{root}"' for root in inputs.include_roots],
-            ")",
-            f"target_compile_features({target} PRIVATE c_std_11)",
-            f"target_compile_definitions({target} PRIVATE EFW_HOST_TICK_MS={inputs.tick_ms}u)",
-        ]
-    )
-    if inputs.defines:
-        defines = " ".join(
-            f'{name}="{_cmake_quote(value)}"' for name, value in inputs.defines
-        )
-        lines.append(f"target_compile_definitions({target} PRIVATE {defines})")
-    lines.extend(
-        [
-            f"target_link_libraries({target} PRIVATE m)",
-            f'set_target_properties({target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${{CMAKE_BINARY_DIR}}/bin")',
-            "",
-        ]
-    )
-    artifacts: list[Artifact] = []
-    if not inputs.has_user_main:
-        artifacts.append(_artifact("generated/efw_host_main.c", _host_main(inputs.tick_ms)))
-    artifacts.append(_artifact("generated/CMakeLists.txt", "\n".join(lines)))
-    return tuple(artifacts), ()
-
-
-def _artifact(name: str, content: str) -> Artifact:
-    return Artifact(name=name, content=content, sha256=sha256_hex(content.encode("utf-8")))
+    artifacts, diagnostics = generator(inputs)
+    return tuple(artifacts), tuple(diagnostics)
 
 
 def generate_artifacts(
@@ -1582,7 +1707,7 @@ def generate_artifacts(
     artifacts = codegen.generate()
     diagnostics = list(codegen.diagnostics)
     if not diagnostics and build_inputs is not None:
-        extra, extra_diagnostics = _host_build_artifacts(build_inputs)
+        extra, extra_diagnostics = _target_build_artifacts(build_inputs)
         diagnostics.extend(extra_diagnostics)
         if not extra_diagnostics:
             artifacts = (*artifacts, *extra)

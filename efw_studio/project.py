@@ -181,6 +181,15 @@ def project_root(path: str) -> Path:
     return root
 
 
+def _user_path(path: str) -> Path:
+    """Normalize Windows paths received by a service running under WSL/Linux."""
+    if isinstance(path, str) and os.name != "nt" and re.match(r"^[A-Za-z]:[\\/]", path):
+        drive = path[0].lower()
+        tail = path[2:].replace("\\", "/").lstrip("/")
+        return Path("/mnt") / drive / tail
+    return Path(path)
+
+
 def _platform(model: object) -> dict:
     value = model.get("platform") if isinstance(model, dict) else None
     return value if isinstance(value, dict) else {}
@@ -343,12 +352,12 @@ def _import_name(root: Path, ioc_values: dict[str, str], keil: dict[str, object]
     return name[:24]
 
 
-def import_stm32_project(path: str) -> dict:
-    """原地导入 CubeMX/Keil 工程，仅新增 efw.json，不复制或改写原工程文件。"""
-    root, ioc, uvprojx = _find_stm32_project(path)
-    manifest = root / "efw.json"
-    if manifest.exists():
-        raise ServiceError("CONFLICT", "该目录已有 efw.json，请直接打开现有 EFW 项目")
+def _is_g431_device(*values: object) -> bool:
+    text = " ".join(str(value or "") for value in values).lower()
+    return "stm32g431" in re.sub(r"[^a-z0-9]", "", text)
+
+
+def _stm32_import_model(root: Path, ioc: Path | None, uvprojx: Path | None) -> dict:
     ioc_values = _parse_ioc(ioc) if ioc else {}
     keil = _keil_project_info(root, uvprojx)
     project_files = [item for item in keil.get("files", []) if isinstance(item, str)]
@@ -359,26 +368,48 @@ def import_stm32_project(path: str) -> dict:
     scan_roots = [name for name in visible_roots if name.lower() not in vendor_roots]
     if not scan_roots:
         scan_roots = [name for name in visible_roots if (root / name).is_dir()]
+    device = ioc_values.get("Mcu.Name") or ioc_values.get("ProjectManager.DeviceId") or str(keil.get("target") or "")
+    is_g431 = _is_g431_device(device, keil.get("target")) and (root / "Makefile").is_file()
     platform = {
         "kind": "stm32",
         "generator": "STM32CubeMX" if ioc else "Keil",
         "ioc": ioc.relative_to(root).as_posix() if ioc else None,
         "keil_project": uvprojx.relative_to(root).as_posix() if uvprojx else None,
-        "device": ioc_values.get("Mcu.Name") or ioc_values.get("ProjectManager.DeviceId") or str(keil.get("target") or ""),
+        "device": device,
         "cube_version": ioc_values.get("MxCube.Version", ""),
         "toolchain": ioc_values.get("ProjectManager.TargetToolchain", "") or ("Keil" if uvprojx else ""),
         "source_roots": visible_roots,
         "scan_roots": scan_roots,
         "include_roots": keil.get("include_roots", []),
+        "project_dir": ".",
+        "external_project": True,
+        "profile": "stm32g431rbtx" if is_g431 else "stm32_default",
     }
-    model = {
+    model: dict[str, object] = {
         "version": 2,
         "name": _import_name(root, ioc_values, keil),
         "tick_ms": 1,
-        "platform": {**platform, "profile": "stm32_default"},
+        "platform": platform,
         "components": [],
         "links": [],
     }
+    if is_g431:
+        model["build"] = {
+            "backend": "g431_gnu_make",
+            "compiler_id": "arm_gnu",
+            "configuration": "default",
+            "project_file": "Makefile",
+        }
+    return model
+
+
+def import_stm32_project(path: str) -> dict:
+    """原地导入 CubeMX/Keil 工程，仅新增 efw.json，不复制或改写原工程文件。"""
+    root, ioc, uvprojx = _find_stm32_project(path)
+    manifest = root / "efw.json"
+    if manifest.exists():
+        raise ServiceError("CONFLICT", "该目录已有 efw.json，请直接打开现有 EFW 项目")
+    model = _stm32_import_model(root, ioc, uvprojx)
     atomic_write(manifest, json_text(model))
     return open_project(str(root))
 

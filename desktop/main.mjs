@@ -64,12 +64,18 @@ function stopBackend() {
   backend = null;
 }
 
+function rpcError(code, message) {
+  return { code, message };
+}
+
 function call(method, params = {}) {
   return new Promise((resolve, reject) => {
-    if (!METHODS.has(method)) { reject(new Error(`不允许的方法：${method}`)); return; }
-    if (!backend) { reject(new Error('后端服务未启动')); return; }
+    if (!METHODS.has(method)) { reject(rpcError('BAD_METHOD', `不允许的方法：${method}`)); return; }
+    if (!backend) { reject(rpcError('INTERNAL', '后端服务未启动')); return; }
     const id = ++seq;
-    pending.set(id, (msg) => (msg.error ? reject(new Error(`${msg.error.code}: ${msg.error.message}`)) : resolve(msg.result)));
+    pending.set(id, (msg) => (msg.error
+      ? reject(rpcError(String(msg.error.code ?? 'INTERNAL'), String(msg.error.message ?? '后端请求失败')))
+      : resolve(msg.result)));
     backend.stdin.write(JSON.stringify({ id, method, params }) + '\n');
   });
 }
@@ -89,7 +95,22 @@ function createWindow() {
     },
   });
   windows.add(win);
+  void win.webContents.setVisualZoomLevelLimits(1, 1);
   win.on('closed', () => windows.delete(win));
+  win.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      title: '尚有未保存的更改',
+      message: '离开可能丢失尚未保存的更改。',
+      detail: '请留在编辑器中等待保存完成或处理冲突，或明确选择放弃更改。',
+      buttons: ['留在编辑器', '放弃更改并离开'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    // Electron 中 preventDefault() 表示允许忽略渲染进程的离开阻止。
+    if (choice === 1) event.preventDefault();
+  });
   // 外部链接交给系统浏览器，窗口内只允许自己的页面
   win.webContents.setWindowOpenHandler(({ url }) => { void shell.openExternal(url); return { action: 'deny' }; });
   if (process.env.EFW_DEV_URL) void win.loadURL(process.env.EFW_DEV_URL);
@@ -116,4 +137,4 @@ app.on('window-all-closed', () => {
   stopBackend();
   if (process.platform !== 'darwin') app.quit();
 });
-app.on('before-quit', stopBackend);
+app.on('will-quit', stopBackend);

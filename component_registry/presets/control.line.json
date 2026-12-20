@@ -8,5 +8,6 @@
   "inputs": [],
   "outputs": [],
   "props": [],
-  "port_policy": "fixed"
+  "port_policy": "fixed",
+  "description": "循迹控制预设；根据传感器状态计算左右轮目标。"
 }

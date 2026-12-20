@@ -2,7 +2,7 @@
 #include "efw/core/lifecycle.h"
 #include "efw/hal/async.h"
 #include "efw/hal/hal.h"
-#include "internal/io_internal.h"
+#include "../internal/io_internal.h"
 #include "efw/platform/platform.h"
 
 #if EFW_ENABLE_HAL

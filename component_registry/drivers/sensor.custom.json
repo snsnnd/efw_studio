@@ -4,10 +4,30 @@
   "role": "adapter",
   "label": "自定义传感器",
   "category": "输入设备",
-  "inputs": [{ "name": "run", "channel": "event", "value_type": "void", "label": "采样" }],
+  "inputs": [
+    {
+      "name": "run",
+      "channel": "event",
+      "value_type": "void",
+      "label": "采样",
+      "description": "触发一次采样函数。"
+    }
+  ],
   "outputs": [
-    { "name": "done", "channel": "event", "value_type": "void", "label": "完成" },
-    { "name": "value", "channel": "data", "value_type": "f32", "label": "数据" }
+    {
+      "name": "done",
+      "channel": "event",
+      "value_type": "void",
+      "label": "完成",
+      "description": "采样函数成功返回后发出。"
+    },
+    {
+      "name": "value",
+      "channel": "data",
+      "value_type": "f32",
+      "label": "数据",
+      "description": "采样得到的 f32 数据。"
+    }
   ],
   "props": [],
   "port_policy": "instance_data",
@@ -16,7 +36,12 @@
     "init_optional": true,
     "stop_optional": true,
     "context_allowed": true,
-    "run_returns": ["void", "value", "status"],
+    "run_returns": [
+      "void",
+      "value",
+      "status"
+    ],
     "max_params": 16
-  }
+  },
+  "description": "把用户 C 函数包装成传感器采样节点，输出一个 f32 读数。"
 }

@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "id": "filter.moving_average",
+  "role": "algorithm",
+  "implementation": "efw.moving_average",
+  "label": "滑动平均滤波",
+  "category": "算法",
+  "inputs": [
+    {
+      "name": "run",
+      "channel": "event",
+      "value_type": "void",
+      "label": "执行",
+      "description": "触发一次滤波计算。"
+    },
+    {
+      "name": "in",
+      "channel": "data",
+      "value_type": "f32",
+      "label": "输入采样",
+      "required": true,
+      "description": "待平滑的 f32 采样。"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "done",
+      "channel": "event",
+      "value_type": "void",
+      "label": "完成",
+      "description": "本次滤波计算成功后发出。"
+    },
+    {
+      "name": "out",
+      "channel": "data",
+      "value_type": "f32",
+      "label": "滤波输出",
+      "description": "窗口内样本的平均值。"
+    }
+  ],
+  "props": [
+    {
+      "name": "window",
+      "kind": "number",
+      "label": "窗口大小",
+      "default": 8,
+      "min": 1,
+      "max": 64,
+      "step": 1,
+      "unit": "点",
+      "hint": "参与平均的最近采样数，越大越平滑但延迟越高"
+    }
+  ],
+  "port_policy": "fixed",
+  "description": "调用 EFW 核心滑动平均滤波器；按窗口大小平滑最近采样。"
+}

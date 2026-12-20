@@ -1,0 +1,58 @@
+{
+  "decls": [],
+  "defs": [
+    {
+      "name": "MX_USART3_UART_Init",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 33,
+      "file": "Core/Src/usart.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "HAL_UART_MspInit",
+      "ret": "void",
+      "value_type": "void",
+      "params": [
+        "UART_HandleTypeDef*"
+      ],
+      "param_specs": [
+        {
+          "name": "arg0",
+          "type": "UART_HandleTypeDef*",
+          "value_type": "unknown"
+        }
+      ],
+      "kind": "def",
+      "line": 61,
+      "file": "Core/Src/usart.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "HAL_UART_MspDeInit",
+      "ret": "void",
+      "value_type": "void",
+      "params": [
+        "UART_HandleTypeDef*"
+      ],
+      "param_specs": [
+        {
+          "name": "arg0",
+          "type": "UART_HandleTypeDef*",
+          "value_type": "unknown"
+        }
+      ],
+      "kind": "def",
+      "line": 132,
+      "file": "Core/Src/usart.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    }
+  ],
+  "types": []
+}

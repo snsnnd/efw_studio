@@ -4,8 +4,24 @@
   "role": "adapter",
   "label": "系统动作",
   "category": "系统结构",
-  "inputs": [{ "name": "run", "channel": "event", "value_type": "void", "label": "执行" }],
-  "outputs": [{ "name": "done", "channel": "event", "value_type": "void", "label": "完成" }],
+  "inputs": [
+    {
+      "name": "run",
+      "channel": "event",
+      "value_type": "void",
+      "label": "执行",
+      "description": "收到事件令牌时调用绑定函数；没有事件时不会执行。"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "done",
+      "channel": "event",
+      "value_type": "void",
+      "label": "完成",
+      "description": "绑定函数成功返回后发出，用于串联下一步。"
+    }
+  ],
   "props": [],
   "port_policy": "instance_data",
   "binding_contract": {
@@ -13,7 +29,11 @@
     "init_optional": true,
     "stop_optional": true,
     "context_allowed": false,
-    "run_returns": ["void", "status"],
+    "run_returns": [
+      "void",
+      "status"
+    ],
     "max_params": 16
-  }
+  },
+  "description": "调用一个 C 函数完成一次性系统动作；适合初始化、使能等无数据输出的操作。"
 }

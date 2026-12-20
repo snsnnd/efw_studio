@@ -4,24 +4,37 @@ import { QuickOpen } from '../components/QuickOpen';
 import { SearchView } from '../components/SearchView';
 import { SourceEditor } from '../components/SourceEditor';
 import { V2PlanPanel } from '../components/V2PlanPanel';
+import { BlueprintSidebar } from '../blueprint/BlueprintSidebar';
+import { BlueprintTools } from '../blueprint/BlueprintTools';
+import { prepareComponentInsert } from '../components/v2BlueprintController';
+import type { V2BlueprintSaved } from '../sessions/BlueprintSession';
+import { DocumentTabs, EditorBreadcrumbs } from '../documents/DocumentTabs';
+import { BottomPanel } from '../shell/BottomPanel';
+import { useElapsed } from '../shell/useElapsed';
 import {
-  ChevronDownIcon, ChevronRightIcon, CloseIcon, DiagramIcon, DebugRunIcon, ErrorIcon, ExtensionsIcon,
-  FilesIcon, FolderIcon, GearIcon, NewFileIcon, RefreshIcon, SearchIcon, SourceControlIcon, WarningIcon,
+  ChevronDownIcon, ChevronRightIcon, DebugRunIcon, DiagramIcon, ErrorIcon, ExtensionsIcon,
+  FilesIcon, FolderIcon, GearIcon, NewFileIcon, RefreshIcon, SearchIcon, WarningIcon,
   fileGlyph,
 } from '../components/icons';
-import { mergeSavedDraft } from '../drafts';
 import { getActiveEditor } from '../editorBus';
+import { useTextDocuments, isReadOnlyDocument, type Draft } from '../sessions/TextDocuments';
+import { useV2Blueprint } from '../hooks/useV2Blueprint';
+import { NODE_TYPES, projectNodeTypes, type NodeTypeSpec } from '../registry/ComponentRegistry';
+import { studioApi } from '../api/studioApi';
+import { ComponentWorkshop } from '../components/ComponentWorkshop';
+import { resolveCanvasTarget, type CanvasFocusTarget } from '../components/v2CanvasModel';
+import { useBuildSession } from '../sessions/BuildSession';
+import { EditorShell } from '../shell/EditorShell';
 import { languageFor } from '../monaco';
-import { call, onEvent, RpcError } from '../rpc';
 import { useStore } from '../store';
-import type { BlueprintLayout, BuildDiagnostic, BuildDoctor, Diagnostic, FileData, Opened, V2Diagnostic } from '../types';
+import type { BlueprintLayout, Diagnostic, Opened, TargetInspect, V2Diagnostic } from '../types';
 
-interface Draft { content: string; rev: string; dirty: boolean }
 interface OutLine { at: number; text: string; error?: boolean }
 interface TreeNode { name: string; path: string; kind: 'dir' | 'file'; children?: TreeNode[] }
 
 const NEW_FILE_RE = /^(src|board)\/[a-zA-Z0-9_/-]+\.(c|h)$/;
 const DEFAULT_NEW: Record<string, string> = { '.c': '#include "app.h"\n', '.h': '' };
+const EMPTY_LAYOUT: BlueprintLayout = { version: 1, nodes: {}, views: {} };
 
 /** 文件列表 → 文件树：目录在前、字母序。 */
 function buildTree(files: string[], directories: string[] = []): TreeNode[] {
@@ -63,39 +76,14 @@ function toEditorDiagnostic(item: V2Diagnostic): Diagnostic {
     hint: item.hint,
     file: item.file || undefined,
     line: item.line ?? undefined,
+    nodeId: item.node_id ?? undefined,
+    linkId: item.link_id ?? undefined,
   };
 }
 
 /** 构建诊断 → 问题面板/Monaco 共用形状。 */
-function sameProjectPath(left: unknown, right: string): boolean {
-  if (typeof left !== 'string') return false;
-  return left.replace(/\\/g, '/').replace(/\/+$/, '') === right.replace(/\\/g, '/').replace(/\/+$/, '');
-}
-
-function buildToEditorDiagnostic(item: BuildDiagnostic): Diagnostic {
-  const level = item.severity === 'warning' ? 'warn' : item.severity === 'info' ? 'info' : 'error';
-  const at = item.file ? `${item.file}${item.line ? `:${item.line}` : ''}` : (item.code ?? item.source);
-  return {
-    level,
-    at,
-    message: item.message,
-    hint: item.raw,
-    file: item.file || undefined,
-    line: item.line ?? undefined,
-  };
-}
-
-
 export default function Editor({ project }: { project: Opened }) {
-  const { closeProject, reload } = useStore();
-  const [v2Model, setV2Model] = useState<Record<string, unknown>>(project.model);
-  const [v2Layout, setV2Layout] = useState<BlueprintLayout>(project.layout ?? { version: 1, nodes: {}, views: {} });
-  const [v2Revisions, setV2Revisions] = useState({ model: project.revision, layout: project.layout_revision ?? '' });
-  const [tabs, setTabs] = useState<string[]>([]);
-  const [active, setActive] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
-  const [files, setFiles] = useState<string[]>(project.files);
-  const [directories, setDirectories] = useState<string[]>(project.directories);
+  const { closeProject, reload, acceptBlueprintSave, registerLeaveGuard } = useStore();
   const [generated, setGenerated] = useState<string[]>(project.generated);
   const [panel, setPanel] = useState<'problems' | 'output' | null>(null);
   const [output, setOutput] = useState<OutLine[]>([]);
@@ -103,57 +91,132 @@ export default function Editor({ project }: { project: Opened }) {
   const [newing, setNewing] = useState(false);
   const [dirsOpen, setDirsOpen] = useState<Record<string, boolean>>({});
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [sideView, setSideView] = useState<'explorer' | 'search'>('explorer');
+  const [sideView, setSideView] = useState<'explorer' | 'search' | 'blueprint' | 'tools' | 'components'>('blueprint');
+  const [graphId, setGraphId] = useState<string | undefined>(undefined);
+  const [projectTypes, setProjectTypes] = useState<NodeTypeSpec[]>([]);
+  const componentTypes = useMemo(() => [...NODE_TYPES, ...projectTypes], [projectTypes]);
+  const applyCatalog = useCallback((catalog: import('../types').ComponentCatalog) => {
+    setProjectTypes(projectNodeTypes(catalog.components));
+  }, []);
+  const refreshComponents = useCallback(async () => {
+    try {
+      const catalog = await studioApi.component.list(project.path);
+      applyCatalog(catalog);
+      return catalog;
+    } catch {
+      return null;
+    }
+  }, [applyCatalog, project.path]);
+  useEffect(() => { void refreshComponents(); }, [refreshComponents]);
   const [gearOpen, setGearOpen] = useState(false);
   const [quick, setQuick] = useState<'files' | 'goto' | null>(null);
+  const quickReturnRef = useRef<HTMLElement | null>(null);
+  const openQuick = useCallback((mode: 'files' | 'goto') => {
+    quickReturnRef.current = document.activeElement as HTMLElement | null;
+    setQuick(mode);
+  }, []);
+  const closeQuick = useCallback(() => {
+    setQuick(null);
+    const target = quickReturnRef.current;
+    quickReturnRef.current = null;
+    requestAnimationFrame(() => target?.focus?.());
+  }, []);
   const [view, setView] = useState<'blueprint' | 'editor'>('blueprint');
   const showBlueprint = view === 'blueprint';
   const [functionCards, setFunctionCards] = useState(project.functions);
-  const [v2Diagnostics, setV2Diagnostics] = useState<Diagnostic[]>([]);
-  const [buildDiagnostics, setBuildDiagnostics] = useState<Diagnostic[]>([]);
   const [checkToken, setCheckToken] = useState(0);
+  const [canvasFocus, setCanvasFocus] = useState<CanvasFocusTarget | null>(null);
+  const onCanvasFocusHandled = useCallback((token: number) => {
+    setCanvasFocus((current) => current?.token === token ? null : current);
+  }, []);
+  const canvasFocusRef = useRef(0);
   const sideRef = useRef<HTMLElement | null>(null);
   const gearRef = useRef<HTMLSpanElement | null>(null);
   const [cursor, setCursor] = useState({ line: 1, col: 1 });
   const [jump, setJump] = useState<{ file: string; line: number; col?: number; token: number } | null>(null);
   const newInputRef = useRef<HTMLInputElement | null>(null);
-  const draftsRef = useRef(drafts);
-  const filesRef = useRef(files);
-  const tabsRef = useRef(tabs);
-  const saveQueuesRef = useRef(new Map<string, Promise<void>>());
-  const buildSessionRef = useRef<string | null>(null);
-  draftsRef.current = drafts;
-  filesRef.current = files;
-  tabsRef.current = tabs;
   const jumpTokenRef = useRef(0);
-  const problemIdxRef = useRef(0);
-  const problems = useMemo(() => [...v2Diagnostics, ...buildDiagnostics], [v2Diagnostics, buildDiagnostics]);
-  const projectPathRef = useRef(project.path);
-  const emitDiagnostics = useCallback((items: V2Diagnostic[]) => {
-    setV2Diagnostics(items.map(toEditorDiagnostic));
-  }, []);
-  useEffect(() => {
-    if (projectPathRef.current !== project.path) {
-      projectPathRef.current = project.path;
-      setView('blueprint');
-      setV2Diagnostics([]);
-      setBuildDiagnostics([]);
-    }
-    setV2Model(project.model);
-    setV2Layout(project.layout ?? { version: 1, nodes: {}, views: {} });
-    setV2Revisions({ model: project.revision, layout: project.layout_revision ?? '' });
-  }, [project]);
+  const problemIdxRef = useRef(-1);
+  const onBlueprintSaved = useCallback((saved: V2BlueprintSaved) => {
+    acceptBlueprintSave(project.path, saved);
+  }, [acceptBlueprintSave, project.path]);
+  const blueprint = useV2Blueprint({
+    path: project.path,
+    model: project.model,
+    layout: project.layout ?? EMPTY_LAYOUT,
+    modelRevision: project.revision,
+    layoutRevision: project.layout_revision ?? '',
+    onSaved: onBlueprintSaved,
+    refreshToken: checkToken,
+  });
+  const blueprintDiagnostics = useMemo(() => blueprint.checkStale ? [] : (
+    blueprint.commit?.diagnostics ?? blueprint.preview?.diagnostics ?? blueprint.checked?.diagnostics ?? []
+  ), [blueprint.checkStale, blueprint.checked, blueprint.preview, blueprint.commit]);
+  const v2Diagnostics = useMemo(() => blueprintDiagnostics.map(toEditorDiagnostic), [blueprintDiagnostics]);
 
   const log = useCallback((text: string, error = false) => {
     setOutput((lines) => [...lines, { at: Date.now(), text, error }].slice(-200));
   }, []);
 
+  const documents = useTextDocuments({
+    path: project.path,
+    files: project.files,
+    directories: project.directories,
+    onLog: log,
+    onSaveError: () => setPanel('output'),
+  });
+  const { tabs, active, drafts, files, directories, conflict } = documents;
+  const buildSession = useBuildSession({
+    path: project.path,
+    onLog: log,
+    onReload: () => { void reload().then(() => setCheckToken((value) => value + 1)); },
+  });
+  const {
+    diagnostics: buildDiagnostics, artifacts: buildArtifacts, artifactError: buildArtifactError,
+    audit: buildAudit, releaseEligible: buildReleaseEligible, reset: resetBuild,
+    running: buildRunning, stage: buildStage, startedAt: buildStartedAt,
+  } = buildSession;
+  const [target, setTarget] = useState<TargetInspect | null>(null);
+  const [targetLoading, setTargetLoading] = useState(false);
+  const [targetError, setTargetError] = useState('');
+  const targetEpoch = useRef(0);
+  const refreshTarget = useCallback(async () => {
+    const epoch = ++targetEpoch.current;
+    setTargetLoading(true);
+    setTargetError('');
+    try {
+      const result = await studioApi.target.inspect(project.path);
+      if (epoch !== targetEpoch.current) return;
+      setTarget(result);
+    } catch (error) {
+      if (epoch !== targetEpoch.current) return;
+      setTargetError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (epoch === targetEpoch.current) setTargetLoading(false);
+    }
+  }, [project.path]);
   useEffect(() => {
-    setFiles(project.files);
-    setDirectories(project.directories);
+    targetEpoch.current += 1;
+    setTarget(null);
+    setTargetError('');
+    setTargetLoading(false);
+  }, [project.path]);
+  const buildElapsed = useElapsed(buildRunning ? buildStartedAt : null);
+  useEffect(() => { resetBuild(); }, [project.path, resetBuild]);
+  const sourceEditSequence = documents.getEditSequence();
+  const sourceSequenceRef = useRef(sourceEditSequence);
+  useEffect(() => {
+    if (sourceSequenceRef.current === sourceEditSequence) return;
+    sourceSequenceRef.current = sourceEditSequence;
+    blueprint.refreshSources();
+  }, [blueprint.refreshSources, sourceEditSequence]);
+  const problems = useMemo(() => [...v2Diagnostics, ...buildDiagnostics], [v2Diagnostics, buildDiagnostics]);
+  useEffect(() => { problemIdxRef.current = -1; }, [problems]);
+
+  useEffect(() => {
     setGenerated(project.generated);
     setFunctionCards(project.functions);
-  }, [project]);
+  }, [project.generated, project.functions]);
   useEffect(() => { if (newing) newInputRef.current?.focus(); }, [newing]);
 
   // 诊断由蓝图页的 blueprint.check 提供；索引未就绪时先提示。
@@ -164,100 +227,104 @@ export default function Editor({ project }: { project: Opened }) {
   }, [project, log]);
 
   const patchDraft = useCallback((name: string, patch: Partial<Draft>) => {
-    setDrafts((all) => ({ ...all, [name]: { ...all[name], ...patch } }));
-  }, []);
+    documents.patch(name, patch);
+  }, [documents]);
 
   const openFile = useCallback(async (name: string): Promise<boolean> => {
     setView('editor');
-    if (tabsRef.current.includes(name)) { setActive(name); setCursor({ line: 1, col: 1 }); return true; }
-    try {
-      const data = await call<FileData>('file.read', { path: project.path, name });
-      setDrafts((all) => ({ ...all, [name]: { content: data.content, rev: data.revision, dirty: false } }));
-      // 两次快速点击可能都在 await 前通过检查；追加时再去重。
-      setTabs((all) => (all.includes(name) ? all : [...all, name]));
-      setActive(name);
-      setCursor({ line: 1, col: 1 });
-      return true;
-    } catch (e) {
-      log(`打开失败 ${name}：${(e as Error).message}`, true);
-      return false;
-    }
-  }, [project.path, log]);
+    const opened = await documents.open(name);
+    if (opened) setCursor({ line: 1, col: 1 });
+    return opened;
+  }, [documents]);
 
   /** 打开（或激活）文件并跳到指定行列——问题面板与搜索结果共用这一个入口。 */
   const revealInFile = useCallback(async (file: string, line: number, col?: number) => {
-    if (!tabsRef.current.includes(file) && !(await openFile(file))) return;
-    setActive(file);
+    if (!tabs.includes(file) && !(await openFile(file))) return;
+    setView('editor');
+    documents.activate(file);
     setJump({ file, line, col, token: ++jumpTokenRef.current });
     setCursor({ line, col: col ?? 1 });
-  }, [openFile]);
+  }, [documents, openFile, tabs]);
 
   const jumpTo = useCallback(async (d: Diagnostic) => {
-    if (!d.file) return;
-    await revealInFile(d.file, d.line ?? 1);
-  }, [revealInFile]);
+    if ((d.nodeId || d.linkId) && resolveCanvasTarget(blueprint.modelRef.current, blueprint.editorResolved, d)) {
+      setView('blueprint');
+      setPanel(null);
+      setCanvasFocus({ nodeId: d.nodeId, linkId: d.linkId, token: ++canvasFocusRef.current });
+      return;
+    }
+    if (d.file) {
+      await revealInFile(d.file, d.line ?? 1);
+      return;
+    }
+    blueprint.flash('诊断目标已不存在，当前视图未改变。');
+    log('无法定位诊断：目标节点或连线已不存在。', true);
+  }, [blueprint.modelRef, blueprint.editorResolved, blueprint.flash, log, revealInFile]);
 
-  const saveFile = useCallback((name: string): Promise<void> => {
-    if (name.startsWith('generated/')) return Promise.resolve(); // generated/ 归工具，只读
-    const previous = saveQueuesRef.current.get(name) ?? Promise.resolve();
-    const run = previous.catch(() => undefined).then(async () => {
-      const draft = draftsRef.current[name];
-      if (!draft) return;
-      const saved = await call<FileData>('file.write', {
-        path: project.path, name, content: draft.content, rev: draft.rev,
-      });
-      // 服务端 revision 向前推进，但请求期间用户新输入的内容不能被响应覆盖。
-      setDrafts((all) => {
-        const current = all[name];
-        if (!current) return all;
-        return { ...all, [name]: mergeSavedDraft(current, { content: saved.content, rev: saved.revision, dirty: false }) };
-      });
-      log(`已保存 ${name}（${saved.revision}）`);
-      if (!filesRef.current.includes(name)) setFiles((all) => [...all, name].sort());
-      const latest = draftsRef.current[name];
-      if (name === 'efw.json' && latest?.content === saved.content) {
-        // 文本编辑模型后交给 v2 检查与画布重新载入；仍有新输入时等下一次保存。
-        void reload().then(() => setCheckToken((value) => value + 1));
-      }
-    }).catch((e: unknown) => {
-      const err = e as RpcError;
-      log(`保存失败 ${name}：${err.message ?? (e as Error).message}`, true);
-      setPanel('output');
-    });
-    saveQueuesRef.current.set(name, run);
-    void run.finally(() => {
-      if (saveQueuesRef.current.get(name) === run) saveQueuesRef.current.delete(name);
-    });
-    return run;
-  }, [project.path, log, reload]);
+  const saveFile = useCallback((name: string): Promise<void> => documents.save(name), [documents]);
+
+  const blurInspector = useCallback(() => {
+    const element = document.activeElement;
+    if (element instanceof HTMLElement && element.closest('.bp-props')) element.blur();
+  }, []);
+
+  const prepareCommand = useCallback(async (): Promise<(() => boolean) | null> => {
+    blurInspector();
+    const model = blueprint.modelRef.current;
+    const sourceSequence = documents.getEditSequence();
+    if (sourceSequenceRef.current !== sourceSequence) {
+      sourceSequenceRef.current = sourceSequence;
+      blueprint.refreshSources();
+    }
+    const isFresh = () => blueprint.modelRef.current === model && documents.getEditSequence() === sourceSequence;
+    await documents.saveAll();
+    const saved = await blueprint.flushSave();
+    const source = documents.getSnapshot();
+    if (!saved || source.conflict || Object.values(source.drafts).some((draft) => draft.dirty)) {
+      blueprint.flash('草稿未保存或存在冲突，本次操作未执行。');
+      return null;
+    }
+    if (!isFresh()) {
+      blueprint.flash('等待期间内容已变化，请重新执行操作。');
+      return null;
+    }
+    return isFresh;
+  }, [blueprint.flushSave, blueprint.flash, blueprint.modelRef, blueprint.refreshSources, blurInspector, documents.getEditSequence, documents.getSnapshot, documents.saveAll]);
 
   const saveActive = useCallback(async () => {
-    if (active) await saveFile(active);
-  }, [active, saveFile]);
+    blurInspector();
+    if (showBlueprint) await blueprint.flushSave();
+    else if (active) await saveFile(active);
+  }, [active, blueprint.flushSave, blurInspector, saveFile, showBlueprint]);
 
   const saveAll = useCallback(async () => {
-    for (const t of tabs) {
-      if (drafts[t]?.dirty) await saveFile(t);
-    }
-  }, [tabs, drafts, saveFile]);
+    blurInspector();
+    await documents.saveAll();
+    await blueprint.flushSave();
+  }, [blueprint.flushSave, blurInspector, documents.saveAll]);
+
+  useEffect(() => registerLeaveGuard(async () => {
+    const fresh = await prepareCommand();
+    return !!fresh && fresh();
+  }), [prepareCommand, registerLeaveGuard]);
+
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!blueprint.dirty && !blueprint.saving && !conflict && !Object.values(drafts).some((draft) => draft.dirty)) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [blueprint.dirty, blueprint.saving, conflict, drafts]);
 
   const closeTab = useCallback((name: string) => {
     const draft = drafts[name];
     if (draft?.dirty && !window.confirm(`${name} 有未保存的修改，确定关闭吗？`)) return;
-    const idx = tabs.indexOf(name);
-    const next = tabs.filter((n) => n !== name);
-    setTabs(next);
-    if (active === name) {
-      setActive(next[Math.min(idx, next.length - 1)] ?? null);
-      setCursor({ line: 1, col: 1 });
-    }
-    setDrafts((all) => {
-      if (!(name in all)) return all;
-      const rest = { ...all };
-      delete rest[name];
-      return rest;
-    });
-  }, [drafts, tabs, active]);
+    const wasActive = active === name;
+    documents.close(name);
+    if (wasActive) setCursor({ line: 1, col: 1 });
+  }, [active, documents, drafts]);
 
   const createFile = useCallback(() => {
     const name = newName.trim();
@@ -265,86 +332,76 @@ export default function Editor({ project }: { project: Opened }) {
       log(`新建文件失败：${name || '（空）'}。格式应为 src/ 或 board/ 下的 .c/.h，例如 src/app.c`, true);
       return;
     }
-    if (tabs.includes(name)) { setActive(name); setNewName(''); setNewing(false); return; }
-    setDrafts((all) => ({ ...all, [name]: { content: DEFAULT_NEW[name.endsWith('.c') ? '.c' : '.h'], rev: '', dirty: true } }));
-    setTabs((all) => [...all, name]);
-    setActive(name);
+    documents.create(name, DEFAULT_NEW[name.endsWith('.c') ? '.c' : '.h']);
     setCursor({ line: 1, col: 1 });
     setNewName('');
     setNewing(false);
-  }, [newName, tabs, log]);
+  }, [documents, log, newName]);
 
-  /** v2 生成走蓝图页的“预览 → 显式提交”；v1 只能先迁移。 */
   const generateNow = useCallback(() => {
-    setView('blueprint');
-    setPanel(null);
-    log('请在“蓝图 v2”中先预览，再显式提交生成。');
-  }, [log]);
+    setSideView('tools');
+    setSidebarOpen(true);
+  }, []);
 
-  /** 构建：cmake 子进程，日志经事件流实时进输出面板。 */
-  const runBuild = useCallback(async () => {
-    setPanel((cur) => cur ?? 'output');
+  const commandPendingRef = useRef(false);
+  const [preparingCommand, setPreparingCommand] = useState(false);
+  const runManual = useCallback(async (command: 'check' | 'preview' | 'commit' | 'build') => {
+    if (commandPendingRef.current || buildRunning || blueprint.busy) return;
+    commandPendingRef.current = true;
+    setPreparingCommand(true);
     try {
-      const report = await call<BuildDoctor>('build.doctor', { path: project.path });
-      const interesting = report.checks.filter((item) => item.status === 'error' || item.status === 'warning');
-      log(`构建体检：${report.platform.kind}/${report.platform.backend} · ${report.ok ? '无阻塞' : '存在阻塞'}`);
-      for (const item of interesting.slice(0, 12)) {
-        log(`${item.id}：${item.message}${item.hint ? `（${item.hint}）` : ''}`, item.status === 'error');
+      const fresh = await prepareCommand();
+      if (!fresh || !fresh()) return;
+      if (command === 'check') await blueprint.runCheck();
+      else if (command === 'preview') await blueprint.runPreview();
+      else if (command === 'commit') {
+        const result = await blueprint.runCommit();
+        if (result?.ok) setGenerated(result.generated ?? result.files.map((file) => file.name));
+      } else {
+        setPanel((current) => current ?? 'output');
+        await buildSession.run(fresh);
       }
-      if (!report.ok) return;
-      if (report.platform.backend !== 'host_cmake') {
-        log(`该工程由 ${report.platform.backend === 'keil' ? 'Keil' : '外部工具链'} 构建；Studio 只做只读预检。`, true);
-        return;
-      }
-      const started = await call<{ session: string }>('build.run', { path: project.path });
-      // build.start 通常先到；若事件尚未到达，用响应里的 session 作为后续过滤依据。
-      if (!buildSessionRef.current) buildSessionRef.current = started.session;
-    } catch (e) {
-      log(`构建启动失败：${(e as Error).message}`, true);
-      setPanel('output');
+    } finally {
+      commandPendingRef.current = false;
+      setPreparingCommand(false);
     }
-  }, [project.path, log]);
+  }, [blueprint.busy, blueprint.runCheck, blueprint.runCommit, blueprint.runPreview, buildRunning, buildSession.run, prepareCommand]);
+  const runBuild = useCallback(() => { void runManual('build'); }, [runManual]);
 
-  // 构建事件流 → 输出面板（开发桥 SSE 与 Electron IPC 都会转发到这里）
-  useEffect(() => onEvent((ev) => {
-    if (ev.event === 'build.start') {
-      if (!sameProjectPath(ev.path, project.path)) return;
-      buildSessionRef.current = typeof ev.session === 'string' ? ev.session : null;
-      setBuildDiagnostics([]);
-      log('构建开始…');
-      return;
-    }
-    if (ev.event === 'build.log' || ev.event === 'build.stage' || ev.event === 'build.diagnostics' || ev.event === 'build.done') {
-      if (!buildSessionRef.current || ev.session !== buildSessionRef.current) return;
-    }
-    if (ev.event === 'build.log') {
-      setOutput((lines) => [...lines, { at: Date.now(), text: String(ev.text ?? '') }].slice(-200));
-    } else if (ev.event === 'build.stage') {
-      if (ev.stage) log(`构建阶段：${String(ev.stage)}`);
-    } else if (ev.event === 'build.diagnostics') {
-      const items = Array.isArray(ev.diagnostics) ? (ev.diagnostics as BuildDiagnostic[]) : [];
-      setBuildDiagnostics(items.map(buildToEditorDiagnostic));
-      const summary = (ev.summary ?? {}) as { errors?: number; warnings?: number };
-      if (items.length) log(`构建诊断：${summary.errors ?? 0} error / ${summary.warnings ?? 0} warning`, (summary.errors ?? 0) > 0);
-    } else if (ev.event === 'build.done') {
-      const items = Array.isArray(ev.diagnostics) ? (ev.diagnostics as BuildDiagnostic[]) : [];
-      if (items.length) setBuildDiagnostics(items.map(buildToEditorDiagnostic));
-      const duration = typeof ev.duration_ms === 'number' ? `（${ev.duration_ms} ms）` : '';
-      log(String(ev.code) === '0' || ev.ok ? `构建成功${duration}。` : `构建失败（exit ${ev.code}）${duration}。`, !ev.ok);
-      buildSessionRef.current = null;
-    } else if (ev.event === 'index.start' && sameProjectPath(ev.path, project.path)) log('源码索引更新中…');
-    else if (ev.event === 'index.updated' && sameProjectPath(ev.path, project.path)) {
-      log(`源码索引已更新：${String(ev.files ?? 0)} 个文件。`);
-      void reload().then(() => setCheckToken((value) => value + 1));
-    } else if (ev.event === 'index.error' && sameProjectPath(ev.path, project.path)) {
-      log(`源码索引失败：${String(ev.message ?? '未知错误')}`, true);
-    }
-  }), [log, project.path, reload]);
+  const showLibrary = useCallback(() => {
+    setSideView('blueprint');
+    setSidebarOpen(true);
+  }, []);
+  const navigateNode = useCallback((id: string) => {
+    setView('blueprint');
+    setCanvasFocus({ nodeId: id, token: ++canvasFocusRef.current });
+  }, []);
+  const createNode = useCallback((type: string) => {
+    const model = blueprint.modelRef.current;
+    const spec = componentTypes.find((item) => item.type === type);
+    const result = prepareComponentInsert(model, graphId, type, spec);
+    if ('error' in result) { blueprint.flash(result.error); return; }
+    void blueprint.applyOperations([{
+      op: 'insert_component',
+      id: result.id,
+      type,
+      ...(graphId ? { parent: graphId } : {}),
+    }]).then((saved) => {
+      if (saved) navigateNode(result.id);
+    });
+  }, [blueprint.applyOperations, blueprint.flash, blueprint.modelRef, componentTypes, graphId, navigateNode]);
+  const enterModule = useCallback((id: string) => {
+    setCanvasFocus(null);
+    setGraphId(id || undefined);
+    setView('blueprint');
+  }, []);
 
   const stepProblem = useCallback((dir: 1 | -1) => {
-    const list = problems.filter((d) => d.file);
+    const list = problems.filter((d) => d.file || d.nodeId || d.linkId);
     if (!list.length) return;
-    problemIdxRef.current = (problemIdxRef.current + dir + list.length) % list.length;
+    problemIdxRef.current = problemIdxRef.current < 0
+      ? (dir === 1 ? 0 : list.length - 1)
+      : (problemIdxRef.current + dir + list.length) % list.length;
     void jumpTo(list[problemIdxRef.current]);
   }, [problems, jumpTo]);
 
@@ -354,10 +411,10 @@ export default function Editor({ project }: { project: Opened }) {
     setCursor({ line, col: 1 });
   }, [active]);
 
-  const hasProblems = problems.some((d) => d.file);
+  const hasProblems = problems.some((d) => d.file || d.nodeId || d.linkId);
 
   /** 活动栏行为照 VS Code：点非活动图标切换视图，点活动图标收起/展开侧栏。 */
-  const toggleSide = useCallback((view: 'explorer' | 'search') => {
+  const toggleSide = useCallback((view: 'explorer' | 'search' | 'blueprint' | 'tools' | 'components') => {
     if (sideView === view && sidebarOpen) setSidebarOpen(false);
     else { setSideView(view); setSidebarOpen(true); }
   }, [sideView, sidebarOpen]);
@@ -377,8 +434,17 @@ export default function Editor({ project }: { project: Opened }) {
     const onDown = (e: MouseEvent) => {
       if (!gearRef.current?.contains(e.target as Node)) setGearOpen(false);
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setGearOpen(false);
+      gearRef.current?.querySelector<HTMLElement>('button')?.focus();
+    };
     document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
   }, [gearOpen]);
 
   useEffect(() => {
@@ -394,15 +460,15 @@ export default function Editor({ project }: { project: Opened }) {
       }
       if (mod && !e.shiftKey && !e.altKey) {
         const k = e.key.toLowerCase();
-        if (k === 's') { e.preventDefault(); if (!showBlueprint) void saveActive(); return; }
+        if (k === 's') { e.preventDefault(); void saveActive(); return; }
         if (k === 'w') { e.preventDefault(); if (view !== 'editor') setView('editor'); else if (active) closeTab(active); return; }
         if (k === 'b') { e.preventDefault(); setSidebarOpen((v) => !v); return; }
-        if (k === 'p') { e.preventDefault(); setQuick('files'); return; }
+        if (k === 'p') { e.preventDefault(); openQuick('files'); return; }
         // Ctrl+G 在编辑器内聚焦时交给 Monaco 自带的转到行
         if (k === 'g') {
           if (document.activeElement?.closest?.('.monaco-editor')) return;
           e.preventDefault();
-          setQuick('goto');
+          openQuick('goto');
           return;
         }
         if (k === 'n') { e.preventDefault(); setNewing(true); return; }
@@ -413,7 +479,7 @@ export default function Editor({ project }: { project: Opened }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [saveActive, closeTab, active, stepProblem, openSearch, runBuild, view]);
+  }, [saveActive, closeTab, active, stepProblem, openSearch, openQuick, runBuild, view]);
 
   const tree = useMemo(() => buildTree(['efw.json', ...files], directories), [files, directories]);
   const counts = useMemo(() => ({
@@ -443,8 +509,8 @@ export default function Editor({ project }: { project: Opened }) {
       { sep: true },
       { label: '打开项目…', run: () => closeProject() },
       { sep: true },
-      { label: '保存', kb: 'Ctrl+S', run: () => void saveActive(), disabled: !active },
-      { label: '全部保存', run: () => void saveAll(), disabled: !hasDirty },
+      { label: '保存', kb: 'Ctrl+S', run: () => void saveActive(), disabled: !showBlueprint && !active },
+      { label: '全部保存', run: () => void saveAll(), disabled: !hasDirty && !blueprint.dirty },
       { sep: true },
       { label: '关闭编辑器', kb: 'Ctrl+W', run: () => { if (active) closeTab(active); }, disabled: !active },
     ] },
@@ -483,15 +549,15 @@ export default function Editor({ project }: { project: Opened }) {
       } },
     ] },
     { label: '转到', items: [
-      { label: '转到文件...', kb: 'Ctrl+P', run: () => setQuick('files') },
-      { label: '转到行/列...', kb: 'Ctrl+G', run: () => setQuick('goto'), disabled: !active },
+      { label: '转到文件...', kb: 'Ctrl+P', run: () => openQuick('files') },
+      { label: '转到行/列...', kb: 'Ctrl+G', run: () => openQuick('goto'), disabled: !active },
       { sep: true },
       { label: '下一个问题', kb: 'F8', run: () => stepProblem(1), disabled: !hasProblems },
       { label: '上一个问题', kb: 'Shift+F8', run: () => stepProblem(-1), disabled: !hasProblems },
     ] },
     { label: '运行', items: [
-      { label: '生成 generated/', run: () => void generateNow() },
-      { label: '配置并构建（CMake）', kb: 'F7', run: () => void runBuild(), disabled: project.platform?.kind === 'stm32' },
+      { label: '打开生成工具', run: () => void generateNow() },
+      { label: '构建', kb: 'F7', run: () => void runBuild() },
       { sep: true },
       { label: '启动调试', kb: 'F5', disabled: true },
       { label: '无调试运行', kb: 'Ctrl+F5', disabled: true },
@@ -531,7 +597,7 @@ export default function Editor({ project }: { project: Opened }) {
   });
 
   return (
-    <div className="shell" data-id="editor">
+    <EditorShell>
       <header className="titlebar">
         <MenuBar menus={menus} />
         <div className="command-center" title={project.path}>
@@ -545,13 +611,16 @@ export default function Editor({ project }: { project: Opened }) {
 
       <div className={`body ${sidebarOpen ? '' : 'no-side'}`}>
         <nav className="activitybar" aria-label="活动栏">
+          <button className={`act ${sideView === 'blueprint' ? 'active' : ''}`} title="蓝图组件与工程树"
+            aria-label="蓝图组件与工程树" data-id="act-blueprint" onClick={() => toggleSide('blueprint')}><DiagramIcon size={24} /></button>
           <button className={`act ${sideView === 'explorer' ? 'active' : ''}`} title="资源管理器"
             aria-label="资源管理器" data-id="act-explorer" onClick={() => toggleSide('explorer')}><FilesIcon size={24} /></button>
           <button className={`act ${sideView === 'search' ? 'active' : ''}`} title="搜索"
             aria-label="搜索" data-id="act-search" onClick={() => toggleSide('search')}><SearchIcon size={24} /></button>
-          <button className="act" title="源代码管理（尚未实现）"><SourceControlIcon size={24} /></button>
-          <button className="act" title="运行和调试（尚未实现）"><DebugRunIcon size={24} /></button>
-          <button className="act" title="扩展（尚未实现）"><ExtensionsIcon size={24} /></button>
+          <button className={`act ${sideView === 'tools' ? 'active' : ''}`} title="检查与构建"
+            aria-label="检查与构建" data-id="act-tools" onClick={() => toggleSide('tools')}><DebugRunIcon size={24} /></button>
+          <button className={`act ${sideView === 'components' ? 'active' : ''}`} title="组件工坊"
+            aria-label="组件工坊" data-id="act-components" onClick={() => toggleSide('components')}><ExtensionsIcon size={24} /></button>
           <span className="spacer" />
           <span className="gear-wrap" ref={gearRef}>
             <button className={`act ${gearOpen ? 'active' : ''}`} title="管理" aria-label="管理"
@@ -576,6 +645,18 @@ export default function Editor({ project }: { project: Opened }) {
         <aside ref={sideRef} tabIndex={-1} className="sidebar" aria-label="侧边栏" hidden={!sidebarOpen}>
           {sideView === 'search' ? (
             <SearchView projectPath={project.path} autoFocus onJump={(f, l, c) => void revealInFile(f, l, c)} />
+          ) : sideView === 'blueprint' ? (
+            <BlueprintSidebar model={blueprint.model} graphId={graphId} types={componentTypes} onCreate={createNode}
+              onNavigate={navigateNode} onEnterModule={enterModule} />
+          ) : sideView === 'tools' ? (
+            <BlueprintTools path={project.path} blueprint={blueprint} buildRunning={buildRunning || preparingCommand}
+              artifacts={buildArtifacts} artifactError={buildArtifactError} audit={buildAudit}
+              releaseEligible={buildReleaseEligible} target={target} targetLoading={targetLoading}
+              targetError={targetError} onRefreshTarget={() => void refreshTarget()}
+              onCheck={() => void runManual('check')} onPreview={() => void runManual('preview')}
+              onCommit={() => void runManual('commit')} onBuild={runBuild} />
+          ) : sideView === 'components' ? (
+            <ComponentWorkshop path={project.path} onChanged={applyCatalog} />
           ) : (
             <>
           <div className="section-header">
@@ -622,57 +703,48 @@ export default function Editor({ project }: { project: Opened }) {
         </aside>
 
         <section className="editor-area">
-          <div className="tabsbar">
-            <div className="tabs" role="tablist">
-              <div role="tab" aria-selected={view !== 'editor'}
-                className={`tab pinned ${view !== 'editor' ? 'active' : ''}`}
-                data-id="tab-blueprint" title="蓝图 v2（resolved 端口 + layout 坐标）"
-                 onClick={openCanvas}>
-                <span className="glyph"><DiagramIcon size={14} /></span>
-                <span className="tname">蓝图 v2</span>
-              </div>
-              {tabs.map((t) => (
-                <div key={t} role="tab" aria-selected={view === 'editor' && t === active}
-                  className={`tab ${view === 'editor' && t === active ? 'active' : ''} ${drafts[t]?.dirty ? 'dirty' : ''}`}
-                  onClick={() => { setActive(t); setView('editor'); setCursor({ line: 1, col: 1 }); }}>
-                  <span className="glyph">{fileGlyph(t, 14)}</span>
-                  <span className="tname">{t.split('/').pop()}</span>
-                  {drafts[t]?.dirty && <span className="dirty-dot" aria-label="未保存" />}
-                  <button className="close" aria-label={`关闭 ${t}`} onClick={(e) => { e.stopPropagation(); closeTab(t); }}><CloseIcon size={13} /></button>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="breadcrumbs">
-            {crumbs.map((c, i) => (
-              <span key={i} className="crumb">
-                {i > 0 && <span className="sep"><ChevronRightIcon size={11} /></span>}
-                {i === crumbs.length - 1 && <span className="glyph">{fileGlyph(c, 13)}</span>}
-                {c}
-              </span>
-            ))}
-          </div>
+          <DocumentTabs
+            view={view}
+            tabs={tabs}
+            active={active}
+            drafts={drafts}
+            onBlueprint={openCanvas}
+            onSelect={(name) => { documents.activate(name); setView('editor'); setCursor({ line: 1, col: 1 }); }}
+            onClose={closeTab}
+          />
+          <EditorBreadcrumbs crumbs={crumbs} />
 
           <div className="monaco-wrap">
+            {conflict && (
+              <div className="source-conflict" role="alert" data-id="source-conflict">
+                <span>
+                  <strong>{conflict.name}</strong> 在磁盘上已被修改：{conflict.message}
+                </span>
+                <span className="source-conflict-actions">
+                  <button className="btn" data-id="source-conflict-reload" onClick={() => void documents.reloadConflict()}>
+                    重新载入磁盘版本
+                  </button>
+                  <button className="btn" data-id="source-conflict-dismiss" onClick={documents.dismissConflict}>
+                    保留本地草稿
+                  </button>
+                </span>
+              </div>
+            )}
+            <div className="editor-view">
             {showBlueprint ? (
               <V2PlanPanel
                 path={project.path}
-                model={v2Model}
-                layout={v2Layout}
-                modelRevision={v2Revisions.model}
-                layoutRevision={v2Revisions.layout}
+                blueprint={blueprint}
                 functions={functionCards}
-                layoutError={project.layout_error}
-                layoutWarnings={project.layout_warnings}
-                refreshToken={checkToken}
-                onDiagnostics={emitDiagnostics}
-                onSaved={(next) => {
-                  setV2Model(next.model);
-                  setV2Layout(next.layout);
-                  setV2Revisions({ model: next.modelRevision, layout: next.layoutRevision });
-                }}
-                onGenerated={(list) => { setGenerated(list); setFiles((all) => all); }}
+                files={project.files}
+                types={componentTypes}
+                resolved={blueprint.editorResolved}
+                diagnostics={blueprintDiagnostics}
+                graphId={graphId}
+                onGraphChange={setGraphId}
+                onShowLibrary={showLibrary}
+                focusTarget={canvasFocus}
+                onFocusHandled={onCanvasFocusHandled}
               />
             ) : active && drafts[active] ? (
               <SourceEditor
@@ -680,7 +752,7 @@ export default function Editor({ project }: { project: Opened }) {
                 path={active}
                 language={languageFor(active)}
                 value={drafts[active].content}
-                readOnly={active.startsWith('generated/')}
+                readOnly={isReadOnlyDocument(active)}
                 onCursor={setCursor}
                 markers={activeMarkers}
                 jump={jump && jump.file === active ? { line: jump.line, col: jump.col, token: jump.token } : null}
@@ -690,47 +762,24 @@ export default function Editor({ project }: { project: Opened }) {
             ) : (
               <div className="empty">在资源管理器中打开一个文件，或点上方 <NewFileIcon size={13} /> 新建 .c / .h 文件。</div>
             )}
+            </div>
           </div>
 
-          <div className="panel">
-            <div className="panel-head">
-              <button className={`panel-tab ${panel === 'problems' ? 'active' : ''}`} data-id="tab-problems"
-                onClick={() => setPanel(panel === 'problems' ? null : 'problems')}>
-                问题{problems.length ? <span data-id="problems-count">{problems.length}</span> : null}
-              </button>
-              <button className={`panel-tab ${panel === 'output' ? 'active' : ''}`} data-id="tab-output"
-                onClick={() => setPanel(panel === 'output' ? null : 'output')}>输出</button>
-              <span className="right">
-                <button title="收起面板" aria-label="收起面板" data-id="panel-close" onClick={() => setPanel(null)}><ChevronDownIcon size={15} /></button>
-              </span>
-            </div>
-            {panel === 'problems' && (
-              <div className="panel-body" data-id="problems-body">
-                {problems.length === 0
-                  ? <p className="empty-hint">没有问题。蓝图检查通过。</p>
-                  : problems.map((d, i) => (
-                      <div key={i} className={`diag-row ${d.level} ${d.file ? 'clickable' : ''}`} title={d.hint}
-                        data-id={d.file ? `problem-${i}` : undefined}
-                        onClick={() => void jumpTo(d)}>
-                        <span className="lvl">{d.level === 'error' ? <ErrorIcon size={14} /> : d.level === 'warn' ? <WarningIcon size={14} /> : 'ℹ'}</span>
-                        <span className="msg">{d.message}</span>
-                        <span className="at">{d.at}</span>
-                      </div>
-                    ))}
-              </div>
-            )}
-            {panel === 'output' && (
-              <div className="panel-body" data-id="output-body">
-                {output.length === 0
-                  ? <p className="empty-hint">暂无输出。</p>
-                  : output.map((l, i) => (
-                    <div key={i} className={`out-line ${l.error ? 'error' : ''}`}>
-                      <span className="ts">{new Date(l.at).toLocaleTimeString('zh-CN', { hour12: false })}</span>{l.text}
-                    </div>
-                  ))}
-              </div>
-            )}
-          </div>
+          <BottomPanel
+            panel={panel}
+            problems={problems}
+            output={output}
+            checkStatus={blueprint.busy ? '检查处理中' : blueprint.checkStale ? '上次结果已过期' : !blueprint.checked ? '未检查' : blueprint.checked.ok ? '检查通过' : `检查未通过 · ${counts.errors} 错误 · ${counts.warns} 警告`}
+            saveStatus={blueprint.saveError ? '未保存 · 保存失败' : blueprint.saving ? '后台保存中' : blueprint.dirty ? '待保存' : '已保存'}
+            saveError={blueprint.saveError}
+            message={blueprint.saveError || blueprint.resolveError || blueprint.message}
+            onRetrySave={() => void blueprint.persist({ model: blueprint.modelRef.current, layout: blueprint.layoutRef.current })}
+            layoutWarning={project.layout_error ? `${project.layout_error.code}：${project.layout_error.message}`
+              : project.layout_warnings?.map((warning) => typeof warning === 'string' ? warning : warning.message).join('；')}
+            onToggle={(next) => setPanel(panel === next ? null : next)}
+            onClose={() => setPanel(null)}
+            onJump={(diagnostic) => void jumpTo(diagnostic)}
+          />
         </section>
       </div>
 
@@ -740,6 +789,11 @@ export default function Editor({ project }: { project: Opened }) {
           <WarningIcon size={13} /> {counts.warns}
         </span>
         <span className="right">
+          {buildRunning && (
+            <span className="sb-item" data-id="status-build">
+              构建中 · {buildStage ?? '准备'} · {buildElapsed}
+            </span>
+          )}
           {view !== 'editor' && <span className="sb-item id" data-id="status-file">蓝图 v2</span>}
           {view === 'editor' && active && <span className="sb-item id" data-id="status-file">{drafts[active]?.dirty ? `${active} ●` : active}</span>}
           {view === 'editor' && active && <span className="sb-item">行 {cursor.line}，列 {cursor.col}</span>}
@@ -752,8 +806,8 @@ export default function Editor({ project }: { project: Opened }) {
 
       {quick && (
         <QuickOpen mode={quick} files={[...files, ...generated]} projectName={project.name}
-          onOpenFile={(f) => void openFile(f)} onGotoLine={gotoLine} onClose={() => setQuick(null)} />
+          onOpenFile={(f) => void openFile(f)} onGotoLine={gotoLine} onClose={closeQuick} />
       )}
-    </div>
+    </EditorShell>
   );
 }

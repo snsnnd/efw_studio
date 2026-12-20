@@ -1,0 +1,166 @@
+{
+  "decls": [],
+  "defs": [
+    {
+      "name": "LineActive",
+      "ret": "uint8_t",
+      "value_type": "u8",
+      "params": [
+        "GPIO_TypeDef*",
+        "uint16_t"
+      ],
+      "param_specs": [
+        {
+          "name": "arg0",
+          "type": "GPIO_TypeDef*",
+          "value_type": "unknown"
+        },
+        {
+          "name": "pin",
+          "type": "uint16_t",
+          "value_type": "u16"
+        }
+      ],
+      "kind": "def",
+      "line": 9,
+      "file": "Core/Src/line_follower.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "LineVisible",
+      "ret": "uint8_t",
+      "value_type": "u8",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 14,
+      "file": "Core/Src/line_follower.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "MotorSet",
+      "ret": "void",
+      "value_type": "void",
+      "params": [
+        "int16_t",
+        "int16_t"
+      ],
+      "param_specs": [
+        {
+          "name": "left",
+          "type": "int16_t",
+          "value_type": "i16"
+        },
+        {
+          "name": "right",
+          "type": "int16_t",
+          "value_type": "i16"
+        }
+      ],
+      "kind": "def",
+      "line": 25,
+      "file": "Core/Src/line_follower.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "LineFollower_EfwInit",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 60,
+      "efw": {
+        "function": {
+          "type": "system.action",
+          "label": "启动时初始化电机"
+        },
+        "properties": [],
+        "exposed": true,
+        "line": 59
+      },
+      "file": "Core/Src/line_follower.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "LineFollower_EfwUpdate",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 70,
+      "efw": {
+        "function": {
+          "type": "control.line",
+          "label": "看见线直行，丢线停车"
+        },
+        "properties": [],
+        "exposed": true,
+        "line": 69
+      },
+      "file": "Core/Src/line_follower.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "Motor_EfwApply",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 82,
+      "efw": {
+        "function": {
+          "type": "actuator.motor",
+          "label": "输出左右轮 PWM"
+        },
+        "properties": [],
+        "exposed": true,
+        "line": 81
+      },
+      "file": "Core/Src/line_follower.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "LineFollower_EfwStop",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 88,
+      "efw": {
+        "function": {
+          "type": "system.action",
+          "label": "安全停车"
+        },
+        "properties": [],
+        "exposed": true,
+        "line": 87
+      },
+      "file": "Core/Src/line_follower.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    },
+    {
+      "name": "Motor_EfwStop",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 95,
+      "file": "Core/Src/line_follower.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    }
+  ],
+  "types": []
+}

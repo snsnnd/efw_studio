@@ -5,13 +5,39 @@
   "label": "条件分支",
   "category": "处理逻辑",
   "inputs": [
-    { "name": "run", "channel": "event", "value_type": "void", "label": "判断" },
-    { "name": "condition", "channel": "data", "value_type": "bool", "label": "条件", "required": true }
+    {
+      "name": "run",
+      "channel": "event",
+      "value_type": "void",
+      "label": "判断",
+      "description": "收到事件令牌时判断条件。"
+    },
+    {
+      "name": "condition",
+      "channel": "data",
+      "value_type": "bool",
+      "label": "条件",
+      "required": true,
+      "description": "布尔条件；为 true 走“是”，否则走“否”。"
+    }
   ],
   "outputs": [
-    { "name": "true", "channel": "event", "value_type": "void", "label": "是" },
-    { "name": "false", "channel": "event", "value_type": "void", "label": "否" }
+    {
+      "name": "true",
+      "channel": "event",
+      "value_type": "void",
+      "label": "是",
+      "description": "条件成立时发出。"
+    },
+    {
+      "name": "false",
+      "channel": "event",
+      "value_type": "void",
+      "label": "否",
+      "description": "条件不成立时发出。"
+    }
   ],
   "props": [],
-  "port_policy": "fixed"
+  "port_policy": "fixed",
+  "description": "根据布尔条件把事件分到“是/否”两条互斥路径。"
 }

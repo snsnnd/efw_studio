@@ -183,7 +183,6 @@
     "bindings": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["run"],
       "properties": {
         "init": { "$ref": "#/$defs/functionBinding" },
         "run": { "$ref": "#/$defs/functionBinding" },
@@ -305,51 +304,17 @@
         },
         {
           "if": {
-            "properties": {
-              "type": {
-                "anyOf": [
-                  { "$ref": "#/$defs/nonAdapterType" },
-                  { "type": "string", "pattern": "^hal\\." }
-                ]
-              }
-            }
+            "properties": { "type": { "const": "module" } }
           },
           "then": {
             "properties": {
               "ports": false,
               "bindings": false,
               "context": false,
-              "tuning": false
+              "tuning": false,
+              "hooks": false
             }
           }
-        },
-        {
-          "if": {
-            "properties": { "type": { "not": { "$ref": "#/$defs/nonAdapterType" } } }
-          },
-          "then": {
-            "required": ["bindings"],
-            "properties": {
-              "bindings": { "required": ["run"] }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "not": {
-                  "enum": [
-                    "system.action",
-                    "sensor.custom",
-                    "processor.custom",
-                    "actuator.custom"
-                  ]
-                }
-              }
-            }
-          },
-          "then": { "properties": { "ports": false } }
         },
         {
           "if": {
@@ -372,6 +337,7 @@
         "event.subscriber",
         "control.pid",
         "filter.lowpass",
+        "filter.moving_average",
         "math.clamp",
         "math.ramp",
         "math.convert"
@@ -433,7 +399,7 @@
       "additionalProperties": false,
       "required": ["kind", "profile"],
       "properties": {
-        "kind": { "enum": ["host", "stm32"] },
+        "kind": { "$ref": "#/$defs/id" },
         "profile": { "$ref": "#/$defs/id" },
         "generator": { "type": "string", "maxLength": 64 },
         "ioc": {
@@ -459,7 +425,9 @@
           "type": "array",
           "maxItems": 64,
           "items": { "$ref": "#/$defs/relativePath" }
-        }
+        },
+        "project_dir": { "$ref": "#/$defs/relativePath" },
+        "external_project": { "type": "boolean" }
       }
     },
     "build": {
@@ -467,9 +435,10 @@
       "additionalProperties": false,
       "required": ["backend", "compiler_id", "configuration"],
       "properties": {
-        "backend": { "enum": ["host_cmake", "keil"] },
+        "backend": { "$ref": "#/$defs/id" },
         "compiler_id": { "$ref": "#/$defs/id" },
         "configuration": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "variant": { "type": "string", "enum": ["release", "lcd_diag", "watchdog_test", "litetune_diag"] },
         "defines": {
           "type": "object",
           "additionalProperties": { "type": "string" }

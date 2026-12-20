@@ -6,17 +6,22 @@
  */
 
 /**
- * 组件描述符 v1（component_registry/** /*.json）。声明契约，不保存项目函数名，也不注入可执行代码。
+ * 组件描述符 v1（component_registry/** /*.json）。声明契约与受控实现入口，不注入可执行代码。
  */
 export type ComponentDescriptor = {
   version: 1;
   id: string;
   role: "structural" | "primitive" | "adapter" | "preset" | "native" | "algorithm";
   label: string;
+  description?: string;
   category?: string;
   extends?: string;
   native?: string;
   implementation?: string;
+  /**
+   * 引用受信任的 EFW 实现；仅工程组件可使用此字段
+   */
+  implementation_ref?: string;
   /**
    * @maxItems 17
    */
@@ -337,13 +342,51 @@ export type ComponentDescriptor = {
   props: PropDescriptor[];
   port_policy: "instance_data" | "fixed";
   binding_contract?: BindingContract;
+  execution?: Execution;
+  resource_binding?: ResourceBinding;
 };
 export type Id = string;
 export type DataType = ("bool" | "i8" | "u8" | "i16" | "u16" | "i32" | "u32" | "f32") | string;
+export type ProjectPath = string;
+export type ExecutionEntrypoint =
+  | string
+  | {
+      function: string;
+      /**
+       * @maxItems 32
+       */
+      args: {
+        param: number;
+        source:
+          | {
+              kind: "context";
+            }
+          | {
+              kind: "prop" | "port";
+              name: Id;
+            }
+          | {
+              kind: "output";
+              port: Id;
+            };
+      }[];
+      returns:
+        | {
+            kind: "void";
+          }
+        | {
+            kind: "status";
+          }
+        | {
+            kind: "value";
+            port: Id;
+          };
+    };
 
 export interface DescriptorPort {
   name: Id;
   label?: string;
+  description?: string;
   channel: "event" | "data";
   value_type: DataType | "void";
   required?: boolean;
@@ -381,4 +424,28 @@ export interface BindingContract {
    */
   stop_returns?: ["void" | "status", ...("void" | "status")[]];
   max_params?: number;
+}
+export interface Execution {
+  kind: "project_c";
+  abi: "efw.binding.v1";
+  /**
+   * @minItems 1
+   * @maxItems 32
+   */
+  sources: [ProjectPath, ...ProjectPath[]];
+  /**
+   * @maxItems 32
+   */
+  headers?: ProjectPath[];
+  entrypoints: {
+    init?: ExecutionEntrypoint;
+    run: ExecutionEntrypoint;
+    stop?: ExecutionEntrypoint;
+  };
+}
+export interface ResourceBinding {
+  capability: string;
+  abi: "efw.hal.v1";
+  activation: "tick" | "event";
+  resource_kind: "gpio_input" | "gpio_output" | "gpio_interrupt";
 }

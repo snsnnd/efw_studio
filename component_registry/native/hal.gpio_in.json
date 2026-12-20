@@ -5,12 +5,62 @@
   "label": "GPIO 输入",
   "category": "输入设备",
   "native": "stm32.hal.gpio_in",
+  "resource_binding": {
+    "capability": "efw.hal.gpio_input",
+    "abi": "efw.hal.v1",
+    "activation": "tick",
+    "resource_kind": "gpio_input"
+  },
   "inputs": [],
-  "outputs": [{ "name": "value", "channel": "data", "value_type": "bool", "label": "电平" }],
-  "props": [
-    { "name": "port", "kind": "select", "label": "GPIO 端口", "default": "GPIOA", "options": ["GPIOA", "GPIOB", "GPIOC", "GPIOD", "GPIOE"] },
-    { "name": "pin", "kind": "number", "label": "引脚号", "default": 0, "min": 0, "max": 15, "step": 1 },
-    { "name": "active_state", "kind": "select", "label": "有效电平", "default": "reset", "options": ["reset", "set"] }
+  "outputs": [
+    {
+      "name": "value",
+      "channel": "data",
+      "value_type": "bool",
+      "label": "电平",
+      "description": "当前输入电平；true 表示有效电平。"
+    }
   ],
-  "port_policy": "fixed"
+  "props": [
+    {
+      "name": "resource",
+      "kind": "text",
+      "label": "CubeMX 资源",
+      "hint": "引用 .ioc 中的 GPIO 标签，例如 USER_BUTTON；未填写时兼容 port/pin。"
+    },
+    {
+      "name": "port",
+      "kind": "select",
+      "label": "GPIO 端口",
+      "default": "GPIOA",
+      "options": [
+        "GPIOA",
+        "GPIOB",
+        "GPIOC",
+        "GPIOD",
+        "GPIOE"
+      ]
+    },
+    {
+      "name": "pin",
+      "kind": "number",
+      "label": "引脚号",
+      "default": 0,
+      "min": 0,
+      "max": 15,
+      "step": 1
+    },
+    {
+      "name": "active_state",
+      "kind": "select",
+      "label": "有效电平",
+      "default": "reset",
+      "options": [
+        "reset",
+        "set"
+      ]
+    }
+  ],
+  "port_policy": "fixed",
+  "description": "读取一个 GPIO 数字输入电平；由生成器直接调用平台 HAL。"
 }

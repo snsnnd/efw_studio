@@ -1,0 +1,18 @@
+{
+  "decls": [],
+  "defs": [
+    {
+      "name": "efw_stm32_bsp_init",
+      "ret": "efw_status_t",
+      "value_type": "unknown",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 3,
+      "file": "Core/Src/efw_stm32_bsp.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    }
+  ],
+  "types": []
+}

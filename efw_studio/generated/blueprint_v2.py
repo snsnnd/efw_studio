@@ -89,7 +89,7 @@ class FunctionBinding(TypedDict, closed=True):
 
 class Bindings(TypedDict, closed=True):
     init: NotRequired[FunctionBinding]
-    run: FunctionBinding
+    run: NotRequired[FunctionBinding]
     stop: NotRequired[FunctionBinding]
 
 
@@ -167,6 +167,7 @@ NonAdapterType: TypeAlias = Literal[
     'event.subscriber',
     'control.pid',
     'filter.lowpass',
+    'filter.moving_average',
     'math.clamp',
     'math.ramp',
     'math.convert',
@@ -215,7 +216,7 @@ class RecordType(TypedDict, closed=True):
 
 
 class Platform(TypedDict, closed=True):
-    kind: Literal['host', 'stm32']
+    kind: Id
     profile: Id
     generator: NotRequired[str]
     ioc: NotRequired[RelativePath | None]
@@ -226,10 +227,12 @@ class Platform(TypedDict, closed=True):
     source_roots: NotRequired[list[RelativePath]]
     scan_roots: NotRequired[list[RelativePath]]
     include_roots: NotRequired[list[RelativePath]]
+    project_dir: NotRequired[RelativePath]
+    external_project: NotRequired[bool]
 
 
 class Build(TypedDict, closed=True):
-    backend: Literal['host_cmake', 'keil']
+    backend: Id
     compiler_id: Id
     configuration: str
     defines: NotRequired[dict[str, str]]

@@ -57,7 +57,7 @@ def example() -> dict:
         ],
         "initialization": {
             "module_order": ["sensing"],
-            "modules": [{"module": "sensing", "binding_order": ["output", "sensor"], "task_init": None}],
+            "modules": [{"module": "sensing", "binding_order": ["sensor", "output"], "task_init": None}],
         },
         "shutdown": ["sensing/output", "sensing/sensor"],
         "channels": [],

@@ -8,6 +8,8 @@ export interface Diagnostic {
   hint: string;
   file?: string;
   line?: number;
+  nodeId?: string;
+  linkId?: string;
 }
 export interface FunctionParam { name: string; type: string; value_type: PortValueType; context?: boolean; context_type?: string }
 export interface FunctionPropertyAccess { name: string; type: string; value_type: PortValueType; mode: 'read' | 'write' | 'read_write'; line: number }
@@ -113,12 +115,76 @@ export interface V2Diagnostic {
   reason?: string;
   subject?: string;
 }
+export interface ArtifactFacts {
+  size?: number;
+  sha256?: string;
+  path?: string;
+  [key: string]: unknown;
+}
+
+export interface ArtifactRef {
+  name: string;
+  kind: string;
+  paths: string[];
+  required: boolean;
+  format?: string;
+  role?: string;
+  metadata?: ArtifactFacts;
+}
+
+export interface TargetProviderReport {
+  ok: boolean;
+  status: string;
+  provider: string;
+  message?: string;
+  error_code?: string;
+  data?: Record<string, unknown>;
+  abi?: string;
+  version?: string;
+  operations?: string[];
+}
+
+export interface TargetInspect {
+  ok: boolean;
+  operation: 'inspect';
+  target: Record<string, unknown>;
+  backend: string;
+  providers: Record<string, Record<string, unknown>>;
+  capabilities: Record<string, unknown>;
+  resources: Record<string, unknown>;
+  toolchain: TargetProviderReport | null;
+  build: TargetProviderReport;
+  flash: TargetProviderReport;
+  debug: TargetProviderReport;
+  artifacts: ArtifactRef[];
+}
+
+export interface TargetOperationResult {
+  ok: boolean;
+  operation: 'flash' | 'debug';
+  status: string;
+  error_code?: string;
+  message?: string;
+  target?: string;
+  backend?: string;
+  provider?: string;
+  artifact?: ArtifactRef;
+  artifact_facts?: ArtifactFacts;
+  plan?: Record<string, unknown>;
+  report?: TargetProviderReport;
+}
+
 export interface BuildCheck {
   id: string;
   status: 'ok' | 'warning' | 'error' | 'skipped';
   severity: 'ok' | 'warning' | 'error' | 'skipped';
   message: string;
   hint: string;
+}
+export interface BuildProviderStatus {
+  id: string | null;
+  status: string;
+  operations?: string[];
 }
 export interface BuildDoctor {
   ok: boolean;
@@ -130,6 +196,20 @@ export interface BuildDoctor {
     target?: string | null;
     compiler?: string | null;
   };
+  target?: {
+    capabilities?: {
+      target_id: string;
+      backend: string;
+      capabilities: Array<{ id: string; abi?: string | null; version?: string | null; status: string; provider?: string | null }>;
+      operations: Array<{ operation: string; supported: boolean; status: string; provider?: string | null; reason?: string | null }>;
+    } | null;
+    providers: {
+      toolchain?: BuildProviderStatus;
+      build?: BuildProviderStatus;
+      flash?: BuildProviderStatus;
+      debug?: BuildProviderStatus;
+    };
+  } | null;
   tools: {
     cmake?: string | null;
     efw_root?: string;
@@ -150,6 +230,34 @@ export interface BuildDiagnostic {
   source: string;
   raw: string;
 }
+export interface V2PlanTask {
+  id: string;
+  module?: string;
+  config?: Record<string, unknown>;
+  entry?: string;
+  steps?: unknown[];
+  inboxes?: unknown[];
+  state_regions?: unknown[];
+  previous_captures?: unknown[];
+}
+export interface V2PlanModuleInit {
+  module: string;
+  binding_order?: string[];
+  task_init?: { id?: string; entry?: string } | null;
+}
+export interface V2Plan {
+  version?: number;
+  task_order?: string[];
+  tasks?: V2PlanTask[];
+  initialization?: {
+    module_order?: string[];
+    modules?: V2PlanModuleInit[];
+  };
+  shutdown?: string[];
+  channels?: unknown[];
+  resources?: unknown[];
+  [key: string]: unknown;
+}
 export interface V2Check {
   api_version: number;
   ok: boolean;
@@ -158,8 +266,106 @@ export interface V2Check {
   request_hash: string | null;
   diagnostics: V2Diagnostic[];
   resolved: Record<string, unknown> | null;
-  plan: { task_order?: string[]; [key: string]: unknown } | null;
+  plan: V2Plan | null;
 }
+export interface ComponentPortDescriptor {
+  name: string;
+  label?: string;
+  description?: string;
+  channel: 'event' | 'data';
+  value_type: string;
+  required?: boolean;
+}
+
+export interface ComponentPropDescriptor {
+  name: string;
+  kind: 'text' | 'number' | 'bool' | 'select';
+  label: string;
+  default?: string | number | boolean;
+  options?: string[];
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  hint?: string;
+}
+
+export interface ComponentBindingContract {
+  run_required: boolean;
+  init_optional?: boolean;
+  stop_optional?: boolean;
+  context_allowed?: boolean;
+  run_returns: string[];
+  max_params?: number;
+}
+
+export type ComponentExecutionSource =
+  | { kind: 'context' }
+  | { kind: 'prop' | 'port'; name: string }
+  | { kind: 'output'; port: string };
+export type ComponentExecutionReturns =
+  | { kind: 'void' }
+  | { kind: 'status' }
+  | { kind: 'value'; port: string };
+export interface ComponentExecutionEntrypoint {
+  function: string;
+  args: { param: number; source: ComponentExecutionSource }[];
+  returns: ComponentExecutionReturns;
+}
+export interface ComponentExecution {
+  kind: 'project_c';
+  abi: 'efw.binding.v1';
+  sources: string[];
+  headers?: string[];
+  entrypoints: {
+    init?: string | ComponentExecutionEntrypoint;
+    run: string | ComponentExecutionEntrypoint;
+    stop?: string | ComponentExecutionEntrypoint;
+  };
+}
+
+export interface ComponentResourceBinding {
+  capability: string;
+  abi: 'efw.hal.v1';
+  activation: 'tick' | 'event';
+  resource_kind: 'gpio_input' | 'gpio_output' | 'gpio_interrupt';
+}
+
+export interface ComponentDescriptor {
+  version: 1;
+  id: string;
+  role: 'adapter' | 'preset' | 'algorithm' | 'native';
+  label: string;
+  category: string;
+  description?: string;
+  extends?: string;
+  inputs: ComponentPortDescriptor[];
+  outputs: ComponentPortDescriptor[];
+  props: ComponentPropDescriptor[];
+  port_policy: 'fixed' | 'instance_data';
+  binding_contract?: ComponentBindingContract;
+  implementation_ref?: string;
+  execution?: ComponentExecution;
+  resource_binding?: ComponentResourceBinding;
+}
+
+export interface ComponentCatalogEntry extends ComponentDescriptor {
+  version: 1;
+  builtin: boolean;
+  execution_kind?: 'project_c' | 'project_binding' | 'runtime_algorithm' | 'runtime_native' | 'runtime_primitive' | 'contract_only';
+  native?: string;
+  implementation?: string;
+  revision?: string;
+}
+
+export interface ComponentCatalog {
+  components: ComponentCatalogEntry[];
+  diagnostics: V2Diagnostic[];
+  registry_hash?: string;
+  saved?: boolean;
+  deleted?: boolean;
+}
+
 export interface V2Preview {
   ok: boolean;
   token: string | null;
@@ -180,6 +386,7 @@ export interface V2Commit {
 export interface V2ResolvedPort {
   name: string;
   label?: string;
+  description?: string;
   channel: 'data' | 'event';
   value_type: string;
   required?: boolean;
@@ -190,6 +397,9 @@ export interface V2ResolvedNode {
   id: string;
   type: string;
   role?: string;
+  execution_kind?: string;
+  native?: string;
+  description?: string;
   props?: Record<string, unknown>;
   inputs?: V2ResolvedPort[];
   outputs?: V2ResolvedPort[];
@@ -221,12 +431,15 @@ export interface V2LinkCheck {
   to: V2ResolvedPort | null;
   diagnostics: V2Diagnostic[];
 }
+export interface BlueprintResolveResult {
+  api_version: number;
+  resolved: Record<string, unknown>;
+  issues: V2Diagnostic[];
+}
 export interface BlueprintSaveResult {
   saved: boolean;
   operation_id: string;
   revisions: Record<string, string>;
-  analysis: V2Check | null;
-  analysis_error?: { code: string; message: string };
   replayed?: boolean;
 }
 export interface V2ArgumentSource {

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from efw_studio.compiler.api import CompileOptions, SourceFile
 from efw_studio.compiler.registry import load_registry
-from efw_studio.compiler.resolve import resolve_model
+from efw_studio.compiler.resolve import resolve_editor, resolve_model
 from efw_studio.compiler.schema import validate_resolved_graph
 from efw_studio.source.snapshot import FieldFact, FunctionFact, RecordFact, build_index
 
@@ -46,6 +46,25 @@ def reasons(model: dict, options: CompileOptions | None = None) -> list[str]:
 
 
 class FixtureResolveTest(unittest.TestCase):
+    def test_editor_ports_match_complete_resolver(self) -> None:
+        paths = [FIXTURE, *sorted((REPO / "schemas" / "fixtures").glob("*/efw.json"))]
+        for path in paths:
+            with self.subTest(path=path.name, parent=path.parent.name):
+                model = json.loads(path.read_text(encoding="utf-8"))
+                before = copy.deepcopy(model)
+                editor = resolve_editor(model, REGISTRY).graph
+                complete = resolve(model).graph
+                nodes = {item["id"]: item for item in complete.nodes}
+                for item in editor.nodes:
+                    canonical = nodes[item["id"]]
+                    self.assertNotIn("binding_status", item)
+                    self.assertNotIn("task_id", item)
+                    for direction in ("inputs", "outputs"):
+                        ports = [{key: value for key, value in port.items() if key != "slot_id"}
+                                 for port in canonical[direction]]
+                        self.assertEqual(item[direction], ports)
+                self.assertEqual(model, before)
+
     def test_registry_is_clean(self) -> None:
         self.assertEqual(REGISTRY_DIAGNOSTICS, ())
 
@@ -89,9 +108,30 @@ class FixtureResolveTest(unittest.TestCase):
         nodes = {item["id"]: item for item in graph.nodes}
         self.assertEqual(nodes["output"]["task_id"], task["id"])
 
-    def test_graph_matches_ir_schema(self) -> None:
-        graph = resolve(fixture()).graph
-        self.assertEqual(validate_resolved_graph(graph.as_dict()), ())
+    def test_native_identity_survives_resolution(self) -> None:
+        model = {
+            "version": 2,
+            "name": "native_identity",
+            "tick_ms": 1,
+            "platform": {"kind": "host", "profile": "host_default"},
+            "components": [
+                {"id": "module", "type": "module", "source_dir": "src"},
+                {"id": "tick", "type": "task.tick", "parent": "module"},
+                {"id": "gpio", "type": "hal.gpio_in", "parent": "module"},
+            ],
+            "links": [],
+        }
+        graph = resolve(model).graph
+        gpio = next(item for item in graph.nodes if item["id"] == "gpio")
+        self.assertEqual(gpio["execution_kind"], "runtime_native")
+        self.assertEqual(gpio["native"], "stm32.hal.gpio_in")
+        self.assertEqual(gpio["resource_binding"], {
+            "capability": "efw.hal.gpio_input",
+            "abi": "efw.hal.v1",
+            "activation": "tick",
+            "resource_kind": "gpio_input",
+        })
+
 
 
 class TopicResolveTest(unittest.TestCase):

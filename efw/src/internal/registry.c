@@ -1,4 +1,4 @@
-#include "internal/registry.h"
+#include "registry.h"
 
 #include "efw/platform/platform.h"
 

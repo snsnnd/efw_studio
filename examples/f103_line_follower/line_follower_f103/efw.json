@@ -1,0 +1,376 @@
+{
+  "version": 2,
+  "name": "line_follower_f103",
+  "tick_ms": 1,
+  "platform": {
+    "kind": "stm32",
+    "profile": "stm32_default",
+    "generator": "STM32CubeMX",
+    "ioc": "line_follower_f103.ioc",
+    "keil_project": "MDK-ARM/line_follower_f103.uvprojx",
+    "device": "STM32F103C8Tx",
+    "cube_version": "6.9.0",
+    "toolchain": "MDK-ARM 5.39 / AC6 6.21",
+    "source_roots": [
+      "Core",
+      "Drivers"
+    ],
+    "scan_roots": [
+      "Core"
+    ],
+    "include_roots": [
+      "Core/Inc",
+      "Drivers/CMSIS/Device/ST/STM32F1xx/Include",
+      "Drivers/CMSIS/Include",
+      "Drivers/STM32F1xx_HAL_Driver/Inc",
+      "Drivers/STM32F1xx_HAL_Driver/Inc/Legacy"
+    ]
+  },
+  "components": [
+    {
+      "id": "sensing",
+      "type": "module",
+      "label": "循迹模块",
+      "source_dir": "Core/Src/sensing"
+    },
+    {
+      "id": "sense_boot",
+      "type": "task.init",
+      "label": "循迹模块启动",
+      "parent": "sensing"
+    },
+    {
+      "id": "sense_init",
+      "type": "system.action",
+      "label": "初始化循迹上下文",
+      "parent": "sensing",
+      "bindings": {
+        "run": {
+          "function": "LineSensor_EfwInit",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "sense_tick",
+      "type": "task.tick",
+      "label": "循迹采样 · 10ms",
+      "parent": "sensing",
+      "props": {
+        "period_ms": 10,
+        "deadline_ms": 10,
+        "budget_us": 500
+      }
+    },
+    {
+      "id": "line_sensor",
+      "type": "car.line_sensor",
+      "label": "采样六路循迹",
+      "parent": "sensing",
+      "bindings": {
+        "run": {
+          "function": "LineSensor_EfwUpdate",
+          "args": [],
+          "returns": {
+            "kind": "value",
+            "port": "mask"
+          }
+        }
+      }
+    },
+    {
+      "id": "publish_line",
+      "type": "event.publisher",
+      "label": "发布循迹掩码",
+      "parent": "sensing",
+      "props": {
+        "topic_ref": "line_topic"
+      }
+    },
+    {
+      "id": "control",
+      "type": "module",
+      "label": "控制模块",
+      "source_dir": "Core/Src/control",
+      "init_after": [
+        "sensing"
+      ]
+    },
+    {
+      "id": "boot",
+      "type": "task.init",
+      "label": "控制模块启动",
+      "parent": "control"
+    },
+    {
+      "id": "car_init",
+      "type": "system.action",
+      "label": "启动 PWM 并停车",
+      "parent": "control",
+      "bindings": {
+        "run": {
+          "function": "MotorControl_EfwInit",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "control_tick",
+      "type": "task.tick",
+      "label": "控制调度 · 10ms",
+      "parent": "control",
+      "props": {
+        "period_ms": 10,
+        "deadline_ms": 10,
+        "budget_us": 1000
+      }
+    },
+    {
+      "id": "subscribe_line",
+      "type": "event.subscriber",
+      "label": "接收循迹掩码",
+      "parent": "control",
+      "props": {
+        "topic_ref": "line_topic"
+      }
+    },
+    {
+      "id": "line_control",
+      "type": "car.line_control",
+      "label": "根据掩码计算差速",
+      "parent": "control",
+      "bindings": {
+        "run": {
+          "function": "LineControl_EfwUpdate",
+          "args": [
+            {
+              "param": 0,
+              "source": {
+                "kind": "port",
+                "name": "mask"
+              }
+            }
+          ],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "motor",
+      "type": "actuator.motor",
+      "label": "左右轮 PWM 输出",
+      "parent": "control",
+      "bindings": {
+        "run": {
+          "function": "Motor_EfwApply",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        },
+        "stop": {
+          "function": "MotorControl_EfwStop",
+          "args": [],
+          "returns": {
+            "kind": "void"
+          }
+        }
+      }
+    },
+    {
+      "id": "line_topic",
+      "type": "event.topic",
+      "label": "循迹状态话题",
+      "props": {
+        "name": "line_state",
+        "mode": "latest",
+        "payload_type": "u8"
+      }
+    }
+  ],
+  "links": [
+    {
+      "id": "connection_sense_boot_init__sense_init_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "sense_boot",
+        "port": "init"
+      },
+      "to": {
+        "node": "sense_init",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_sense_tick__line_sensor_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "sense_tick",
+        "port": "tick"
+      },
+      "to": {
+        "node": "line_sensor",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_line_sensor_done__publish_line_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "line_sensor",
+        "port": "done"
+      },
+      "to": {
+        "node": "publish_line",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_line_sensor_mask__publish_line_payload",
+      "kind": "connection",
+      "channel": "data",
+      "from": {
+        "node": "line_sensor",
+        "port": "mask"
+      },
+      "to": {
+        "node": "publish_line",
+        "port": "payload"
+      }
+    },
+    {
+      "id": "conn_sense_pub_line__topic_pub",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "sensing",
+        "port": "publish_publish_line"
+      },
+      "to": {
+        "node": "line_topic",
+        "port": "pub"
+      }
+    },
+    {
+      "id": "conn_sense_pub_line_payload__topic_payload",
+      "kind": "connection",
+      "channel": "data",
+      "from": {
+        "node": "sensing",
+        "port": "publish_publish_line_payload"
+      },
+      "to": {
+        "node": "line_topic",
+        "port": "payload"
+      }
+    },
+    {
+      "id": "conn_topic_sub__ctrl_sub_line",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "line_topic",
+        "port": "sub"
+      },
+      "to": {
+        "node": "control",
+        "port": "subscribe_subscribe_line"
+      }
+    },
+    {
+      "id": "conn_topic_payload__ctrl_sub_line_payload",
+      "kind": "connection",
+      "channel": "data",
+      "from": {
+        "node": "line_topic",
+        "port": "payload"
+      },
+      "to": {
+        "node": "control",
+        "port": "subscribe_subscribe_line_payload"
+      }
+    },
+    {
+      "id": "connection_boot_init__car_init_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "boot",
+        "port": "init"
+      },
+      "to": {
+        "node": "car_init",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_control_tick__subscribe_line_poll",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "control_tick",
+        "port": "tick"
+      },
+      "to": {
+        "node": "subscribe_line",
+        "port": "poll"
+      }
+    },
+    {
+      "id": "connection_subscribe_line_out__line_control_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "subscribe_line",
+        "port": "out"
+      },
+      "to": {
+        "node": "line_control",
+        "port": "run"
+      }
+    },
+    {
+      "id": "connection_subscribe_line_payload__line_control_mask",
+      "kind": "connection",
+      "channel": "data",
+      "from": {
+        "node": "subscribe_line",
+        "port": "payload"
+      },
+      "to": {
+        "node": "line_control",
+        "port": "mask"
+      }
+    },
+    {
+      "id": "connection_line_control_done__motor_run",
+      "kind": "connection",
+      "channel": "event",
+      "from": {
+        "node": "line_control",
+        "port": "done"
+      },
+      "to": {
+        "node": "motor",
+        "port": "run"
+      }
+    }
+  ],
+  "build": {
+    "backend": "keil",
+    "compiler_id": "keil_ac6",
+    "configuration": "line_follower_f103",
+    "project_file": "MDK-ARM/line_follower_f103.uvprojx"
+  }
+}

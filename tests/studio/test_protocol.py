@@ -34,6 +34,21 @@ class ProtocolTest(unittest.TestCase):
             [],
         )
 
+    def test_build_and_target_rpc_do_not_accept_variant_or_make_overrides(self) -> None:
+        for method in ("build.run", "target.inspect", "target.flash.plan", "target.debug.plan"):
+            for name, value in (("variant", "lcd_diag"), ("make_args", ["flash"]),
+                                ("build_dir", "hidden"), ("artifact_path", "hidden.bin")):
+                with self.subTest(method=method, parameter=name):
+                    params = {"path": "/unused", name: value}
+                    self.assertTrue(validate_params(method, params))
+                    with self.assertRaises(ServiceError) as raised:
+                        Service().dispatch(method, params)
+                    self.assertEqual(raised.exception.code, "BAD_PARAMS")
+        self.assertEqual(validate_params("target.flash.plan", {
+            "path": "/p", "artifact": "build/fw.bin", "allow_unmanifested": True, "reason": "reviewed candidate",
+        }), [])
+        self.assertEqual(validate_params("target.debug.plan", {"path": "/p", "artifact": "build/fw.elf"}), [])
+
     def test_dispatch_rejects_bad_shapes_before_calling(self) -> None:
         with self.assertRaises(ServiceError) as raised:
             Service().dispatch("generate.v2.preview", {"path": 1})

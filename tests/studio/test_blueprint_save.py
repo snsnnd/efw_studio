@@ -1,4 +1,4 @@
-"""blueprint.save：双 revision、layout、未知字段与分析失败不回滚。"""
+"""blueprint.save：双 revision、layout 与未完成草稿持久化。"""
 from __future__ import annotations
 
 import json
@@ -50,6 +50,22 @@ class BlueprintSaveTest(unittest.TestCase):
         self.assertTrue((self.root / "layout.json").is_file())
         self.assertEqual(json.loads((self.root / "efw.json").read_text(encoding="utf-8"))["tick_ms"], 2)
 
+    def test_semantically_equal_numbers_do_not_rewrite_model(self) -> None:
+        original = json.loads(json.dumps(BASE))
+        original["tick_ms"] = 1.0
+        (self.root / "efw.json").write_text(json.dumps(original, indent=2), encoding="utf-8")
+        before = (self.root / "efw.json").read_bytes()
+        revision = revision_of(before)
+        payload = self.payload(
+            model={"tick_ms": 1},
+            layout=LAYOUT,
+            revisions={"model": revision, "layout": ""},
+        )
+        result = v2.blueprint_save(str(self.root), **payload)
+        self.assertTrue(result["saved"])
+        self.assertEqual((self.root / "efw.json").read_bytes(), before)
+        self.assertTrue((self.root / "layout.json").is_file())
+
     def test_unknown_fields_are_preserved(self) -> None:
         payload = self.payload(
             model={"mystery": {"x": 1}},
@@ -59,7 +75,8 @@ class BlueprintSaveTest(unittest.TestCase):
         self.assertTrue(result["saved"])
         saved = json.loads((self.root / "efw.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["mystery"], {"x": 1})
-        self.assertFalse(result["analysis"]["ok"])
+        self.assertNotIn("analysis", result)
+        self.assertFalse(v2.blueprint_check(str(self.root))["ok"])
 
     def test_any_revision_conflict_writes_nothing(self) -> None:
         with self.assertRaises(ServiceError) as raised:
@@ -95,19 +112,32 @@ class BlueprintSaveTest(unittest.TestCase):
         self.assertEqual(raised.exception.code, "BAD_PARAMS")
         self.assertFalse((self.root / "layout.json").exists())
 
-    def test_analysis_failure_does_not_rollback(self) -> None:
+    def test_save_never_checks_or_loads_sources(self) -> None:
         payload = self.payload(model={"tick_ms": 3}, revisions={"model": self.model_revision})
-        with mock.patch.object(
-            v2,
-            "blueprint_check",
-            side_effect=ServiceError("BAD_MODEL", "index unavailable"),
-        ):
+        with mock.patch.object(v2, "blueprint_check", side_effect=AssertionError("unexpected check")), \
+                mock.patch.object(v2, "_load_snapshot", side_effect=AssertionError("unexpected source scan")):
             result = v2.blueprint_save(str(self.root), **payload)
         self.assertTrue(result["saved"])
-        self.assertIsNone(result["analysis"])
-        self.assertEqual(result["analysis_error"]["code"], "BAD_MODEL")
+        self.assertEqual(set(result), {"saved", "operation_id", "revisions", "replayed"})
         saved = json.loads((self.root / "efw.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["tick_ms"], 3)
+
+    def test_unfinished_topic_and_binding_are_saveable(self) -> None:
+        components = [
+            {"id": "m", "type": "module", "source_dir": "src"},
+            {"id": "topic", "type": "event.topic", "props": {"name": "draft"}},
+            {"id": "sensor", "type": "sensor.custom", "parent": "m", "bindings": {
+                "run": {"function": "unfinished_read", "args": [], "returns": {"kind": "void"}},
+            }},
+        ]
+        result = v2.blueprint_save(str(self.root), **self.payload(
+            model={"components": components}, revisions={"model": self.model_revision},
+        ))
+        self.assertTrue(result["saved"])
+        self.assertNotIn("analysis", result)
+        checked = v2.blueprint_check(str(self.root))
+        self.assertFalse(checked["ok"])
+        self.assertTrue(any(item["code"] == "EFW0311" for item in checked["diagnostics"]))
 
 
 if __name__ == "__main__":

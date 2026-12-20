@@ -1,10 +1,12 @@
 """Studio v2 适配层：能力、只读检查与版本门禁。"""
 from __future__ import annotations
 
+import copy
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from efw_studio.fsutil import ServiceError
 from efw_studio.project import open_project
@@ -117,6 +119,90 @@ class StudioV2ServiceTest(unittest.TestCase):
         self.assertEqual(result["plan"]["task_order"], ["task/m/tick"])
         self.assertIn("nodes", result["resolved"])
         self.assertIn("tasks", result["resolved"])
+
+    def test_editor_resolve_does_not_check_or_scan_sources(self) -> None:
+        write_v2(self.root)
+        model = json.loads((self.root / "efw.json").read_text(encoding="utf-8"))
+        model["components"].extend([
+            {"id": "topic", "type": "event.topic", "props": {"name": "unfinished", "payload_type": "f32"}},
+            {"id": "sensor", "type": "sensor.custom", "parent": "m"},
+            {"id": "pub", "type": "event.publisher", "parent": "m", "props": {"topic_ref": "topic"}},
+        ])
+        original = copy.deepcopy(model)
+        before = (self.root / "efw.json").read_bytes()
+        with mock.patch.object(v2, "check_project", side_effect=AssertionError("unexpected check")), \
+                mock.patch.object(v2, "_load_snapshot", side_effect=AssertionError("unexpected scan")), \
+                mock.patch("efw_studio.compiler.resolve._Resolver._binding_status", side_effect=AssertionError("unexpected binding check")), \
+                mock.patch("efw_studio.compiler.resolve._Resolver._assign_tasks", side_effect=AssertionError("unexpected tasks")):
+            first = Service().dispatch("blueprint.resolve", {"path": str(self.root), "model": model})
+            second = v2.blueprint_resolve(str(self.root), model)
+        self.assertEqual(first, second)
+        self.assertEqual(model, original)
+        self.assertEqual((self.root / "efw.json").read_bytes(), before)
+        self.assertFalse((self.root / "generated").exists())
+        self.assertEqual(set(first), {"api_version", "resolved", "issues"})
+        self.assertEqual(set(first["resolved"]), {"nodes"})
+        self.assertEqual(first["issues"], [])
+        nodes = {item["id"]: item for item in first["resolved"]["nodes"]}
+        self.assertIn("publish_pub", [item["name"] for item in nodes["m"]["outputs"]])
+        self.assertIn("publish_pub_payload", [item["name"] for item in nodes["m"]["outputs"]])
+        self.assertNotIn("binding_status", nodes["sensor"])
+        self.assertNotIn("task_id", nodes["tick"])
+        self.assertNotIn("slot_id", nodes["sensor"]["outputs"][-1])
+
+    def test_editor_resolve_tolerates_incomplete_containers(self) -> None:
+        write_v2(self.root)
+        for malformed in (None, [], "unfinished", 12):
+            model = {
+                "version": 2,
+                "components": [None, {}, {"id": "m", "type": "module"},
+                    {"id": "topic", "type": "event.topic", "props": malformed},
+                    {"id": "sensor", "type": "sensor.custom", "parent": "m", "ports": malformed},
+                    {"id": "pub", "type": "event.publisher", "parent": "m", "props": malformed}],
+                "links": malformed, "types": malformed,
+            }
+            with self.subTest(malformed=malformed):
+                result = v2.blueprint_resolve(str(self.root), model)
+                self.assertEqual(len(result["resolved"]["nodes"]), 4)
+        model["components"][4]["ports"] = {"outputs": [None, {}, {"name": "partial"}, {"name": "value", "value_type": "f32"}]}
+        result = v2.blueprint_resolve(str(self.root), model)
+        sensor = next(item for item in result["resolved"]["nodes"] if item["id"] == "sensor")
+        self.assertEqual([item["name"] for item in sensor["outputs"]], ["done", "value"])
+
+    def test_local_connection_ignores_unrelated_incomplete_graph(self) -> None:
+        write_v2(self.root)
+        model = json.loads((self.root / "efw.json").read_text(encoding="utf-8"))
+        model["components"].extend([
+            {"id": "topic", "type": "event.topic"},
+            {"id": "sensor", "type": "sensor.custom", "parent": "m"},
+            {"id": "pub", "type": "event.publisher", "parent": "m"},
+        ])
+        before = (self.root / "efw.json").read_bytes()
+        with mock.patch.object(v2, "check_project", side_effect=AssertionError("unexpected check")), \
+                mock.patch.object(v2, "_load_snapshot", side_effect=AssertionError("unexpected scan")):
+            result = v2.connection_check(str(self.root), "tick", "tick", "pub", "run", model=model)
+        self.assertTrue(result["ok"], result["diagnostics"])
+        self.assertEqual(result["diagnostics"], [])
+        self.assertEqual((self.root / "efw.json").read_bytes(), before)
+
+    def test_local_connection_rejects_additional_existing_fan_in(self) -> None:
+        write_v2(self.root)
+        model = json.loads((self.root / "efw.json").read_text(encoding="utf-8"))
+        model["components"].extend([
+            {"id": "second", "type": "task.tick", "parent": "m"},
+            {"id": "third", "type": "task.tick", "parent": "m"},
+            {"id": "pub", "type": "event.publisher", "parent": "m"},
+        ])
+        model["links"] = [
+            {"id": name, "kind": "connection", "channel": "event", "from": {"node": source, "port": "tick"}, "to": {"node": "pub", "port": "run"}}
+            for name, source in (("first_link", "tick"), ("second_link", "second"))
+        ]
+        result = v2.connection_check(str(self.root), "third", "tick", "pub", "run", model=model)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any(item["reason"] == "event-fan-in" for item in result["diagnostics"]))
+        result = v2.connection_check(str(self.root), "tick", "tick", "pub", "run", id="first_link", model=model)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any(item["reason"] == "duplicate-link-id" for item in result["diagnostics"]))
 
     def test_service_dispatch_exposes_v2_methods(self) -> None:
         write_v2(self.root)

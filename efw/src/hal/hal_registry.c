@@ -15,8 +15,8 @@
 #include "efw/core/lifecycle.h"
 #include "efw/hal/hal.h"
 #include "efw/platform/platform.h"
-#include "internal/registry.h"
-#include "internal/io_internal.h"
+#include "../internal/registry.h"
+#include "../internal/io_internal.h"
 #include <stdatomic.h>
 
 #if EFW_ENABLE_HAL  /**< 编译开关：0 时整个文件被跳过 */

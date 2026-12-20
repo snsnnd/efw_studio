@@ -1,4 +1,4 @@
-/* 由 efw-studio/compiler 生成，请勿手改。input_fingerprint=d21868648ffa610151975ebaab1839bbee16e76ed7beb6489f868821a1b1cf57 */
+/* 由 efw-studio/compiler 生成，请勿手改。input_fingerprint=08d189a56afb89c43067c2da04020bcec809a7fd1f5754b5a994cbfc9c0ac797 */
 #include "efw_generated.h"
 
 #include "efw/core/channel.h"
@@ -106,5 +106,5 @@ efw_status_t efw_generated_shutdown(void)
 
 const char *efw_generated_input_fingerprint(void)
 {
-    return "d21868648ffa610151975ebaab1839bbee16e76ed7beb6489f868821a1b1cf57";
+    return "08d189a56afb89c43067c2da04020bcec809a7fd1f5754b5a994cbfc9c0ac797";
 }

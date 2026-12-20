@@ -1,0 +1,18 @@
+{
+  "decls": [],
+  "defs": [
+    {
+      "name": "MX_GPIO_Init",
+      "ret": "void",
+      "value_type": "void",
+      "params": [],
+      "param_specs": [],
+      "kind": "def",
+      "line": 42,
+      "file": "Core/Src/gpio.c",
+      "scope": "Core/Src",
+      "preprocessor_branch": []
+    }
+  ],
+  "types": []
+}

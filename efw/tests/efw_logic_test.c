@@ -3,10 +3,14 @@
 #include "internal/registry.h"
 #include "efw/logic.h"
 #include "efw/platform/host.h"
+#include <stdio.h>
 
 #define CHECK(condition) \
     do { \
-        if (!(condition)) return 1; \
+        if (!(condition)) { \
+            (void)fprintf(stderr, "check failed at line %d: %s\\n", __LINE__, #condition); \
+            return 1; \
+        } \
     } while (0)
 
 static uint32_t tick_calls;
@@ -69,8 +73,14 @@ int main(void)
     static const efw_state_def_t idle = { "idle", 0, 0, idle_tick, 0 };
     static const efw_state_def_t run = { "run", 0, run_enter, 0, run_exit };
     static const efw_state_def_t failing = { "failing", 0, failing_enter, 0, 0 };
+    static const efw_state_def_t priority_low = { "priority_low", 0, 0, 0, 0 };
+    static const efw_state_def_t priority_high = { "priority_high", 0, 0, 0, 0 };
     static const efw_sm_transition_t transitions[] = {
         { &idle, &run, 0, 0, 5u, 1u }
+    };
+    static const efw_sm_transition_t priority_transitions[] = {
+        { &idle, &priority_low, 0, 0, 1u, 1u },
+        { &idle, &priority_high, 0, 0, 1u, 3u }
     };
     static const efw_sm_transition_t condition_transitions[] = {
         { &run, &idle, ready_condition, 0, 0u, 2u }
@@ -88,6 +98,16 @@ int main(void)
     CHECK(efw_sm_init(&machine, "", &idle, 0, 0u) == EFW_ERR_INVALID);
     CHECK(efw_sm_init(&machine, "machine", 0, 0, 0u) == EFW_ERR_INVALID);
     CHECK(efw_sm_init(&machine, "machine", &idle, invalid_transitions, 1u) == EFW_ERR_INVALID);
+
+    CHECK(efw_sm_init(&machine, "priority", &idle,
+                      priority_transitions, 2u) == EFW_OK);
+    efw_sm_set_elapsed(&machine, 1u);
+    CHECK(efw_sm_tick(&machine) == EFW_OK);
+    CHECK(efw_sm_current_def(&machine) == &priority_high);
+    tick_calls = 0u;
+    enter_calls = 0u;
+    exit_calls = 0u;
+    trace_calls = 0u;
 
     CHECK(efw_sm_init(&failing_machine, "failing", &failing, 0, 0u) == EFW_ERR_IO);
     CHECK(failing_machine.name == 0);
@@ -116,6 +136,11 @@ int main(void)
     CHECK(efw_sm_transition_to(&machine, &failing) == EFW_ERR_IO);
     CHECK(exit_calls == 1u);
     CHECK(efw_sm_current_def(&machine) == &run);
+    efw_sm_set_elapsed(&machine, 42u);
+    CHECK(efw_sm_init(&machine, "replacement", &failing, 0, 0u) == EFW_ERR_IO);
+    CHECK(efw_sm_current_def(&machine) == &run);
+    CHECK(efw_name_eq(machine.name, "machine"));
+    CHECK(machine.elapsed_ms == 42u);
 
     CHECK(efw_sm_set_transitions(&machine, condition_transitions, 1u) == EFW_OK);
     CHECK(efw_sm_tick(&machine) == EFW_OK);

@@ -1277,6 +1277,8 @@ int main(void)
     if (status != EFW_OK) Error_Handler();
     status = efw_platform_stm32_init();
     if (status != EFW_OK) Error_Handler();
+    status = efw_hal_registry_init();
+    if (status != EFW_OK) Error_Handler();
     status = efw_scheduler_set_time_providers(target_time_ms, target_time_us, 0);
     if (status != EFW_OK) Error_Handler();
     status = efw_scheduler_set_fault_handler(target_watchdog_scheduler_fault, 0);

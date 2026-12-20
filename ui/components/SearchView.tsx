@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fileGlyph } from './icons';
-import { call } from '../rpc';
+import { studioApi } from '../api/studioApi';
 import type { SearchResult } from '../types';
 
 /** 活动栏"搜索"视图：全项目文本搜索，结果按文件分组，点击跳转到行/列。 */
@@ -24,7 +24,7 @@ export function SearchView({ projectPath, autoFocus, onJump }: {
     setBusy(true);
     setError(null);
     try {
-      const info = await call<SearchResult>('project.search', { path: projectPath, query: q, regex: rx, case_sensitive: cs });
+      const info = await studioApi.search.search(projectPath, q, rx, cs);
       if (seq === seqRef.current) { setResults(info); setSearched(true); }
     } catch (e) {
       if (seq === seqRef.current) { setResults({ files: [], total: 0, truncated: false }); setSearched(true); setError((e as Error).message); }

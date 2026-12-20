@@ -5,7 +5,16 @@
   "label": "初始化入口",
   "category": "系统结构",
   "inputs": [],
-  "outputs": [{ "name": "init", "channel": "event", "value_type": "void", "label": "初始化" }],
+  "outputs": [
+    {
+      "name": "init",
+      "channel": "event",
+      "value_type": "void",
+      "label": "初始化",
+      "description": "启动配置阶段触发一次；不要在这里执行周期逻辑。"
+    }
+  ],
   "props": [],
-  "port_policy": "fixed"
+  "port_policy": "fixed",
+  "description": "模块启动阶段只执行一次的入口；初始化顺序由模块依赖决定。"
 }

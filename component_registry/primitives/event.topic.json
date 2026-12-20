@@ -5,19 +5,81 @@
   "label": "话题总线",
   "category": "通信",
   "inputs": [
-    { "name": "pub", "channel": "event", "value_type": "void", "label": "发布事件" },
-    { "name": "payload", "channel": "data", "value_type": "f32", "label": "发布数据" }
+    {
+      "name": "pub",
+      "channel": "event",
+      "value_type": "void",
+      "label": "发布事件",
+      "description": "发布一个事件令牌；每次发布一次。"
+    },
+    {
+      "name": "payload",
+      "channel": "data",
+      "value_type": "f32",
+      "label": "发布数据",
+      "description": "随发布事件写入的数据载荷；void 话题不显示该端口。"
+    }
   ],
   "outputs": [
-    { "name": "sub", "channel": "event", "value_type": "void", "label": "订阅事件" },
-    { "name": "payload", "channel": "data", "value_type": "f32", "label": "订阅数据" }
+    {
+      "name": "sub",
+      "channel": "event",
+      "value_type": "void",
+      "label": "订阅事件",
+      "description": "成功收到消息时发出。"
+    },
+    {
+      "name": "payload",
+      "channel": "data",
+      "value_type": "f32",
+      "label": "订阅数据",
+      "description": "最近一次发布的数据载荷；void 话题不显示该端口。"
+    }
   ],
   "props": [
-    { "name": "name", "kind": "text", "label": "话题名", "default": "" },
-    { "name": "mode", "kind": "select", "label": "传值模式", "default": "latest", "options": ["latest", "queue"] },
-    { "name": "payload_type", "kind": "text", "label": "载荷类型", "default": "void", "hint": "void、标量或 record:<id>" },
-    { "name": "queue_depth", "kind": "number", "label": "队列深度", "default": 1, "min": 1, "max": 256, "step": 1 },
-    { "name": "overflow", "kind": "select", "label": "溢出策略", "default": "drop_newest", "options": ["reject", "drop_newest"] }
+    {
+      "name": "name",
+      "kind": "text",
+      "label": "话题名",
+      "default": ""
+    },
+    {
+      "name": "mode",
+      "kind": "select",
+      "label": "传值模式",
+      "default": "latest",
+      "options": [
+        "latest",
+        "queue"
+      ]
+    },
+    {
+      "name": "payload_type",
+      "kind": "text",
+      "label": "载荷类型",
+      "default": "void",
+      "hint": "void、标量或 record:<id>"
+    },
+    {
+      "name": "queue_depth",
+      "kind": "number",
+      "label": "队列深度",
+      "default": 1,
+      "min": 1,
+      "max": 256,
+      "step": 1
+    },
+    {
+      "name": "overflow",
+      "kind": "select",
+      "label": "溢出策略",
+      "default": "drop_newest",
+      "options": [
+        "reject",
+        "drop_newest"
+      ]
+    }
   ],
-  "port_policy": "fixed"
+  "port_policy": "fixed",
+  "description": "模块之间传递事件与数据的显式话题；发布者和订阅者通过它连接。"
 }

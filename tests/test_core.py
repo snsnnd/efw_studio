@@ -115,6 +115,7 @@ class CoreTest(unittest.TestCase):
         (self.root / "Core" / "Src").mkdir(parents=True)
         (self.root / "Core" / "Inc").mkdir(parents=True)
         (self.root / "bsp").mkdir()
+        (self.root / "Makefile").write_text("all:\n\t@:\n", encoding="utf-8", newline="\n")
         (self.root / "Drivers" / "STM32G4xx_HAL_Driver").mkdir(parents=True)
         (self.root / "Core" / "Src" / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8", newline="\n")
         (self.root / "Core" / "Inc" / "main.h").write_text("typedef struct SensorContext { float scale; } SensorContext;\n", encoding="utf-8")
@@ -140,8 +141,15 @@ class CoreTest(unittest.TestCase):
 
         opened = call("project.import", path=self.path)
         self.assertEqual(opened["name"], "aaa")
+        from efw_studio.platform.importers import Stm32ImporterProvider
+        inspection = Stm32ImporterProvider().inspect(self.root)
+        self.assertEqual(dict(inspection.model), opened["model"])
         self.assertEqual(opened["platform"]["kind"], "stm32")
         self.assertEqual(opened["platform"]["device"], "STM32G431R(6-8-B)Tx")
+        self.assertEqual(opened["platform"]["profile"], "stm32g431rbtx")
+        self.assertTrue(opened["platform"]["external_project"])
+        self.assertEqual(opened["platform"]["project_dir"], ".")
+        self.assertEqual(opened["model"]["build"]["backend"], "g431_gnu_make")
         self.assertEqual(opened["platform"]["keil_project"], "MDK-ARM/aaa.uvprojx")
         self.assertIn("Core/Src/main.c", opened["files"])
         self.assertIn("Core/Inc/main.h", opened["files"])

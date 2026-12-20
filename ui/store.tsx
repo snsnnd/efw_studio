@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createLatestRequestGate } from './requestGate';
-import { call } from './rpc';
+import { studioApi } from './api/studioApi';
 import type { Opened } from './types';
+import type { V2BlueprintSaved } from './sessions/BlueprintSession';
 
 // 只管项目生命周期（open/create/close/reload/recent）。
 // 草稿、Tab、面板、诊断都是 Editor 的局部状态；React 不读磁盘、不推导业务语义，一切经 call()。
@@ -16,7 +17,9 @@ interface Store {
   importProject: (path: string) => Promise<void>;
   create: (path: string, name: string) => Promise<void>;
   reload: () => Promise<void>;
-  closeProject: () => void;
+  closeProject: () => Promise<void>;
+  acceptBlueprintSave: (path: string, saved: V2BlueprintSaved) => void;
+  registerLeaveGuard: (guard: () => Promise<boolean>) => () => void;
   recent: () => RecentProject[];
 }
 
@@ -49,7 +52,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const projectRef = useRef<Opened | null>(null);
   const gateRef = useRef(createLatestRequestGate());
+  const leaveGuardRef = useRef<(() => Promise<boolean>) | null>(null);
+  const saveEpochRef = useRef(0);
   projectRef.current = project;
+
+  const registerLeaveGuard = useCallback((guard: () => Promise<boolean>) => {
+    leaveGuardRef.current = guard;
+    return () => { if (leaveGuardRef.current === guard) leaveGuardRef.current = null; };
+  }, []);
 
   const guard = useCallback(async (work: (token: number) => Promise<void>) => {
     const token = gateRef.current.begin();
@@ -74,7 +84,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const open = useCallback(
     (path: string) => guard(async (token) => {
-      const loaded = await call<Opened>('project.open', { path });
+      if (leaveGuardRef.current && !(await leaveGuardRef.current())) return;
+      const loaded = await studioApi.project.open(path);
       if (gateRef.current.isCurrent(token)) remember(loaded);
     }),
     [guard, remember],
@@ -82,7 +93,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const importProject = useCallback(
     (path: string) => guard(async (token) => {
-      const loaded = await call<Opened>('project.import', { path });
+      if (leaveGuardRef.current && !(await leaveGuardRef.current())) return;
+      const loaded = await studioApi.project.importProject(path);
       if (gateRef.current.isCurrent(token)) remember(loaded);
     }),
     [guard, remember],
@@ -90,24 +102,39 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const create = useCallback(
     (path: string, name: string) => guard(async (token) => {
-      const loaded = await call<Opened>('project.create', { path, name });
+      if (leaveGuardRef.current && !(await leaveGuardRef.current())) return;
+      const loaded = await studioApi.project.create(path, name);
       if (gateRef.current.isCurrent(token)) remember(loaded);
     }),
     [guard, remember],
   );
 
+  const acceptBlueprintSave = useCallback((path: string, saved: V2BlueprintSaved) => {
+    const current = projectRef.current;
+    if (!current || current.path !== path) return;
+    saveEpochRef.current += 1;
+    const next = { ...current, model: saved.model, layout: saved.layout, revision: saved.modelRevision,
+      layout_revision: saved.layoutRevision, layout_error: null, layout_warnings: [] };
+    projectRef.current = next;
+    setProject(next);
+  }, []);
+
   const reload = useCallback(() => guard(async (token) => {
     const current = projectRef.current;
     if (!current) return;
-    const loaded = await call<Opened>('project.open', { path: current.path });
+    const saveEpoch = saveEpochRef.current;
+    const loaded = await studioApi.project.reload(current.path);
     // 关闭/切换项目期间返回的旧 reload 不允许把旧工程复活。
-    if (gateRef.current.isCurrent(token) && projectRef.current?.path === current.path) {
+    if (gateRef.current.isCurrent(token) && projectRef.current?.path === current.path && saveEpochRef.current === saveEpoch) {
       remember(loaded);
     }
   }), [guard, remember]);
 
   /** 回到欢迎页：清 lastProject，并让所有在途请求失效。 */
-  const closeProject = useCallback(() => {
+  const closeProject = useCallback(async () => {
+    const token = gateRef.current.begin();
+    if (leaveGuardRef.current && !(await leaveGuardRef.current())) return;
+    if (!gateRef.current.isCurrent(token)) return;
     gateRef.current.invalidate();
     projectRef.current = null;
     setProject(null);
@@ -124,7 +151,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (last) void open(last);
   }, [open]);
 
-  return <Ctx.Provider value={{ project, busy, error, open, importProject, create, reload, closeProject, recent }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ project, busy, error, open, importProject, create, reload, closeProject, acceptBlueprintSave, registerLeaveGuard, recent }}>{children}</Ctx.Provider>;
 }
 
 export function useStore(): Store {

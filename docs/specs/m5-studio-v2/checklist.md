@@ -1,15 +1,13 @@
-# M5 阶段一验收清单
+# M5 当前验收清单
 
-- [x] `service.capabilities` 返回 api_version 2 与 6 个 v2 方法；Service dispatch 与 Electron `METHODS` 一致。
-- [x] `project.open` 返回 `model_version/mode`；v1=legacy，v2=v2，未知版本=unsupported。
-- [x] v1 工程调用 `blueprint.check` / `generate.v2.*` 返回 `NEEDS_MIGRATION`，不写盘、不隐式迁移。
-- [x] 迁移面板支持 context/accessor/defines；预览显示 blocker/token；提交成功后重新载入为 v2 并展示 backup。
-- [x] `component_binding_demo` 副本在 UI 中填写 `SensorContext`/`src/components.h` 后完成迁移并进入 v2 计划。
-- [x] v2 `blueprint.check` 返回 resolved、任务顺序、计数与诊断；不调用 legacy `project.analyze`。
-- [x] v2 生成预览零写盘、失败零文件零 token；提交校验 token 与 operation-id，成功后刷新 generated/。
-- [x] 提交失败注入会恢复旧 `generated/` 字节并删除新建文件；锁在 finally 释放；重复 operation-id 返回历史结果。
-- [x] v2 检查失败只显示诊断；e2e 确认没有调用 legacy analyze / generate.preview / generate.commit。
-- [x] `npm run typecheck`、tests/studio（144）、tests/compiler（含 v2 generate）、tests/bridge（9）、tests/ui-v2（3）全部通过。
-- [x] `tools\gate.py` 全部 PASS；legacy golden 未漂移。
-- [x] 保留 `efw_studio/service.py`、`desktop/main.mjs`、`tools/bridge.mjs` 中用户已有 Windows 启动/传输改动，仅追加新方法。
-- [x] 未修改 `examples/zhixianxunji/**`、`efw/**` 与用户未提交文件内容。
+- [x] 能力清单只声明 API v2 与 `project_versions: [2]`。
+- [x] 工程创建、导入、打开和生成路径统一使用 v2 模型。
+- [x] 非 v2 模型在服务边界返回 `UNSUPPORTED`，不写盘、不转换、不回退。
+- [x] `blueprint.check` 返回 resolved graph、任务计划、诊断和输入指纹。
+- [x] 生成预览零写盘；提交具备指纹校验、路径校验、锁、回滚和 operation 幂等。
+- [x] `blueprint.save` 支持模型/布局双 revision、journal、恢复和分析错误返回。
+- [x] v2 画布使用 resolved 端口，布局持久化，连线先校验再保存。
+- [x] Service dispatch、桌面白名单与协议清单一致。
+- [x] 后端、compiler、bridge、UI、类型生成和 gate 通过。
+- [ ] 补充 EFW Host 运行时语义测试。
+- [ ] 有硬件后验证目标侧长期运行与 HIL。

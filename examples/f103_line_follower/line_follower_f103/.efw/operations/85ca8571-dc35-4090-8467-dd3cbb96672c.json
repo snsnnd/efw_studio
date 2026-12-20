@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "operation_id": "85ca8571-dc35-4090-8467-dd3cbb96672c",
+  "method": "blueprint.save",
+  "payload_digest": "818fd0212996059c338754935f38615edc3d2c00e0f9c3536f1813dc3ab62317",
+  "state": "committed",
+  "updated_at": "2026-11-20T08:45:09+00:00",
+  "result": {
+    "revisions": {
+      "efw.json": "b3f857fc31d7",
+      "layout.json": "7adfc8f5a7f3"
+    }
+  }
+}

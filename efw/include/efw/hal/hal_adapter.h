@@ -47,9 +47,18 @@ extern "C" {
  *  GPIO 适配
  * ================================================================== */
 
-/** @brief GPIO 端口定义 */
+/* A logical resource discovered by a target provider and resolved to an
+ * external board-generator resource. The adapter does not own initialization
+ * of that resource; physical_name is supplied by the target integration layer. */
+typedef struct {
+    const char *id;
+    const char *physical_name;
+} efw_hal_resource_ref_t;
+
+/** @brief GPIO resource binding state. */
 typedef struct {
     const char *name;
+    const char *resource_id;
 #if EFW_BACKEND_STM32
     GPIO_TypeDef *port;
     uint16_t pin;
@@ -65,6 +74,15 @@ typedef struct {
  * @brief 初始化 GPIO
  */
 efw_status_t efw_hal_gpio_init(efw_hal_gpio_t *gpio, const char *name);
+
+/**
+ * @brief Bind a logical target resource to an already configured GPIO.
+ *
+ * The target provider resolves the logical id to a physical name. This API
+ * does not configure CubeMX/board GPIO mode or clocks; it only binds the EFW
+ * handle and reuses the platform adapter's access functions.
+ */
+efw_status_t efw_hal_gpio_bind(efw_hal_gpio_t *gpio, const efw_hal_resource_ref_t *resource);
 
 /**
  * @brief 读取 GPIO

@@ -116,12 +116,12 @@ class BlueprintModelTest(unittest.TestCase):
         node(model, "sensing")["ports"] = {"inputs": [], "outputs": []}
         self.assert_invalid(model)
 
-    def test_adapter_requires_run_binding(self) -> None:
+    def test_binding_requirement_is_semantic_not_schema_shape(self) -> None:
         model = fixture()
         node(model, "sensor")["bindings"] = {}
-        self.assert_invalid(model)
+        self.assert_valid(model)
 
-    def test_preset_cannot_declare_instance_ports(self) -> None:
+    def test_component_specific_ports_are_semantic_not_schema_shape(self) -> None:
         model = fixture()
         model["components"].append(
             {
@@ -134,7 +134,7 @@ class BlueprintModelTest(unittest.TestCase):
                 },
             }
         )
-        self.assert_invalid(model)
+        self.assert_valid(model)
 
     def test_source_dir_only_on_module(self) -> None:
         model = fixture()
@@ -285,6 +285,31 @@ class ComponentDescriptorTest(unittest.TestCase):
         descriptor["port_policy"] = "fixed"
         descriptor["role"] = "preset"
         del descriptor["binding_contract"]
+        self.assertInvalid(descriptor)
+
+        descriptor = {
+            "version": 1,
+            "id": "hal.gpio_in",
+            "role": "native",
+            "label": "GPIO 输入",
+            "category": "输入设备",
+            "native": "stm32.hal.gpio_in",
+            "inputs": [],
+            "outputs": [{"name": "value", "channel": "data", "value_type": "bool"}],
+            "props": [],
+            "port_policy": "fixed",
+            "resource_binding": {
+                "capability": "efw.hal.gpio_input",
+                "abi": "efw.hal.v1",
+                "activation": "tick",
+                "resource_kind": "gpio_input",
+            },
+        }
+        self.assertEqual(list(validator("component").iter_errors(descriptor)), [])
+
+    def test_native_requires_resource_binding(self) -> None:
+        descriptor = self.descriptor()
+        descriptor.update({"role": "native", "native": "stm32.hal.gpio_in"})
         self.assertInvalid(descriptor)
 
 

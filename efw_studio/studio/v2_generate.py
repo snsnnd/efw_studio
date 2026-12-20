@@ -185,6 +185,25 @@ def _sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def artifact_mismatches(root: Path, manifest: Mapping[str, object] | None = None) -> tuple[list[str], list[str]]:
+    """Return missing and changed generated artifacts from an existing manifest."""
+    data = manifest if manifest is not None else read_manifest(root)
+    artifacts = data.get("artifacts") if isinstance(data, Mapping) else None
+    if not isinstance(artifacts, Mapping):
+        return [], []
+    missing: list[str] = []
+    changed: list[str] = []
+    for name, expected in sorted(artifacts.items()):
+        if not isinstance(name, str) or not isinstance(expected, str):
+            continue
+        target = root / name
+        if not target.is_file():
+            missing.append(name)
+        elif _sha256_file(target) != expected:
+            changed.append(name)
+    return missing, changed
+
+
 def _artifact_path(root: Path, name: str) -> Path:
     try:
         relative = Path(name)
@@ -236,6 +255,27 @@ def _read_record(root: Path, operation_id: str) -> Mapping[str, object] | None:
     except (OSError, json.JSONDecodeError):
         return None
     return data if isinstance(data, dict) else None
+
+
+def list_operations(root: Path) -> list[dict]:
+    """List successful generation operations in stable order."""
+    directory = root / RECORD_ROOT
+    if not directory.is_dir():
+        return []
+    records: list[dict] = []
+    for path in sorted(directory.glob("*.json")):
+        try:
+            value = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(value, dict):
+            records.append(value)
+    return records
+
+
+def get_operation(root: Path, operation_id: str) -> dict | None:
+    value = _read_record(root, operation_id)
+    return dict(value) if isinstance(value, Mapping) else None
 
 
 def _diagnostic(item: Diagnostic) -> dict:
